@@ -147,7 +147,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const handleCopyS3Endpoint = (ns: any) => {
     if (!activeTenant) return;
     const tenantPart = ns.tenant_name || activeTenant.tenant_name;
-    const s3Uri = `https://${ns.name}.${tenantPart}.${activeTenant.host}`;
+    const tenantHost = deriveTenantHost(tenantPart, activeTenant.host);
+    const s3Uri = `https://${ns.name}.${tenantHost}`;
     navigator.clipboard.writeText(s3Uri);
     setCopiedNamespace(ns.name);
     setTimeout(() => setCopiedNamespace(null), 2000);
@@ -191,7 +192,12 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     return rawTenantsList
       .filter(t => {
         const matchSearch = t.name.toLowerCase().includes(searchTerm.toLowerCase());
-        const matchStatus = statusFilter === 'all' || t.status === statusFilter;
+        const isWarning = t.status === 'warning' || Boolean(t.warning_namespaces_count && t.warning_namespaces_count > 0);
+        const matchStatus = statusFilter === 'all'
+          ? true
+          : statusFilter === 'warning'
+            ? isWarning
+            : t.status === statusFilter && !isWarning;
         return matchSearch && matchStatus;
       })
       .sort((a, b) => {
@@ -707,7 +713,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       )}
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Tenant FQDN: <code style={{ color: 'var(--accent)' }}>{selectedSubTenantData.name}.{activeTenant?.host}</code>
+                      Tenant FQDN: <code style={{ color: 'var(--accent)' }}>{deriveTenantHost(selectedSubTenantData.name, activeTenant?.host)}</code>
                     </div>
                   </div>
 
@@ -920,6 +926,36 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                     <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                                       {t.name}
                                     </span>
+                                    {t.fetch_failed && (
+                                      <span
+                                        style={{
+                                          fontSize: '10px',
+                                          padding: '1px 6px',
+                                          borderRadius: '4px',
+                                          background: 'rgba(239, 68, 68, 0.15)',
+                                          color: 'var(--color-down)',
+                                          fontWeight: 600
+                                        }}
+                                        title={t.error || 'Connection timed out during cluster scan'}
+                                      >
+                                        Sync Timeout
+                                      </span>
+                                    )}
+                                    {!t.fetch_failed && (t.warning_namespaces_count > 0 || (t.status === 'warning' && t.used_percent < (t.soft_quota_pct || 85))) && (
+                                      <span
+                                        style={{
+                                          fontSize: '10px',
+                                          padding: '1px 6px',
+                                          borderRadius: '4px',
+                                          background: 'rgba(245, 158, 11, 0.15)',
+                                          color: 'var(--color-warning)',
+                                          fontWeight: 600
+                                        }}
+                                        title={`${t.warning_namespaces_count || 'Bucket'} exceeding soft quota`}
+                                      >
+                                        {t.warning_namespaces_count ? `${t.warning_namespaces_count} bucket(s) in warning` : 'Bucket quota warning'}
+                                      </span>
+                                    )}
                                   </div>
                                 </td>
                                 <td style={{ padding: '12px', minWidth: '180px' }}>

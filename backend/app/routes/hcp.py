@@ -87,7 +87,7 @@ async def create_hcp_tenant(payload: HcpTenantCreateUpdate, db: Session = Depend
                     username=tenant.username,
                     password=tenant.password,
                     ignore_tls=tenant.ignore_tls,
-                    timeout_sec=5.0,
+                    timeout_sec=8.0,
                 )
             else:
                 res = await query_hcp_tenant_mapi(
@@ -97,7 +97,7 @@ async def create_hcp_tenant(payload: HcpTenantCreateUpdate, db: Session = Depend
                     username=tenant.username,
                     password=tenant.password,
                     ignore_tls=tenant.ignore_tls,
-                    timeout_sec=5.0,
+                    timeout_sec=8.0,
                 )
             tenant.last_status = res["status"]
             tenant.last_response_time_ms = res["response_time_ms"]
@@ -175,7 +175,7 @@ async def sync_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
                 username=tenant.username,
                 password=tenant.password,
                 ignore_tls=tenant.ignore_tls,
-                timeout_sec=5.0,
+                timeout_sec=8.0,
             )
         else:
             res = await query_hcp_tenant_mapi(
@@ -185,7 +185,7 @@ async def sync_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
                 username=tenant.username,
                 password=tenant.password,
                 ignore_tls=tenant.ignore_tls,
-                timeout_sec=5.0,
+                timeout_sec=8.0,
             )
         tenant.last_status = res["status"]
         tenant.last_response_time_ms = res["response_time_ms"]

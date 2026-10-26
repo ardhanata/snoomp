@@ -307,7 +307,10 @@ async def query_hcp_tenant_mapi(
             "custom_metadata_size": tenant_meta_size,
             "shred_count": tenant_shred_count,
             "shred_size": tenant_shred_size,
-            "status": tenant_status,
+            "status": overall_status,
+            "quota_status": tenant_status,
+            "warning_namespaces_count": warn_namespaces,
+            "critical_namespaces_count": crit_namespaces,
             "namespaces_accessible": namespaces_accessible,
         },
         "namespaces_summary": {
@@ -374,7 +377,7 @@ async def query_hcp_cluster_mapi(
     username: str,
     password: str,
     ignore_tls: bool = False,
-    timeout_sec: float = 5.0,
+    timeout_sec: float = 8.0,
 ) -> Dict[str, Any]:
     """Discover all tenants in the HCP cluster and aggregate storage and quota metrics."""
     start_time = time.perf_counter()
@@ -412,52 +415,58 @@ async def query_hcp_cluster_mapi(
             "namespaces": [],
         }
 
-    # Bound concurrency to prevent connection bursts against the management node
-    sem = asyncio.Semaphore(5)
+    sem = asyncio.Semaphore(4)
 
     async def fetch_tenant_safe(t_name: str) -> Dict[str, Any]:
         async with sem:
-            try:
-                res = await query_hcp_tenant_mapi(
-                    host=host,
-                    port=port,
-                    tenant_name=t_name,
-                    username=username,
-                    password=password,
-                    ignore_tls=ignore_tls,
-                    timeout_sec=timeout_sec,
-                )
-                res["tenant"]["name"] = t_name
-                return res
-            except Exception as e:
-                logger.warning(f"Failed querying tenant '{t_name}': {e}")
-                return {
-                    "status": "warning",
-                    "error": str(e),
-                    "tenant": {
-                        "name": t_name,
-                        "description": "",
-                        "hard_quota_raw": "-1",
-                        "hard_quota_bytes": None,
-                        "hard_quota_formatted": "Unknown",
-                        "soft_quota_pct": 85.0,
-                        "storage_used_bytes": 0,
-                        "storage_used_formatted": "0 B",
-                        "storage_free_bytes": None,
-                        "storage_free_formatted": "Unknown",
-                        "used_percent": 0.0,
-                        "ingested_volume_bytes": 0,
-                        "ingested_volume_formatted": "0 B",
-                        "object_count": 0,
-                        "custom_metadata_count": 0,
-                        "custom_metadata_size": 0,
-                        "shred_count": 0,
-                        "shred_size": 0,
+            for attempt in range(2):
+                try:
+                    res = await query_hcp_tenant_mapi(
+                        host=host,
+                        port=port,
+                        tenant_name=t_name,
+                        username=username,
+                        password=password,
+                        ignore_tls=ignore_tls,
+                        timeout_sec=timeout_sec,
+                    )
+                    res["tenant"]["name"] = t_name
+                    return res
+                except Exception as e:
+                    if attempt == 0:
+                        await asyncio.sleep(0.4)
+                        continue
+                    logger.warning(f"Failed querying tenant '{t_name}': {e}")
+                    return {
                         "status": "warning",
-                    },
-                    "namespaces_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "healthy_count": 0},
-                    "namespaces": [],
-                }
+                        "error": str(e),
+                        "tenant": {
+                            "name": t_name,
+                            "description": "",
+                            "hard_quota_raw": "-1",
+                            "hard_quota_bytes": None,
+                            "hard_quota_formatted": "Unknown",
+                            "soft_quota_pct": 85.0,
+                            "storage_used_bytes": 0,
+                            "storage_used_formatted": "0 B",
+                            "storage_free_bytes": None,
+                            "storage_free_formatted": "Unknown",
+                            "used_percent": 0.0,
+                            "ingested_volume_bytes": 0,
+                            "ingested_volume_formatted": "0 B",
+                            "object_count": 0,
+                            "custom_metadata_count": 0,
+                            "custom_metadata_size": 0,
+                            "shred_count": 0,
+                            "shred_size": 0,
+                            "status": "warning",
+                            "fetch_failed": True,
+                            "error": str(e),
+                            "namespaces_accessible": False,
+                        },
+                        "namespaces_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "healthy_count": 0},
+                        "namespaces": [],
+                    }
 
     tenant_results = await asyncio.gather(*(fetch_tenant_safe(t) for t in tenant_names))
     elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 1)
@@ -483,6 +492,7 @@ async def query_hcp_cluster_mapi(
     for t_res in tenant_results:
         t_info = t_res.get("tenant", {})
         t_status = t_res.get("status", "ok")
+        t_info["status"] = t_status
         if t_status == "critical":
             tenants_crit += 1
         elif t_status == "warning":
