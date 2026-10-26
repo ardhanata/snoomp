@@ -2744,7 +2744,7 @@ function App() {
 
             ) : view === 'hcp' ? (
               <React.Suspense fallback={<ChartSkeleton height={360} />}>
-                <HcpStorageDashboard token={token} apiUrl={API_URL} />
+                <HcpStorageDashboard token={token} apiUrl={API_URL} onToast={showToast} />
               </React.Suspense>
             ) : sm ? (
               <div className="anim-fade-in">

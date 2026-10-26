@@ -16,7 +16,8 @@ import {
   Lock,
   Info,
   FileText,
-  Pulse
+  Pulse,
+  ArrowSquareOut
 } from '@phosphor-icons/react';
 import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
@@ -25,11 +26,13 @@ import { HcpDataStreamDashboard } from './HcpDataStreamDashboard';
 interface HcpStorageDashboardProps {
   token: string | null;
   apiUrl: string;
+  onToast?: (msg: string) => void;
 }
 
 export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   token,
   apiUrl,
+  onToast,
 }) => {
   const [tenants, setTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,9 +105,21 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     setSelectedSubTenantFilter('all');
   }, [selectedTenantId]);
 
+  const [localToast, setLocalToast] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    if (onToast) {
+      onToast(msg);
+    } else {
+      setLocalToast(msg);
+      setTimeout(() => setLocalToast(null), 3500);
+    }
+  };
+
   const handleManualSync = async () => {
     if (!activeTenant) return;
     setRefreshing(true);
+    triggerToast(`Syncing metrics for ${activeTenant.name}...`);
     try {
       const res = await fetch(`${apiUrl}/api/hcp/tenants/${encodeURIComponent(activeTenant.id)}/sync`, {
         method: 'POST',
@@ -113,9 +128,15 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       if (res.ok) {
         const updated = await res.json();
         setTenants(prev => prev.map(t => (t.id === updated.id ? updated : t)));
+        const tenantCount = updated.metrics?.tenants?.length;
+        const countSuffix = tenantCount ? ` (${tenantCount} tenants)` : '';
+        triggerToast(`Successfully synced ${activeTenant.name}${countSuffix}`);
+      } else {
+        triggerToast(`Sync failed: HTTP ${res.status}`);
       }
     } catch (err) {
       console.error('Failed to sync HCP tenant:', err);
+      triggerToast('Failed to sync HCP tenant. Check network connection.');
     } finally {
       setRefreshing(false);
     }
@@ -712,8 +733,46 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Tenant FQDN: <code style={{ color: 'var(--accent)' }}>{deriveTenantHost(selectedSubTenantData.name, activeTenant?.host)}</code>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span>Tenant FQDN:</span>
+                      {(() => {
+                        const tenantHost = deriveTenantHost(selectedSubTenantData.name, activeTenant?.host);
+                        const tenantConsoleUrl = `https://${tenantHost}:8000`;
+                        return (
+                          <a
+                            href={tenantConsoleUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Open HCP Tenant Management Console: ${tenantConsoleUrl}`}
+                            style={{
+                              color: 'var(--accent)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              textDecoration: 'none',
+                              fontFamily: 'monospace',
+                              fontWeight: 600,
+                              background: 'rgba(59, 130, 246, 0.08)',
+                              padding: '2px 8px',
+                              borderRadius: '4px',
+                              border: '1px solid rgba(59, 130, 246, 0.25)',
+                              transition: 'all 0.15s ease',
+                              cursor: 'pointer'
+                            }}
+                            onMouseEnter={e => {
+                              e.currentTarget.style.borderColor = 'var(--accent)';
+                              e.currentTarget.style.background = 'rgba(59, 130, 246, 0.16)';
+                            }}
+                            onMouseLeave={e => {
+                              e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.25)';
+                              e.currentTarget.style.background = 'rgba(59, 130, 246, 0.08)';
+                            }}
+                          >
+                            <span>{tenantHost}</span>
+                            <ArrowSquareOut size={13} aria-hidden="true" />
+                          </a>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -1321,6 +1380,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         token={token}
         apiUrl={apiUrl}
       />
+
+      {/* ── Toast Notification Fallback ── */}
+      {localToast && (
+        <div role="status" aria-live="polite" className="toast-notification">
+          {localToast}
+        </div>
+      )}
     </div>
   );
 };
