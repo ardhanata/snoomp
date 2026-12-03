@@ -10,6 +10,24 @@
 # Update:   docker compose build && docker compose up -d
 # Rollback: docker compose down && git checkout <tag> && docker compose up -d --build
 
+x-app-env: &app_env
+  DATABASE_URL: "postgresql://${POSTGRES_USER:-snoomp_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-snoomp_db}"
+  REDIS_URL: "redis://redis:6379/0"
+  CELERY_BROKER_URL: "redis://redis:6379/0"
+  CELERY_RESULT_BACKEND: "redis://redis:6379/0"
+  JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env - generate with openssl rand -base64 48}"
+  ACCESS_TOKEN_EXPIRE_MINUTES: "${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}"
+  ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:8008}"
+  SNOOMP_ADMIN_PASSWORD: "${SNOOMP_ADMIN_PASSWORD:-}"
+  SNOOMP_ADMIN_EMAIL: "${SNOOMP_ADMIN_EMAIL:-}"
+  SMTP_HOST: "${SMTP_HOST:-}"
+  SMTP_PORT: "${SMTP_PORT:-587}"
+  SMTP_USER: "${SMTP_USER:-}"
+  SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+  SMTP_FROM: "${SMTP_FROM:-}"
+  SMTP_TLS: "${SMTP_TLS:-true}"
+  APP_URL: "${APP_URL:-}"
+
 services:
   db:
     image: timescale/timescaledb:2.17.2-pg16
@@ -53,23 +71,16 @@ services:
     image: snoomp:${SNOOMP_VERSION:-local}
     container_name: snoomp-api
     restart: unless-stopped
-    environment: &app_env
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-snoomp_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-snoomp_db}"
-      REDIS_URL: "redis://redis:6379/0"
-      CELERY_BROKER_URL: "redis://redis:6379/0"
-      CELERY_RESULT_BACKEND: "redis://redis:6379/0"
-      JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env - generate with openssl rand -base64 48}"
-      ACCESS_TOKEN_EXPIRE_MINUTES: "${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}"
-      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:8008}"
-      SNOOMP_ADMIN_PASSWORD: "${SNOOMP_ADMIN_PASSWORD:-}"
-      SNOOMP_ADMIN_EMAIL: "${SNOOMP_ADMIN_EMAIL:-}"
-      SMTP_HOST: "${SMTP_HOST:-}"
-      SMTP_PORT: "${SMTP_PORT:-587}"
-      SMTP_USER: "${SMTP_USER:-}"
-      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
-      SMTP_FROM: "${SMTP_FROM:-}"
-      SMTP_TLS: "${SMTP_TLS:-true}"
-      APP_URL: "${APP_URL:-}"
+    environment:
+      <<: *app_env
+      # Core System TV dashboard (/dashboard/coresystem/). Only the API process polls AppMan,
+      # so the key is not given to the worker. An empty key leaves the dashboard disabled.
+      APPMAN_APIKEY: "${APPMAN_APIKEY:-}"
+      CORESYSTEM_BANNER: "${CORESYSTEM_BANNER:-}"
+    volumes:
+      # Optional config.json override, history.json, members.json, and import/ for archive CSVs.
+      # Must be writable by uid 10001: sudo mkdir -p data/coresystem/import && sudo chown -R 10001:10001 data/coresystem
+      - "${SNOOMP_DATA_DIR:-./data}/coresystem:/app/data/coresystem"
     ports:
       - "${SNOOMP_BIND_IP:-0.0.0.0}:${SNOOMP_PORT:-8008}:8000"
     # ICMP raw sockets. The container still runs as non-root; this grants the

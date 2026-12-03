@@ -21,6 +21,7 @@ from app.scheduler import start_scheduler, stop_scheduler
 from app.routes import auth, targets, dashboard
 from app.routes import status_pages, settings, notifications, backup, reports, system, hcp, hcp_stream
 from app import websockets
+from app.coresystem import routes as coresystem_routes, service as coresystem_service
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -84,6 +85,9 @@ async def lifespan(app: FastAPI):
     # Start APScheduler to queue monitor checks via Celery
     app.state.scheduler = start_scheduler()
     
+    # Core System TV dashboard (AppMan collector). Never fatal; disabled without APPMAN_APIKEY.
+    coresystem_service.start()
+
     # Start Redis pub/sub listener for live WebSocket broadcast
     listener_task = asyncio.create_task(websockets.redis_listener())
     
@@ -127,6 +131,7 @@ app.include_router(websockets.router)
 app.include_router(system.router)
 app.include_router(hcp.router)
 app.include_router(hcp_stream.router)
+app.include_router(coresystem_routes.router)
 
 def get_app_version() -> str:
     """Read the version baked into the image at /VERSION (see Dockerfile)."""

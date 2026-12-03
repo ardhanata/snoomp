@@ -5,6 +5,19 @@ All notable changes to Snoomp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-03
+
+### Added
+- **Core System TV dashboard (`backend/app/coresystem/`, `docker-compose.yml`):**
+  - Public, read-only page at `/dashboard/coresystem/` summarising SPAN, SAKTI, MPN and GAJIWEB utilisation from ManageEngine Applications Manager. The page is the existing standalone TV dashboard, served as-is (Indonesian copy, its own styling).
+  - Collector runs inside the API process (one uvicorn process) and only starts when `APPMAN_APIKEY` is set; it never blocks Snoomp start-up.
+  - Long-term history in the `coresystem` schema of the Snoomp database: per-server hourly and daily facts (`fact_server`, monthly partitions), per-system summary (`fact_system`), server membership, and an import log. Per-system summaries are recomputed with the dashboard rules (sample-weighted average, disk only below 80%).
+  - Archive CSVs dropped into `data/coresystem/import/` are imported automatically (per-server or per-system format) and renamed `.selesai` or `.gagal`.
+  - Tests: `tests/test_coresystem.py` (import, summary rules, trend query, route validation).
+
+### Changed
+- `docker-compose.yml`: shared app environment moved to an `x-app-env` anchor so the API can receive `APPMAN_APIKEY` without passing it to the worker; the API mounts `data/coresystem`.
+
 ## [1.5.1] - 2026-10-20
 
 ### Added

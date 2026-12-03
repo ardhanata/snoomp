@@ -43,6 +43,22 @@ Full notification management with instant testing, custom titles, default channe
 
 ---
 
+## Core System TV dashboard
+
+A public, read-only executive page for the monitoring-room TV at `http://<host>:8008/dashboard/coresystem/`,
+fed by ManageEngine Applications Manager (AppMan).
+
+1. Put the AppMan API key in `.env`: `APPMAN_APIKEY=...`
+2. Prepare the data folder (the API runs as uid 10001):
+   `sudo mkdir -p data/coresystem/import && sudo chown -R 10001:10001 data/coresystem`
+3. Optional: copy a `config.json` (systems, AppMan group IDs, thresholds) into `data/coresystem/` to override the built-in one.
+4. `docker compose up -d --build`, then check `docker compose logs api | grep -i "core system"`.
+
+History: copy CSVs exported from the AppMan database (`make_export.py --per-server`) into `data/coresystem/import/`.
+They are imported within a minute and stored in the `coresystem` schema of the Snoomp database.
+
+---
+
 ## 🚀 Quick Start
 
 Snoomp runs as a Docker Compose stack on Linux. The frontend is compiled into

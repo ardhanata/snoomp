@@ -1,0 +1,47 @@
+{
+  "appmanUrl": "http://10.100.244.3:9090",
+  "refreshSeconds": 60,
+  "statusSeconds": 30,
+  "parallelRequests": 12,
+  "maxCallsPerMinute": 600,
+  "timeoutSeconds": 120,
+  "historyHours": 8,
+  "systems": [
+    {
+      "name": "SPAN",
+      "groupIds": [
+        "10021476"
+      ]
+    },
+    {
+      "name": "SAKTI",
+      "groupIds": [
+        "24993079"
+      ]
+    },
+    {
+      "name": "MPN",
+      "groupIds": [
+        "10001287",
+        "21057726"
+      ]
+    },
+    {
+      "name": "GAJIWEB",
+      "groupIds": [
+        10019800,
+        20791424
+      ]
+    }
+  ],
+  "serverTypePattern": "^(linux|aix|windows|sun|solaris|hp-?ux|freebsd|server)",
+  "diskMonitorTypes": [
+    "Linux",
+    "AIX",
+    "Windows",
+    "Server"
+  ],
+  "diskAboveExclusive": 0,
+  "diskBelowExclusive": 80,
+  "logEachCall": false
+}
