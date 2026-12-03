@@ -54,8 +54,9 @@ fed by ManageEngine Applications Manager (AppMan).
 3. Optional: copy a `config.json` (systems, AppMan group IDs, thresholds) into `data/coresystem/` to override the built-in one.
 4. `docker compose up -d --build`, then check `docker compose logs api | grep -i "core system"`.
 
-History: copy CSVs exported from the AppMan database (`make_export.py --per-server`) into `data/coresystem/import/`.
-They are imported within a minute and stored in the `coresystem` schema of the Snoomp database.
+History: Snoomp records hourly and daily averages from the live data by itself. To backfill older history,
+copy CSVs exported from the AppMan database (`make_export.py --per-server`) into `data/coresystem/import/`;
+they are imported within a minute into the `coresystem` schema and replace live rows in the same period.
 
 ---
 

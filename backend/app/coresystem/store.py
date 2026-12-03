@@ -111,14 +111,21 @@ class PgWarehouse:
               SET first_seen = least(coresystem.server_system.first_seen, excluded.first_seen),
                   last_seen = greatest(coresystem.server_system.last_seen, excluded.last_seen)""")
         cursor.execute("SELECT coresystem.ensure_partitions(%s::date, (%s + interval '1 month')::date)", (low, high))
+        # Arsip AppMan lebih lengkap daripada catatan langsung Snoomp, jadi catatan langsung di rentang ini diganti.
+        cursor.execute("""
+            DELETE FROM coresystem.fact_server f USING
+              (SELECT level, min(ts) AS low, max(ts) AS high FROM clean GROUP BY level) r
+            WHERE f.src = 'l' AND f.level = r.level
+              AND f.ts >= r.low - CASE r.level WHEN 'h' THEN interval '1 hour' ELSE interval '1 day' END
+              AND f.ts <= r.high + CASE r.level WHEN 'h' THEN interval '1 hour' ELSE interval '1 day' END""")
         # Satu server di dua sistem muncul dua kali di CSV; nilainya sama, jadi cukup satu.
         cursor.execute("""
             INSERT INTO coresystem.fact_server (level, metric, resid, ts, total, samples, min, max)
             SELECT DISTINCT ON (level, metric, resid, ts) level, metric, resid, ts, total, samples, min, max
             FROM clean ORDER BY level, metric, resid, ts
             ON CONFLICT (level, metric, resid, ts) DO UPDATE
-              SET total = excluded.total, samples = excluded.samples, min = excluded.min, max = excluded.max""")
-        cursor.execute("SELECT coresystem.refresh_fact_system(%s, %s + interval '1 second')", (low, high))
+              SET total = excluded.total, samples = excluded.samples, min = excluded.min, max = excluded.max, src = 'a'""")
+        cursor.execute("SELECT coresystem.refresh_fact_system(%s - interval '1 day', %s + interval '1 day')", (low, high))
         cursor.execute("INSERT INTO coresystem.load_log (source, kind, rows_in, ts_from, ts_to) VALUES (%s, 'server', %s, %s, %s)",
                        (source, rows, low, high))
         return rows
@@ -147,6 +154,55 @@ class PgWarehouse:
         cursor.execute("INSERT INTO coresystem.load_log (source, kind, rows_in, ts_from, ts_to) VALUES (%s, 'sistem', %s, %s, %s)",
                        (source, rows, low, high))
         return rows
+
+    # -- catatan dari data langsung -------------------------------------
+    def record_live(self, samples, members):
+        """Menambahkan sampel langsung ke baris per jam dan per hari (src 'l'), lalu menghitung ulang ringkasannya.
+
+        samples: [(resid, metric, nilai, waktu epoch detik)]; members: [(resid, sistem)].
+        Jam dan hari dihitung dalam WIB. Baris arsip AppMan ('a') pada jam atau hari yang sama tidak diubah.
+        """
+        if not samples:
+            return 0
+        from psycopg2.extras import execute_values
+        with self.lock:
+            raw = self.engine.raw_connection()
+            try:
+                with raw.cursor() as cursor:
+                    cursor.execute("CREATE TEMP TABLE live (resid bigint, metric text, v double precision, t timestamptz) ON COMMIT DROP")
+                    execute_values(cursor, "INSERT INTO live VALUES %s",
+                                   samples, template="(%s, %s, %s, to_timestamp(%s))")
+                    cursor.execute("CREATE TEMP TABLE member (resid bigint, system text) ON COMMIT DROP")
+                    execute_values(cursor, "INSERT INTO member VALUES %s", members)
+                    cursor.execute("INSERT INTO coresystem.dim_system SELECT DISTINCT system FROM member ON CONFLICT DO NOTHING")
+                    cursor.execute("""
+                        INSERT INTO coresystem.server_system (resid, system, first_seen, last_seen)
+                        SELECT resid, system, now(), now() FROM member
+                        ON CONFLICT (resid, system) DO UPDATE SET last_seen = now()""")
+                    cursor.execute("SELECT min(t), max(t) FROM live")
+                    low, high = cursor.fetchone()
+                    cursor.execute("SELECT coresystem.ensure_partitions((%s - interval '1 day')::date, (%s + interval '1 month')::date)", (low, high))
+                    cursor.execute("""
+                        INSERT INTO coresystem.fact_server AS f (level, metric, resid, ts, total, samples, min, max, src)
+                        SELECT level, metric, resid, bucket, sum(v), count(*), min(v), max(v), 'l' FROM (
+                          SELECT 'h' AS level, metric, resid, date_trunc('hour', t) AS bucket, v FROM live
+                          UNION ALL
+                          SELECT 'd', metric, resid, date_trunc('day', t AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta', v FROM live
+                        ) x GROUP BY 1, 2, 3, 4
+                        ON CONFLICT (level, metric, resid, ts) DO UPDATE
+                          SET total = f.total + excluded.total, samples = f.samples + excluded.samples,
+                              min = least(f.min, excluded.min), max = greatest(f.max, excluded.max)
+                          WHERE f.src = 'l'""")
+                    day = "date_trunc('day', %s AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta'"
+                    cursor.execute(f"SELECT coresystem.refresh_fact_system({day}, {day} + interval '1 day')", (low, high))
+                raw.commit()
+            except Exception:
+                raw.rollback()
+                raise
+            finally:
+                raw.close()
+        self.cached_info = (0.0, None)
+        return len(samples)
 
     # -- baca ------------------------------------------------------------
     def info(self):

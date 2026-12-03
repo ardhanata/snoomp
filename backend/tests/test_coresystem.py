@@ -97,3 +97,85 @@ def test_routes_are_public_and_validate(client):
     assert client.get("/dashboard/coresystem/api/trend", params={"from": 10, "to": 20}).status_code == 200
     assert client.get("/dashboard/coresystem/api/trend", params={"from": 20, "to": 10}).status_code == 400
     assert client.get("/dashboard/coresystem/api/trend", params={"from": 10, "to": 20, "cfrom": 5}).status_code == 400
+
+
+# -- live recording ---------------------------------------------------------
+import re
+import threading
+
+from app.coresystem.service import live_samples
+
+H0 = T0 / 1000 + 3 * 3600          # 2026-11-01 03:00 WIB, in epoch seconds
+
+
+def test_live_samples_accumulate_per_hour_and_day(engine):
+    store = PgWarehouse(engine)
+    members = [(201, "SPAN"), (202, "SPAN")]
+    store.record_live([(201, "cpu", 10.0, H0 + 60), (202, "cpu", 30.0, H0 + 60)], members)
+    store.record_live([(201, "cpu", 20.0, H0 + 120), (201, "disk", 85.0, H0 + 120), (202, "disk", 40.0, H0 + 120)], members)
+
+    with engine.connect() as db:
+        row = db.execute(text("SELECT total, samples, min, max, src FROM coresystem.fact_server "
+                              "WHERE level = 'h' AND resid = 201 AND metric = 'cpu'")).one()
+        assert tuple(row) == (30.0, 2, 10.0, 20.0, "l")
+        day = db.execute(text("SELECT (extract(epoch FROM ts) * 1000)::bigint FROM coresystem.fact_server "
+                              "WHERE level = 'd' AND resid = 201 AND metric = 'cpu'")).scalar()
+    assert day == T0                                           # midnight WIB
+
+    trend = store.query(T0, T0 + 6 * 3600 * 1000, ["SPAN"])
+    hour = int(H0 * 1000)
+    assert trend["series"]["cpu"]["SPAN"] == [[hour, 20.0, 30.0]]  # (10+30+20)/3
+    assert trend["series"]["disk"]["SPAN"] == [[hour, 40.0, 40.0]]  # 85% server left out
+
+
+def test_live_never_changes_archive_and_archive_replaces_live(engine, tmp_path):
+    store = PgWarehouse(engine)
+    folder = tmp_path / "import"
+    folder.mkdir()
+    hour = int(H0 * 1000)
+    store.record_live([(301, "mem", 50.0, H0 + 60), (301, "mem", 50.0, H0 + 7200)], [(301, "MPN")])
+    write(folder / "a.csv", "level,system,resid,metric,ts,total,samples,min,max",
+          [("h", "MPN", 301, "mem", hour, 400, 10, 30, 50)])
+    store.import_folder(str(folder))
+    with engine.connect() as db:
+        rows = db.execute(text("SELECT ts, total, samples, src FROM coresystem.fact_server "
+                               "WHERE level = 'h' AND resid = 301 ORDER BY ts")).all()
+    # The live row in the archived hour and its neighbour within one hour are replaced; the later one stays.
+    assert [(r.total, r.samples, r.src) for r in rows] == [(400.0, 10, "a"), (50.0, 1, "l")]
+
+    store.record_live([(301, "mem", 90.0, H0 + 30)], [(301, "MPN")])
+    with engine.connect() as db:
+        archived = db.execute(text("SELECT total, samples FROM coresystem.fact_server "
+                                   "WHERE level = 'h' AND resid = 301 AND ts = to_timestamp(:t)"), {"t": H0}).one()
+    assert tuple(archived) == (400.0, 10)
+
+
+class FakeCollector:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.server_type = re.compile("^(linux|windows)", re.I)
+        self.systems = [("GAJIWEB", ["1", "2", "3", "4"])]
+        self.items = {i: {"TYPE": "Linux"} for i in "1234"}
+        self.items["4"]["MANAGED"] = "false"
+        mon = lambda **kw: {"availability": "up", "type": "Linux", "managed": True, "cpu": 5.0, "mem": 6.0, "disk": 7.0,
+                            "seen": {"cpu": 100, "mem": 100, "disk": 100}, **kw}
+        self.metrics = {
+            "1": (100, mon()),
+            "2": (100, mon(availability="down")),
+            "3": (100, mon(type="Oracle-DB")),            # not a disk type
+            "4": (100, mon()),                             # unmanaged
+        }
+
+    def is_unmanaged(self, resource_id):
+        return self.items[resource_id].get("MANAGED") == "false"
+
+
+def test_live_samples_selection():
+    collector = FakeCollector()
+    config = {"diskMonitorTypes": ["Linux", "Windows"]}
+    samples, members, seen = live_samples(collector, config, {})
+    assert sorted(samples) == [(1, "cpu", 5.0, 100), (1, "disk", 7.0, 100), (1, "mem", 6.0, 100),
+                               (3, "cpu", 5.0, 100), (3, "mem", 6.0, 100)]
+    assert sorted(members) == [(1, "GAJIWEB"), (2, "GAJIWEB"), (3, "GAJIWEB")]
+    # Nothing new since the last recording: a carried-over value is not recorded twice.
+    assert live_samples(collector, config, seen)[0] == []

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import threading
+import time
 
 from app.database import engine
 from app.coresystem.engine import AppMan, Collector
@@ -16,6 +17,7 @@ INDEX_FILE = os.path.join(HERE, "static", "index.html")
 
 _lock = threading.Lock()
 _collector = None
+_store = None
 _disabled_reason = "Pengumpul data belum berjalan"
 
 
@@ -42,8 +44,12 @@ def start():
         os.makedirs(os.path.join(DATA_DIR, "import"), exist_ok=True)
         api = AppMan(os.environ.get("APPMAN_URL", config["appmanUrl"]), api_key,
                      config.get("timeoutSeconds", 90), config.get("maxCallsPerMinute", 600))
-        collector = Collector(api, config, os.path.join(DATA_DIR, "history.json"), PgWarehouse(engine))
+        store = PgWarehouse(engine)
+        collector = Collector(api, config, os.path.join(DATA_DIR, "history.json"), store)
         collector.start()
+        if config.get("recordHistory", True):
+            threading.Thread(target=_record_loop, args=(collector, store, config), daemon=True,
+                             name="coresystem-record").start()
     except Exception as exc:  # noqa: BLE001 — dashboard tambahan tidak boleh menjatuhkan Snoomp
         _disabled_reason = f"Gagal start: {type(exc).__name__}: {exc}"
         logger.exception("Core System dashboard gagal start")
@@ -64,3 +70,44 @@ def trend(start, end, cstart=None, cend=None):
     if _collector is None:
         return None
     return _collector.trend(start, end, cstart, cend)
+
+
+def live_samples(collector, config, last_seen):
+    """Nilai yang baru masuk sejak pencatatan sebelumnya, dari server yang managed dan tidak down.
+
+    Nilai pengganti (nilai lama yang dipakai saat AppMan memberi data kosong) tidak dicatat ulang,
+    karena waktunya tidak berubah. Disk hanya dari tipe yang ada di diskMonitorTypes.
+    """
+    disk_prefixes = tuple(t.lower() for t in config.get("diskMonitorTypes", []))
+    samples, seen_now = [], {}
+    with collector.lock:
+        members = [(int(i), name) for name, ids in collector.systems for i in ids
+                   if collector.server_type.search(str(collector.items.get(i, {}).get("TYPE", "")).strip())
+                   and not collector.is_unmanaged(i)]
+        for resource_id, (_, monitor) in collector.metrics.items():
+            if monitor["availability"] == "down" or collector.is_unmanaged(resource_id):
+                continue
+            for key in ("cpu", "mem", "disk"):
+                when = monitor.get("seen", {}).get(key)
+                if monitor[key] is None or when is None or when <= last_seen.get((resource_id, key), 0):
+                    continue
+                if key == "disk" and not monitor["type"].lower().startswith(disk_prefixes):
+                    continue
+                samples.append((int(resource_id), key, float(monitor[key]), when))
+                seen_now[(resource_id, key)] = when
+    return samples, members, seen_now
+
+
+def _record_loop(collector, store, config):
+    """Tiap menit: tambahkan nilai baru ke riwayat per jam dan per hari di database."""
+    every = config.get("recordSeconds", 60)
+    last_seen = {}
+    while True:
+        time.sleep(every)
+        try:
+            samples, members, seen_now = live_samples(collector, config, last_seen)
+            if samples:
+                store.record_live(samples, members)
+                last_seen.update(seen_now)
+        except Exception as exc:  # noqa: BLE001 — dicoba lagi menit berikutnya
+            logger.warning("Core System: pencatatan riwayat gagal: %s: %s", type(exc).__name__, exc)

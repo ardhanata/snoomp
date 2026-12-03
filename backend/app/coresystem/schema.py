@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS coresystem.fact_server (
 -- Baris di luar partisi bulanan jatuh ke sini, jadi impor tidak gagal karena partisi belum ada.
 CREATE TABLE IF NOT EXISTS coresystem.fact_server_lain PARTITION OF coresystem.fact_server DEFAULT;
 
+-- Asal baris: 'a' = arsip AppMan (impor CSV), 'l' = dicatat Snoomp dari data langsung.
+-- Impor arsip menggantikan baris 'l' di rentangnya; catatan langsung tidak pernah mengubah baris 'a'.
+ALTER TABLE coresystem.fact_server ADD COLUMN IF NOT EXISTS src char(1) NOT NULL DEFAULT 'a' CHECK (src IN ('a', 'l'));
+
 CREATE TABLE IF NOT EXISTS coresystem.fact_system (
   level   char(1) NOT NULL CHECK (level IN ('h', 'd')),
   system  text    NOT NULL REFERENCES coresystem.dim_system,

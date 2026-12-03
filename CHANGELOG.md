@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Collector runs inside the API process (one uvicorn process) and only starts when `APPMAN_APIKEY` is set; it never blocks Snoomp start-up.
   - Long-term history in the `coresystem` schema of the Snoomp database: per-server hourly and daily facts (`fact_server`, monthly partitions), per-system summary (`fact_system`), server membership, and an import log. Per-system summaries are recomputed with the dashboard rules (sample-weighted average, disk only below 80%).
   - Archive CSVs dropped into `data/coresystem/import/` are imported automatically (per-server or per-system format) and renamed `.selesai` or `.gagal`.
-  - Tests: `tests/test_coresystem.py` (import, summary rules, trend query, route validation).
+  - Live recording: every minute the newly polled CPU, memory and disk values are added to hourly and daily rows (`src = 'l'`, hours and days in WIB), so the trend keeps growing without manual exports. Archive imports replace live rows in their range; live recording never changes archived rows. Disable with `"recordHistory": false` in `config.json`.
+  - Tests: `tests/test_coresystem.py` (import, summary rules, trend query, live recording, route validation).
 
 ### Changed
 - `docker-compose.yml`: shared app environment moved to an `x-app-env` anchor so the API can receive `APPMAN_APIKEY` without passing it to the worker; the API mounts `data/coresystem`.
