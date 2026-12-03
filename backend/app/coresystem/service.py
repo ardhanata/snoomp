@@ -69,7 +69,21 @@ def payload():
 def trend(start, end, cstart=None, cend=None):
     if _collector is None:
         return None
-    return _collector.trend(start, end, cstart, cend)
+    result = _collector.trend(start, end, cstart, cend)
+    try:
+        names = [s["name"] for s in _collector.config["systems"]]
+        level = result["granularity"]["disk"]
+        # Titik awal pertumbuhan: awal periode pembanding bila dipilih, selain itu awal periode utama.
+        base = (cstart, cend) if cstart is not None else (start, end)
+        growth = _collector.warehouse.disk_growth(start, end, base[0], base[1], names, level)
+        if level == "h" and not any(growth["series"].values()):
+            # Disk per jam hanya 30 hari; bila titik awalnya lebih lama, pakai data harian.
+            growth = _collector.warehouse.disk_growth(start, end, base[0], base[1], names, "d")
+            result["granularity"]["disk"] = "d"
+        result["diskGrowth"] = growth
+    except Exception as exc:  # noqa: BLE001 — tanpa ini halaman kembali menghitung pertumbuhan sendiri
+        logger.warning("Core System: pertumbuhan disk per server gagal: %s: %s", type(exc).__name__, exc)
+    return result
 
 
 def live_samples(collector, config, last_seen):

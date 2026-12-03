@@ -348,6 +348,14 @@ function compareRange(main) {
 // Posisi awal = titik pertama pada rentang pembanding bila pembanding dipilih, selain itu titik pertama rentang utama.
 function growthSets(sets, systems) {
   if (sets.empty) return sets;
+  // Server dashboard (Snoomp) menghitung pertumbuhan per server lalu merata-ratakannya, dengan kumpulan
+  // server tetap; dipakai bila tersedia supaya server yang keluar-masuk hitungan tidak membuat lompatan.
+  const perServer = !sets.live && trend.data && trend.data.diskGrowth;
+  if (perServer) {
+    const series = {}, base = {};
+    systems.forEach((s) => { series[s.name] = perServer.series[s.name] || []; base[s.name] = perServer.base[s.name] || null; });
+    return {...sets, series, cmp:null, growth:true, base, perServer:true};
+  }
   const first = (points, i) => (points || []).find((p) => p[i] !== null && p[i] !== undefined);
   const base = {}, series = {};
   systems.forEach((s) => {
@@ -397,7 +405,7 @@ function syncCaption() {
     if (gran && gran.cpu === 'h' && gran.disk === 'd') text += ' (disk per hari)';
     if (cmp) text += ` · pembanding ${fmtDay(cmp[0])} sampai ${fmtDay(cmp[1])}`;
     else if (trend.cmp !== 'none') text += ' · pembanding belum valid';
-    if (main) text += ` · disk: pertumbuhan dari posisi ${fmtDay(cmp ? cmp[0] : main[0])}`;
+    if (main) text += ` · disk: pertumbuhan${trend.data && trend.data.diskGrowth ? ' per server' : ''} dari posisi ${fmtDay(cmp ? cmp[0] : main[0])}`;
   }
   $('rangeCaption').textContent = text;
 }

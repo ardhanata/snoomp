@@ -179,3 +179,26 @@ def test_live_samples_selection():
     assert sorted(members) == [(1, "GAJIWEB"), (2, "GAJIWEB"), (3, "GAJIWEB")]
     # Nothing new since the last recording: a carried-over value is not recorded twice.
     assert live_samples(collector, config, seen)[0] == []
+
+
+def test_disk_growth_per_server_keeps_a_fixed_server_set(engine, tmp_path):
+    store = PgWarehouse(engine)
+    folder = tmp_path / "import"
+    folder.mkdir()
+    day = 24 * HOUR
+    t1 = T0 + day
+    rows = [
+        ("d", "SPAN", 1, "disk", T0, 500, 10, 0, 0), ("d", "SPAN", 1, "disk", t1, 520, 10, 0, 0),   # 50 -> 52
+        ("d", "SPAN", 2, "disk", T0, 700, 10, 0, 0), ("d", "SPAN", 2, "disk", t1, 850, 10, 0, 0),   # 70 -> 85, stays in
+        ("d", "SPAN", 3, "disk", T0 + 5 * day, 100, 10, 0, 0),                                    # appears later, left out
+        ("d", "SPAN", 4, "disk", T0, 900, 10, 0, 0), ("d", "SPAN", 4, "disk", t1, 910, 10, 0, 0),   # starts at 90%, left out
+    ]
+    write(folder / "disk.csv", "level,system,resid,metric,ts,total,samples,min,max", rows)
+    store.import_folder(str(folder))
+    growth = store.disk_growth(T0, T0 + 5 * day, T0, T0 + 5 * day, ["SPAN", "MPN"], "d")
+    assert growth["series"]["SPAN"] == [[T0, 0.0, 0.0], [t1, 8.5, 15.0]]
+    assert growth["base"]["SPAN"] == {"avg": 60.0, "max": 70.0, "time": T0, "servers": 2}
+    assert growth["series"]["MPN"] == [] and growth["base"]["MPN"] is None
+    # With a comparison window the baseline comes from that window instead.
+    later = store.disk_growth(t1, t1, T0, T0, ["SPAN"], "d")
+    assert later["series"]["SPAN"] == [[t1, 8.5, 15.0]]
