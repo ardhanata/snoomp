@@ -575,12 +575,16 @@ class Collector:
         points = [p for p in self.history if p.get("disk")]
         if not points:
             return None
+        # Titik lama tanpa data per server (dari versi sebelumnya) tetap ditampilkan dengan rata-rata biasa,
+        # sampai tergeser keluar dari jendela 8 jam.
+        older = [p for p in self.history if not p.get("disk") and p["t"] < points[0]["t"]]
         low, high = self.config["diskAboveExclusive"], self.config["diskBelowExclusive"]
         base = {i: v for i, v in points[0]["disk"].items() if low < v < high}
         series = {}
         for name, ids in self.systems:
             kept = [i for i in ids if i in base]
-            line = []
+            line = [[p["t"], p["systems"][name]["disk"], p["systems"][name].get("diskMax") or p["systems"][name]["disk"]]
+                    for p in older if p["systems"].get(name, {}).get("disk") is not None]
             if kept:
                 start = sum(base[i] for i in kept) / len(kept)
                 for p in points:

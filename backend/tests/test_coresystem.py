@@ -293,3 +293,15 @@ def test_live_history_stops_waiting_after_the_limit(tmp_path, monkeypatch):
     clock["now"] += 601
     collector.record_history()
     assert collector.warm                      # gives up waiting; normal coverage rules apply again
+
+
+def test_live_disk_level_keeps_older_points_without_per_server_data(tmp_path):
+    config = {"systems": [], "serverTypePattern": "^linux", "diskMonitorTypes": ["Linux"],
+              "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), None)
+    collector.systems = [("MPN", ["1"])]
+    collector.history = [
+        {"t": 1, "systems": {"MPN": {"disk": 12.0, "diskMax": 20.0}}},           # written by an older version
+        {"t": 2, "systems": {"MPN": {"disk": 12.5, "diskMax": 20.0}}, "disk": {"1": 12.5}},
+    ]
+    assert collector.live_disk_level()["MPN"] == [[1, 12.0, 20.0], [2, 12.5, 12.5]]
