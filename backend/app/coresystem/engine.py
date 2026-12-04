@@ -605,6 +605,8 @@ class Collector:
                 self.status_every * 3, 120)
             return {
                 "alarmDelaySeconds": self.alarm_delay,
+                "thresholds": self.config.get("thresholds"),
+                "diskBelow": self.config.get("diskBelowExclusive"),
                 "updated": int(self.status_time * 1000) if self.status_time else None,
                 "stale": stale,
                 "error": self.error,

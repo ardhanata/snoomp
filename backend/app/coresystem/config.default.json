@@ -43,5 +43,19 @@
   ],
   "diskAboveExclusive": 0,
   "diskBelowExclusive": 80,
-  "logEachCall": false
+  "logEachCall": false,
+  "thresholds": {
+    "cpu": {
+      "warning": 90,
+      "critical": 95
+    },
+    "mem": {
+      "warning": 90,
+      "critical": 95
+    },
+    "disk": {
+      "warning": 90,
+      "critical": 95
+    }
+  }
 }

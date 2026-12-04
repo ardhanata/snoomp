@@ -120,6 +120,8 @@
   [data-open] { cursor:pointer; }
   [data-open]:hover, [data-open]:focus-visible { outline:4px solid var(--brand); outline-offset:2px; }
   .panel h2 .t::after, #verdict .lead:first-child::after { content:' ›'; }
+  .panel h2 .thr { font-family:var(--body); font-size:17px; font-weight:400; color:var(--text2); text-align:right; line-height:20px; }
+  .panel h2 .thr b { font-weight:600; color:var(--text); }
 
   /* popup rincian */
   #popup { position:absolute; inset:0; z-index:5; background:rgba(11,42,74,.62); padding:32px; }
@@ -243,11 +245,12 @@ function tick() {
 setInterval(tick, 1000); tick();
 
 const level = (s) => s.total === 0 ? 'off' : s.down || s.critical ? 'bad' : s.warning || s.unknown ? 'warn' : 'ok';
-const WORD = {ok:'NORMAL', warn:'WASPADA', bad:'GANGGUAN', off:'TANPA DATA'};
+// Istilah status mengikuti AppMan (Normal / Warning / Critical) supaya sama dengan yang dilihat tim di AppMan.
+const WORD = {ok:'NORMAL', warn:'WARNING', bad:'CRITICAL', off:'TANPA DATA'};
 // Down atau kritis yang belum bertahan cukup lama (alarmDelaySeconds) dikirim server sebagai peringatan
 // dengan pendingSince; layar menyebutnya "Dipantau" beserta lamanya, bukan merah.
 const pendingText = (m) => `Dipantau ${Math.max(1, Math.round((((latest && latest.updated) || Date.now()) - m.pendingSince) / 60000))} mnt`;
-const problemCounts = (s) => [[s.down, 'down'], [s.critical, 'kritis'], [s.warning, 'peringatan'], [s.unknown, 'tanpa status']]
+const problemCounts = (s) => [[s.down, 'down'], [s.critical, 'critical'], [s.warning, 'warning'], [s.unknown, 'tanpa status']]
   .filter((x) => x[0]).map((x) => `${x[0]} ${x[1]}`).join(', ');
 
 function setVerdict(state, html) {
@@ -256,16 +259,20 @@ function setVerdict(state, html) {
   el.innerHTML = html;
 }
 
+// Aturan dashboard: down atau critical baru tampil merah setelah bertahan alarmDelaySeconds.
+const alarmNote = (d) => latest && latest.alarmDelaySeconds > 0
+  ? `<div class="note">Critical tampil setelah bertahan ${Math.round(latest.alarmDelaySeconds / 60)} menit</div>` : '';
+
 function renderVerdict(d) {
   const s = d.summary, state = level(s);
-  const label = (m) => m.pendingSince ? pendingText(m) : m.availability === 'down' ? 'Down' : m.health === 'critical' ? 'Kritis' : m.health === 'warning' ? 'Peringatan' : 'Tanpa status';
+  const label = (m) => m.pendingSince ? pendingText(m) : m.availability === 'down' ? 'Down' : m.health === 'critical' ? 'Critical' : m.health === 'warning' ? 'Warning' : 'Tanpa status';
   const max = 2, rows = d.attention;
   const shown = rows.length > max ? max - 1 : max;
   const list = rows.slice(0, shown).map((m) => `<li><span>${esc(m.system)} · ${esc(m.name)}</span><span>${label(m)}</span></li>`).join('') +
     (rows.length > shown ? `<li><span>${rows.length - shown} monitor lainnya</span><span></span></li>` : '');
   const named = d.systems.filter((x) => x.total > 0), empty = d.systems.filter((x) => x.total === 0);
   const right = state === 'ok'
-    ? `<div class="vr">✔ ${named.map((x) => esc(x.name)).join(', ')} tanpa gangguan${empty.length ? `<div class="note">${empty.map((x) => esc(x.name)).join(', ')}: belum ada monitor</div>` : ''}</div>`
+    ? `<div class="vr">✔ ${named.map((x) => esc(x.name)).join(', ')} normal${empty.length ? `<div class="note">${empty.map((x) => esc(x.name)).join(', ')}: belum ada monitor</div>` : ''}${alarmNote(d)}</div>`
     : `<div class="vr"><div class="lead">${problemCounts(s)}</div><ul>${list}</ul></div>`;
   setVerdict(state, `<div class="vl"><div class="lead">Status layanan</div><div class="word">${WORD[state]}</div></div>
     <div class="count">${s.up} dari ${s.total} monitor aktif</div>${right}`);
@@ -478,6 +485,19 @@ function chartSvg(W, H, metric, sets, systems, steps) {
   return {svg, x, y, left, t0, t1, idx, inside, mainOf, cmpOf, fmtVal: fmt};
 }
 
+// Batas threshold AppMan per metrik dari config.json (thresholds), ditulis di pojok kanan judul grafik:
+// warning dari batas warning sampai batas critical, critical di atas batas critical.
+// Untuk disk ditambah aturan dashboard: hanya server di bawah batas disk yang dihitung.
+function thresholdText(metric) {
+  const t = (latest && latest.thresholds || {})[metric], lines = [];
+  const pct = (v) => (Math.round(v * 10) / 10).toLocaleString('id-ID');
+  if (t && t.warning != null && t.critical != null) {
+    lines.push(`Warning <b>${pct(t.warning)}–${pct(t.critical)}%</b> · Critical <b>&gt;${pct(t.critical)}%</b>`);
+  }
+  if (metric === 'disk' && latest && latest.diskBelow != null) lines.push(`dihitung: server &lt; ${pct(latest.diskBelow)}%`);
+  return lines.length ? `<span class="thr">${lines.join('<br>')}</span>` : '';
+}
+
 function renderTrends() {
   if (!latest || !latest.data) return;
   const systems = latest.data.systems;
@@ -487,7 +507,7 @@ function renderTrends() {
   METRIC_VIEWS.forEach(([id, title, metric]) => {
     const sets = chartSets(metric);
     const chart = sets.empty ? null : chartSvg(560, 280, metric, sets, systems, 2);
-    $(id).innerHTML = `<h2><span class="t">${title}</span></h2>` +
+    $(id).innerHTML = `<h2><span class="t">${title}</span>${thresholdText(metric)}</h2>` +
       (chart ? chart.svg : `<p class="empty">${sets.empty}</p>`);
     // Teks tersembunyi untuk pembaca layar: nilai terakhir per sistem dan apa yang terjadi bila dipilih.
     const lastOf = (s) => { const p = chart && chart.mainOf(s.name).filter((q) => q[chart.idx] !== null).pop(); return p ? chart.fmtVal(p[chart.idx]) : 'tanpa data'; };
@@ -604,7 +624,7 @@ const VIEWS = {
 };
 const COLUMNS = [['name','Server','22%'], ['system','Sistem','7%'], ['state','Status','11%'],
   ['cpu','CPU','15%'], ['mem','Memori','15%'], ['swap','Swap','15%'], ['disk','Disk','15%']];
-const STATES = [['Down','var(--bad)'], ['Kritis','var(--bad)'], ['Peringatan','var(--warn)'], ['Tanpa status','var(--off)'], ['Normal','var(--ok-lamp)']];
+const STATES = [['Down','var(--bad)'], ['Critical','var(--bad)'], ['Warning','var(--warn)'], ['Tanpa status','var(--off)'], ['Normal','var(--ok-lamp)']];
 const rank = (m) => m.availability === 'down' ? 0 : m.health === 'critical' ? 1 : m.health === 'warning' ? 2 :
   m.availability !== 'up' ? 3 : 4;
 
