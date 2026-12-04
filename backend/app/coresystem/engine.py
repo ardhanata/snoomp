@@ -480,7 +480,6 @@ class Collector:
                 since = self.bad_since.get(resource_id)
                 if since is not None and now - since < self.alarm_delay:
                     # Belum bertahan cukup lama: kemungkinan alarm sesaat, jadi belum ditampilkan merah.
-                    monitor["pendingSince"] = int(since * 1000)
                     monitor["availability"] = "up"
                     monitor["health"] = "warning" if self.alarm_pending_as == "warning" else "clear"
                 cached = self.metrics.get(resource_id)
@@ -604,9 +603,7 @@ class Collector:
             stale = self.status_time is None or now - self.status_time > max(
                 self.status_every * 3, 120)
             return {
-                "alarmDelaySeconds": self.alarm_delay,
                 "thresholds": self.config.get("thresholds"),
-                "diskBelow": self.config.get("diskBelowExclusive"),
                 "updated": int(self.status_time * 1000) if self.status_time else None,
                 "stale": stale,
                 "error": self.error,
@@ -615,7 +612,6 @@ class Collector:
                 "data": data,
                 "history": [{"t": p["t"], "systems": p["systems"]} for p in self.history],
                 "liveDiskLevel": self.live_disk_level(),
-                "warming": not self.warm,
                 "archive": self.warehouse.info(),
             }
 
