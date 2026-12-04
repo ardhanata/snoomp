@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Collector + web server untuk dashboard eksekutif Core System (AppMan, read-only)."""
+import gzip
 import json
 import os
 import re
@@ -273,6 +274,50 @@ class Collector:
                 self.history = json.load(handle)
         except (OSError, ValueError):
             pass
+        # Keadaan terakhir (status dan metrik) disimpan berkala, supaya setelah restart layar langsung
+        # menampilkan nilai terakhir sambil data baru diambil, bukan layar kosong.
+        self.state_file = os.path.join(os.path.dirname(history_file) or ".", "state.json")
+        self.state_every = config.get("stateSaveSeconds", 60)
+        self.state_saved = 0.0
+        self.got_status = False
+        self.restored = set()  # id yang metriknya masih dari state.json, belum diambil ulang
+        self.load_state(config.get("stateMaxAgeHours", 24) * 3600)
+
+    # -- keadaan tersimpan --------------------------------------------------
+    def load_state(self, max_age):
+        try:
+            with open(self.state_file, encoding="utf-8") as handle:
+                state = json.load(handle)
+            if state.get("version") != 1 or time.time() - state["saved"] > max_age:
+                return
+            systems = [(name, list(ids)) for name, ids in state["systems"]]
+            metrics = {i: (when, monitor) for i, (when, monitor) in state["metrics"].items()}
+            items, bad_since = dict(state["items"]), dict(state.get("badSince") or {})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        with self.lock:
+            self.systems, self.items, self.metrics = systems, items, metrics
+            self.bad_since, self.status_time = bad_since, state.get("statusTime")
+            self.restored = set(metrics)
+        print(f"Keadaan terakhir dimuat: {len(items)} monitor, {len(metrics)} metrik", flush=True)
+
+    def save_state(self, force=False):
+        now = time.time()
+        if not force and now - self.state_saved < self.state_every:
+            return
+        with self.lock:
+            if not self.got_status:
+                return
+            text = json.dumps({"version": 1, "saved": now, "statusTime": self.status_time,
+                               "systems": self.systems, "items": self.items, "badSince": self.bad_since,
+                               "metrics": {i: [when, monitor] for i, (when, monitor) in self.metrics.items()}})
+        self.state_saved = now
+        try:
+            with open(self.state_file + ".tmp", "w", encoding="utf-8") as handle:
+                handle.write(text)
+            os.replace(self.state_file + ".tmp", self.state_file)
+        except OSError as exc:
+            print(f"Keadaan terakhir tidak tersimpan: {exc}", file=sys.stderr, flush=True)
 
     # -- status ----------------------------------------------------------
     def refresh_status(self):
@@ -290,7 +335,7 @@ class Collector:
             systems.append((system["name"], list(dict.fromkeys(ids))))
         now = time.time()
         with self.lock:
-            first = not self.items
+            first, self.got_status = not self.got_status, True
             self.systems, self.items = systems, items
             self.status_time, self.error = now, None
             # Sejak kapan tiap monitor down atau kritis; dihapus begitu kembali normal.
@@ -339,6 +384,7 @@ class Collector:
             try:
                 self.refresh_status()
                 self.record_history()
+                self.save_state()
                 self.warehouse.import_folder(self.import_folder)
             except AppManError as exc:
                 self.fail(str(exc))
@@ -402,6 +448,7 @@ class Collector:
                     seen[key] = old_values["seen"][key]
                 monitor["seen"] = seen
                 self.metrics[resource_id] = (max(seen.values()) if seen else now, monitor)
+                self.restored.discard(resource_id)
                 self.failed.discard(resource_id)
         except Exception as exc:
             name = self.items.get(resource_id, {}).get("DISPLAYNAME", resource_id)
@@ -484,8 +531,10 @@ class Collector:
                     monitor["health"] = "warning" if self.alarm_pending_as == "warning" else "clear"
                 cached = self.metrics.get(resource_id)
                 if cached and monitor["availability"] != "down":
+                    # Nilai dari sebelum restart tetap tampil sampai server itu selesai diambil ulang.
+                    restored = resource_id in self.restored
                     for key in ATTRIBUTES:
-                        if now - cached[1]["seen"].get(key, 0) <= self.metric_ttl:
+                        if (restored and key in cached[1]["seen"]) or now - cached[1]["seen"].get(key, 0) <= self.metric_ttl:
                             monitor[key] = cached[1][key]
                 monitors.append(monitor)
             systems.append((name, monitors))
@@ -495,7 +544,8 @@ class Collector:
         """(server dengan metrik segar, total server). Dipanggil dengan lock terpegang."""
         now = time.time()
         ids = self.metric_ids()
-        fresh = sum(i in self.metrics and now - self.metrics[i][0] <= self.metric_ttl for i in ids)
+        fresh = sum(i in self.metrics and i not in self.restored and now - self.metrics[i][0] <= self.metric_ttl
+                    for i in ids)
         return fresh, len(ids)
 
     def waiting_for_disks(self):
@@ -559,6 +609,7 @@ class Collector:
         for resource_id, (_, monitor) in self.metrics.items():
             seen = monitor.get("seen", {}).get("disk", 0)
             if (monitor["disk"] is not None and now - seen <= self.metric_ttl and not self.is_unmanaged(resource_id)
+                    and resource_id not in self.restored
                     and monitor["type"].lower().startswith(prefixes)):
                 values[resource_id] = round(monitor["disk"], 2)
         return values
@@ -594,7 +645,9 @@ class Collector:
             series[name] = line
         return series
 
-    def payload(self, banner):
+    def payload(self, banner, since=None):
+        """since: waktu titik riwayat terakhir yang sudah dimiliki layar. Bila masih sama,
+        riwayat tidak dikirim ulang (riwayat adalah bagian terbesar dan hanya bertambah tiap menit)."""
         with self.lock:
             now = time.time()
             data = build_snapshot(self.config, self.merged()) if self.items else None
@@ -602,7 +655,8 @@ class Collector:
             attempted = sum(i in self.attempted for i in self.metric_ids())
             stale = self.status_time is None or now - self.status_time > max(
                 self.status_every * 3, 120)
-            return {
+            last = self.history[-1]["t"] if self.history else 0
+            body = {
                 "thresholds": self.config.get("thresholds"),
                 "updated": int(self.status_time * 1000) if self.status_time else None,
                 "stale": stale,
@@ -610,10 +664,13 @@ class Collector:
                 "banner": banner,
                 "metrics": {"fresh": fresh, "total": total, "loading": attempted < total},
                 "data": data,
-                "history": [{"t": p["t"], "systems": p["systems"]} for p in self.history],
-                "liveDiskLevel": self.live_disk_level(),
+                "historyLast": last,
                 "archive": self.warehouse.info(),
             }
+            if since != last:
+                body["history"] = [{"t": p["t"], "systems": p["systems"]} for p in self.history]
+                body["liveDiskLevel"] = self.live_disk_level()
+            return body
 
     def trend(self, start, end, cstart=None, cend=None):
         names = [s["name"] for s in self.config["systems"]]
@@ -624,13 +681,33 @@ class Collector:
                 "compare": None if compare is None else {"from": cstart, "to": cend, **compare}}
 
 
+ASSET_TYPES = {"woff2": "font/woff2", "png": "image/png", "svg": "image/svg+xml"}
+# Nama berkas aset memuat hash isinya, jadi boleh disimpan browser selamanya.
+ASSET_CACHE = "public, max-age=31536000, immutable"
+ASSET_NAME = re.compile(r"^[a-z0-9-]+\.[0-9a-f]{10}\.(woff2|png|svg)$")
+
+
+def asset_path(name, folder=None):
+    """Path berkas aset bila namanya sah dan berkasnya ada, selain itu None."""
+    if not ASSET_NAME.match(name):
+        return None
+    path = os.path.join(folder or os.path.join(BASE_DIR, "assets"), name)
+    return path if os.path.isfile(path) else None
+
+
 def make_handler(collector, banner):
     class Handler(BaseHTTPRequestHandler):
-        def send(self, status, content_type, body):
-            self.send_response(status)
+        def send(self, status, content_type, body, cache="no-store"):
+            if len(body) > 1024 and "gzip" in self.headers.get("Accept-Encoding", ""):
+                body = gzip.compress(body, 5)
+                self.send_response(status)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
+            else:
+                self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
@@ -660,10 +737,16 @@ def make_handler(collector, banner):
             query = urllib.parse.parse_qs(query)
             if path in ("/", "/index.html"):
                 with open(os.path.join(BASE_DIR, "index.html"), "rb") as handle:
-                    self.send(200, "text/html; charset=utf-8", handle.read())
+                    self.send(200, "text/html; charset=utf-8", handle.read(), "no-cache")
+            elif path.startswith("/assets/") and asset_path(path[8:]):
+                with open(asset_path(path[8:]), "rb") as handle:
+                    self.send(200, ASSET_TYPES[path.rsplit(".", 1)[1]], handle.read(), ASSET_CACHE)
             elif path == "/api/data":
-                payload = collector.payload(banner)
-                self.send(200, "application/json", json.dumps(payload).encode())
+                try:
+                    since = int(query.get("since", [""])[0])
+                except ValueError:
+                    since = None
+                self.send(200, "application/json", json.dumps(collector.payload(banner, since)).encode())
             elif path == "/api/trend":
                 self.trend(query)
             elif path == "/healthz":

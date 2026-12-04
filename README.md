@@ -58,6 +58,9 @@ History: Snoomp records hourly and daily averages from the live data by itself. 
 copy CSVs exported from the AppMan database (`make_export.py --per-server`) into `data/coresystem/import/`;
 they are imported within a minute into the `coresystem` schema and replace live rows in the same period.
 
+After a restart the page shows the last saved values (`data/coresystem/state.json`) straight away and
+dims them only if AppMan is still unreachable after two minutes.
+
 ---
 
 ## 🚀 Quick Start

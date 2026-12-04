@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("CORESYSTEM_DATA_DIR", "/app/data/coresystem")
 INDEX_FILE = os.path.join(HERE, "static", "index.html")
+ASSETS_DIR = os.path.join(HERE, "static", "assets")
 
 _lock = threading.Lock()
 _collector = None
@@ -59,11 +60,12 @@ def start():
     logger.info("Core System dashboard aktif di /dashboard/coresystem/ (data di %s)", DATA_DIR)
 
 
-def payload():
+def payload(since=None):
     if _collector is None:
         return {"updated": None, "stale": False, "error": _disabled_reason, "banner": "",
-                "metrics": {"fresh": 0, "total": 0, "loading": False}, "data": None, "history": [], "archive": None}
-    return _collector.payload(os.environ.get("CORESYSTEM_BANNER", ""))
+                "metrics": {"fresh": 0, "total": 0, "loading": False}, "data": None, "history": [],
+                "historyLast": 0, "archive": None}
+    return _collector.payload(os.environ.get("CORESYSTEM_BANNER", ""), since)
 
 
 def trend(start, end, cstart=None, cend=None):
@@ -104,7 +106,9 @@ def live_samples(collector, config, last_seen):
                    if collector.server_type.search(str(collector.items.get(i, {}).get("TYPE", "")).strip())
                    and not collector.is_unmanaged(i)]
         for resource_id, (_, monitor) in collector.metrics.items():
-            if monitor["availability"] == "down" or collector.is_unmanaged(resource_id):
+            # Nilai dari state.json (sebelum restart) sudah dicatat sebelumnya.
+            if (monitor["availability"] == "down" or collector.is_unmanaged(resource_id)
+                    or resource_id in collector.restored):
                 continue
             for key in ("cpu", "mem", "disk"):
                 when = monitor.get("seen", {}).get(key)

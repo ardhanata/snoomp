@@ -88,11 +88,24 @@ def test_routes_are_public_and_validate(client):
     page = client.get("/dashboard/coresystem/")
     assert page.status_code == 200
     assert "Core System Monitoring" in page.text
-    assert page.headers["cache-control"] == "no-store"
+    assert "base64" not in page.text                        # fonts and logos are separate cached files
+    assert page.headers["cache-control"] == "no-cache"
+    again = client.get("/dashboard/coresystem/", headers={"If-None-Match": page.headers["etag"]})
+    assert again.status_code == 304 and again.content == b""
+
+    font = re.search(r'href="(assets/[^"]+\.woff2)"', page.text).group(1)
+    logo = re.search(r'"(assets/logo-span\.[0-9a-f]{10}\.png)"', page.text).group(1)
+    for url, kind in ((font, "font/woff2"), (logo, "image/png")):
+        response = client.get("/dashboard/coresystem/" + url)
+        assert response.status_code == 200 and response.headers["content-type"] == kind
+        assert "immutable" in response.headers["cache-control"]
+    for bad in ("assets/../routes.py", "assets/index.html", "assets/logo-span.0000000000.png", "assets/%2e%2e%2fschema.py"):
+        assert client.get("/dashboard/coresystem/" + bad).status_code == 404
 
     data = client.get("/dashboard/coresystem/api/data")
     assert data.status_code == 200
     assert "data" in data.json()
+    assert client.get("/dashboard/coresystem/api/data", params={"since": -1}).status_code == 422
 
     assert client.get("/dashboard/coresystem/api/trend", params={"from": 10, "to": 20}).status_code == 200
     assert client.get("/dashboard/coresystem/api/trend", params={"from": 20, "to": 10}).status_code == 400
@@ -157,6 +170,7 @@ class FakeCollector:
         self.systems = [("GAJIWEB", ["1", "2", "3", "4"])]
         self.items = {i: {"TYPE": "Linux"} for i in "1234"}
         self.items["4"]["MANAGED"] = "false"
+        self.restored = set()
         mon = lambda **kw: {"availability": "up", "type": "Linux", "managed": True, "cpu": 5.0, "mem": 6.0, "disk": 7.0,
                             "seen": {"cpu": 100, "mem": 100, "disk": 100}, **kw}
         self.metrics = {
@@ -179,6 +193,9 @@ def test_live_samples_selection():
     assert sorted(members) == [(1, "GAJIWEB"), (2, "GAJIWEB"), (3, "GAJIWEB")]
     # Nothing new since the last recording: a carried-over value is not recorded twice.
     assert live_samples(collector, config, seen)[0] == []
+    # Values loaded from state.json after a restart were recorded before it.
+    collector.restored = {"1", "3"}
+    assert live_samples(collector, config, {})[0] == []
 
 
 def test_disk_level_keeps_a_fixed_server_set(engine, tmp_path):
@@ -305,3 +322,62 @@ def test_live_disk_level_keeps_older_points_without_per_server_data(tmp_path):
         {"t": 2, "systems": {"MPN": {"disk": 12.5, "diskMax": 20.0}}, "disk": {"1": 12.5}},
     ]
     assert collector.live_disk_level()["MPN"] == [[1, 12.0, 20.0], [2, 12.5, 12.5]]
+
+
+# -- restart and payload size -------------------------------------------------
+class NoWarehouse:
+    def info(self):
+        return None
+
+
+def test_restart_shows_last_state_until_fresh_values_arrive(tmp_path, monkeypatch):
+    clock = {"now": 4_000_000.0}
+    monkeypatch.setattr(cs_engine.time, "time", lambda: clock["now"])
+    items = {"7": {"RESOURCEID": "7", "DISPLAYNAME": "APP1", "TYPE": "Linux", "AVAILABILITYSTATUS": "down", "HEALTHSTATUS": "critical"},
+             "8": {"RESOURCEID": "8", "DISPLAYNAME": "APP2", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"}}
+    monkeypatch.setattr(cs_engine, "group_monitors", lambda api, gid, visited: list(items.values()))
+    config = {"systems": [{"name": "SPAN", "groupIds": [1]}], "serverTypePattern": "^linux", "metricExpireSeconds": 900,
+              "diskMonitorTypes": ["Linux"], "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    history = str(tmp_path / "history.json")
+    first = cs_engine.Collector(None, config, history, NoWarehouse())
+    assert first.payload("")["data"] is None             # nothing saved yet: nothing to show
+    first.refresh_status()
+    first.metrics["8"] = (clock["now"], {**cs_engine.parse_monitor(items["8"]), "cpu": 42.0,
+                                         "seen": {"cpu": clock["now"]}})
+    first.save_state(force=True)
+
+    clock["now"] += 2 * 3600                              # down for two hours, longer than metricExpireSeconds
+    second = cs_engine.Collector(None, config, history, NoWarehouse())
+    payload = second.payload("")
+    card = payload["data"]["systems"][0]
+    assert payload["stale"] and card["cpuAvg"] == 42.0   # last values right away, marked as old
+    assert second.coverage() == (0, 2)                   # but not counted as fresh
+    assert second.disk_per_server() == {}
+    # APP1 was already down for two hours: red right away, no new ten-minute wait.
+    second.refresh_status()
+    card = second.payload("")["data"]["systems"][0]
+    assert card["down"] == 1 and not second.payload("")["stale"]
+
+    (tmp_path / "state.json").write_text("{broken")
+    assert cs_engine.Collector(None, config, history, NoWarehouse()).payload("")["data"] is None
+
+
+def test_payload_sends_history_only_when_it_changed(tmp_path):
+    config = {"systems": [], "serverTypePattern": "^linux", "diskMonitorTypes": ["Linux"],
+              "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), NoWarehouse())
+    collector.history = [{"t": 5, "systems": {}, "disk": {}}, {"t": 9, "systems": {}, "disk": {}}]
+    full = collector.payload("")
+    assert full["historyLast"] == 9 and len(full["history"]) == 2 and "liveDiskLevel" in full
+    same = collector.payload("", 9)
+    assert "history" not in same and "liveDiskLevel" not in same
+    assert len(collector.payload("", 5)["history"]) == 2
+
+
+def test_data_is_gzipped(client, monkeypatch):
+    monkeypatch.setattr(service, "payload", lambda since=None: {"data": None, "history": [{"t": t} for t in range(500)]})
+    response = client.get("/dashboard/coresystem/api/data", headers={"Accept-Encoding": "gzip"})
+    assert response.headers["content-encoding"] == "gzip"
+    assert len(response.json()["history"]) == 500
+    plain = client.get("/dashboard/coresystem/api/data", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers and len(plain.json()["history"]) == 500
