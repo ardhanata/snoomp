@@ -181,7 +181,7 @@ def test_live_samples_selection():
     assert live_samples(collector, config, seen)[0] == []
 
 
-def test_disk_growth_per_server_keeps_a_fixed_server_set(engine, tmp_path):
+def test_disk_level_keeps_a_fixed_server_set(engine, tmp_path):
     store = PgWarehouse(engine)
     folder = tmp_path / "import"
     folder.mkdir()
@@ -195,13 +195,12 @@ def test_disk_growth_per_server_keeps_a_fixed_server_set(engine, tmp_path):
     ]
     write(folder / "disk.csv", "level,system,resid,metric,ts,total,samples,min,max", rows)
     store.import_folder(str(folder))
-    growth = store.disk_growth(T0, T0 + 5 * day, T0, T0 + 5 * day, ["SPAN", "MPN"], "d")
-    assert growth["series"]["SPAN"] == [[T0, 0.0, 0.0], [t1, 8.5, 15.0]]
-    assert growth["base"]["SPAN"] == {"avg": 60.0, "max": 70.0, "time": T0, "servers": 2}
-    assert growth["series"]["MPN"] == [] and growth["base"]["MPN"] is None
-    # With a comparison window the baseline comes from that window instead.
-    later = store.disk_growth(t1, t1, T0, T0, ["SPAN"], "d")
-    assert later["series"]["SPAN"] == [[t1, 8.5, 15.0]]
+    level = store.disk_level(T0, T0 + 5 * day, ["SPAN", "MPN"], "d")
+    # Starting average of servers 1 and 2 is 60%; then 60 + mean(+2, +15) = 68.5%, highest 85%.
+    assert level["SPAN"] == [[T0, 60.0, 70.0], [t1, 68.5, 85.0]]
+    assert level["MPN"] == []
+    # A later period picks its own server set at its own start: server 2 is above 80% there.
+    assert store.disk_level(t1, t1, ["SPAN"], "d")["SPAN"] == [[t1, 52.0, 52.0]]
 
 
 # -- alarm delay ------------------------------------------------------------
@@ -234,3 +233,63 @@ def test_red_only_after_alarm_delay(tmp_path, monkeypatch):
     items["7"].update(AVAILABILITYSTATUS="down")
     clock["now"] += 60
     assert state() == (0, 0, 1)
+
+
+def test_live_disk_level_ignores_servers_missing_after_restart(tmp_path):
+    config = {"systems": [], "serverTypePattern": "^linux", "diskMonitorTypes": ["Linux"],
+              "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), None)
+    collector.systems = [("SAKTI", ["1", "2", "3"])]
+    collector.history = [
+        {"t": 1, "systems": {}, "disk": {"1": 30.0, "2": 70.0, "3": 90.0}},   # server 3 starts above 80%: left out
+        {"t": 2, "systems": {}, "disk": {"1": 31.0, "2": 70.0, "3": 91.0}},
+        {"t": 3, "systems": {}, "disk": {"1": 31.0}},                         # right after a restart: server 2 not read yet
+        {"t": 4, "systems": {}, "disk": {"1": 31.0, "2": 71.0}},
+    ]
+    level = collector.live_disk_level()
+    # Start 50% (servers 1 and 2); server 2 missing at t=3 does not pull the average to 31%.
+    assert level["SAKTI"] == [[1, 50.0, 70.0], [2, 50.5, 70.0], [3, 51.0, 31.0], [4, 51.0, 71.0]]
+
+
+def test_live_history_waits_until_every_disk_is_read(tmp_path, monkeypatch):
+    clock = {"now": 2_000_000.0}
+    monkeypatch.setattr(cs_engine.time, "time", lambda: clock["now"])
+    config = {"systems": [], "serverTypePattern": "^(linux|windows)", "diskMonitorTypes": ["Linux"],
+              "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), None)
+    collector.start = lambda: None
+    up = lambda i, kind="Linux", state="up": {"RESOURCEID": i, "DISPLAYNAME": i, "TYPE": kind, "AVAILABILITYSTATUS": state, "HEALTHSTATUS": "clear"}
+    collector.items = {"1": up("1"), "2": up("2"), "3": up("3", state="down"), "4": up("4", kind="Windows 2016")}
+    collector.systems = [("SPAN", ["1", "2", "3", "4"])]
+    monitor = lambda i: {"id": i, "name": i, "type": "Linux", "managed": True, "availability": "up", "health": "clear",
+                         "cpu": 5.0, "mem": 5.0, "swap": 0.0, "disk": 40.0, "seen": {"cpu": clock["now"], "mem": clock["now"], "disk": clock["now"]}}
+
+    clock["now"] += 30
+    collector.metrics = {"1": (clock["now"], monitor("1"))}
+    collector.attempted = {"1": clock["now"]}
+    collector.record_history()
+    assert collector.history == [] and collector.waiting_for_disks() == {"SPAN": 1}   # server 2 not read yet
+
+    clock["now"] += 30
+    collector.metrics["2"] = (clock["now"], monitor("2"))
+    collector.attempted["2"] = clock["now"]                                           # 3 is down, 4 is not a disk type
+    collector.metrics["3"] = (clock["now"], {**monitor("3"), "availability": "down", "disk": None})
+    collector.metrics["4"] = (clock["now"], {**monitor("4"), "type": "Windows 2016"})
+    collector.record_history()
+    assert len(collector.history) == 1 and collector.warm
+    assert collector.history[0]["disk"] == {"1": 40.0, "2": 40.0}
+
+
+def test_live_history_stops_waiting_after_the_limit(tmp_path, monkeypatch):
+    clock = {"now": 3_000_000.0}
+    monkeypatch.setattr(cs_engine.time, "time", lambda: clock["now"])
+    config = {"systems": [], "serverTypePattern": "^linux", "diskMonitorTypes": ["Linux"],
+              "diskAboveExclusive": 0, "diskBelowExclusive": 80, "warmupSeconds": 600}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), None)
+    collector.items = {"1": {"RESOURCEID": "1", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"}}
+    collector.systems = [("SPAN", ["1"])]
+    collector.record_history()
+    assert not collector.warm
+    clock["now"] += 601
+    collector.record_history()
+    assert collector.warm                      # gives up waiting; normal coverage rules apply again

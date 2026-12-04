@@ -241,45 +241,37 @@ class PgWarehouse:
                         series[metric][system].append([ts, avg, high])
         return {"granularity": used, "series": series}
 
-    def disk_growth(self, start, end, base_start, base_end, systems, level):
-        """Pertumbuhan disk per server, dirata-rata per sistem (poin persen).
+    def disk_level(self, start, end, systems, level):
+        """Disk rata-rata (%) per sistem untuk [start, end], dari kumpulan server yang tetap.
 
-        Titik awal tiap server = nilai pertamanya di awal jendela [base_start, base_end] (dua langkah pertama,
-        supaya satu titik yang bolong tidak membuang server). Server yang baru muncul sesudahnya tidak dihitung.
-        Hanya server yang
-        di titik awal itu di atas 0 dan di bawah 80% yang dihitung, dan kumpulan itu tetap sepanjang grafik,
-        jadi server yang melewati 80% atau baru ditambahkan tidak membuat lompatan.
-        Hasil: series {sistem: [[ts, rata-rata, tertinggi]]}, base {sistem: {avg, max, time, servers}}.
+        Kumpulan server: yang punya nilai di awal periode (dua langkah pertama, supaya satu titik bolong tidak
+        membuang server) dengan disk di atas 0 dan di bawah 80%. Nilai tiap titik = rata-rata awal kumpulan itu
+        + rata-rata perubahan server yang terbaca di titik tersebut. Server yang melewati 80% tetap dihitung, server
+        yang baru muncul tidak, jadi pergantian server tidak membuat lompatan.
+        Hasil: {sistem: [[ts, rata-rata, tertinggi]]}.
         """
+        step = HOUR_MS if level == "h" else 24 * HOUR_MS
         sql = text("""
             WITH srv AS (
               SELECT resid, ts, total / samples AS v FROM coresystem.fact_server
               WHERE level = :level AND metric = 'disk' AND samples > 0
-                AND ts BETWEEN to_timestamp(least(:start, :bstart) / 1000.0) AND to_timestamp(:end / 1000.0)),
-            base AS (
-              SELECT DISTINCT ON (resid) resid, v AS bv, ts AS bts FROM srv
-              WHERE ts BETWEEN to_timestamp(:bstart / 1000.0) AND to_timestamp(:bend / 1000.0)
-              ORDER BY resid, ts),
-            kept AS (SELECT * FROM base WHERE bv > 0 AND bv < 80)
-            SELECT m.system, (extract(epoch FROM f.ts) * 1000)::bigint AS t,
-                   round(avg(f.v - k.bv)::numeric, 2)::float8, round(max(f.v - k.bv)::numeric, 2)::float8,
-                   round(avg(k.bv)::numeric, 2)::float8, round(max(k.bv)::numeric, 2)::float8,
-                   (extract(epoch FROM min(k.bts)) * 1000)::bigint, count(*)
+                AND ts BETWEEN to_timestamp(:start / 1000.0) AND to_timestamp(:end / 1000.0)),
+            kept AS (
+              SELECT * FROM (
+                SELECT DISTINCT ON (resid) resid, v AS bv FROM srv
+                WHERE ts <= to_timestamp(:bend / 1000.0) ORDER BY resid, ts) b
+              WHERE bv > 0 AND bv < 80),
+            start_level AS (
+              SELECT m.system, avg(k.bv) AS bavg FROM kept k JOIN coresystem.server_system m USING (resid) GROUP BY 1)
+            SELECT m.system, (extract(epoch FROM f.ts) * 1000)::bigint,
+                   round((b.bavg + avg(f.v - k.bv))::numeric, 2)::float8, round(max(f.v)::numeric, 2)::float8
             FROM srv f JOIN kept k USING (resid) JOIN coresystem.server_system m USING (resid)
-            WHERE f.ts BETWEEN to_timestamp(:start / 1000.0) AND to_timestamp(:end / 1000.0)
-            GROUP BY 1, 2 ORDER BY 2""")
-        step = HOUR_MS if level == "h" else 24 * HOUR_MS
-        base_end = min(base_end, base_start + 2 * step)
+                 JOIN start_level b ON b.system = m.system
+            GROUP BY m.system, f.ts, b.bavg ORDER BY 2""")
         series = {name: [] for name in systems}
-        base = {name: None for name in systems}
         with self.engine.connect() as db:
-            rows = db.execute(sql, {"level": level, "start": start, "end": end,
-                                    "bstart": base_start, "bend": base_end}).all()
-        for system, ts, growth, top, base_avg, base_max, base_time, servers in rows:
-            if system not in series:
-                continue
-            series[system].append([ts, growth, top])
-            if base[system] is None:
-                base[system] = {"avg": base_avg, "max": base_max, "time": base_time, "servers": servers}
-        return {"series": series, "base": base}
-
+            rows = db.execute(sql, {"level": level, "start": start, "end": end, "bend": start + 2 * step}).all()
+        for system, ts, value, top in rows:
+            if system in series:
+                series[system].append([ts, value, top])
+        return series

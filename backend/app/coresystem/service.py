@@ -73,16 +73,21 @@ def trend(start, end, cstart=None, cend=None):
     try:
         names = [s["name"] for s in _collector.config["systems"]]
         level = result["granularity"]["disk"]
-        # Titik awal pertumbuhan: awal periode pembanding bila dipilih, selain itu awal periode utama.
-        base = (cstart, cend) if cstart is not None else (start, end)
-        growth = _collector.warehouse.disk_growth(start, end, base[0], base[1], names, level)
-        if level == "h" and not any(growth["series"].values()):
-            # Disk per jam hanya 30 hari; bila titik awalnya lebih lama, pakai data harian.
-            growth = _collector.warehouse.disk_growth(start, end, base[0], base[1], names, "d")
-            result["granularity"]["disk"] = "d"
-        result["diskGrowth"] = growth
-    except Exception as exc:  # noqa: BLE001 — tanpa ini halaman kembali menghitung pertumbuhan sendiri
-        logger.warning("Core System: pertumbuhan disk per server gagal: %s: %s", type(exc).__name__, exc)
+        store = _collector.warehouse
+        main = store.disk_level(start, end, names, level)
+        if level == "h" and not any(main.values()):
+            # Disk per jam hanya 30 hari; bila periodenya lebih lama, pakai data harian.
+            level = result["granularity"]["disk"] = "d"
+            main = store.disk_level(start, end, names, level)
+        compare = store.disk_level(cstart, cend, names, level) if cstart is not None else None
+        if compare is not None and level == "h" and not any(compare.values()):
+            # Pembanding lebih lama dari 30 hari: keduanya memakai data harian supaya bisa ditumpuk.
+            level = result["granularity"]["disk"] = "d"
+            main = store.disk_level(start, end, names, level)
+            compare = store.disk_level(cstart, cend, names, level)
+        result["diskLevel"] = {"series": main, "compare": compare}
+    except Exception as exc:  # noqa: BLE001 — tanpa ini halaman memakai rata-rata biasa
+        logger.warning("Core System: disk per server gagal: %s: %s", type(exc).__name__, exc)
     return result
 
 

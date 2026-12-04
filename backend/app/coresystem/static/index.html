@@ -347,31 +347,17 @@ function compareRange(main) {
   return null;
 }
 
-// Disk ditampilkan sebagai pertumbuhan (selisih poin persen) terhadap posisi awal, bukan nilai mutlak.
-// Posisi awal = titik pertama pada rentang pembanding bila pembanding dipilih, selain itu titik pertama rentang utama.
-function growthSets(sets, systems) {
+// Disk ditampilkan dalam persen, sama seperti CPU dan memori. Bila server dashboard (Snoomp) menyediakannya,
+// nilainya dihitung dari kumpulan server yang tetap sepanjang periode, supaya server yang keluar-masuk hitungan
+// (melewati 80%, baru ditambahkan, atau belum terbaca setelah restart) tidak membuat lompatan.
+function diskSets(sets) {
   if (sets.empty) return sets;
-  // Server dashboard (Snoomp) menghitung pertumbuhan per server lalu merata-ratakannya, dengan kumpulan
-  // server tetap; dipakai bila tersedia supaya server yang keluar-masuk hitungan tidak membuat lompatan.
-  const perServer = !sets.live && trend.data && trend.data.diskGrowth;
-  if (perServer) {
-    const series = {}, base = {};
-    systems.forEach((s) => { series[s.name] = perServer.series[s.name] || []; base[s.name] = perServer.base[s.name] || null; });
-    return {...sets, series, cmp:null, growth:true, base, perServer:true};
-  }
-  const first = (points, i) => (points || []).find((p) => p[i] !== null && p[i] !== undefined);
-  const base = {}, series = {};
-  systems.forEach((s) => {
-    const ref = (sets.cmp && first(sets.cmp[s.name], 1)) || first(sets.series[s.name], 1);
-    base[s.name] = ref ? {avg:ref[1], max:ref[2] ?? ref[1], time:ref[0]} : null;
-    series[s.name] = ref ? (sets.series[s.name] || []).map(([t, avg, max]) =>
-      [t, avg - base[s.name].avg, (max ?? avg) - base[s.name].max]) : [];
-  });
-  return {...sets, series, cmp:null, growth:true, base};
+  if (sets.live) return latest && latest.liveDiskLevel ? {...sets, series: latest.liveDiskLevel} : sets;
+  const fixed = trend.data && trend.data.diskLevel;
+  if (!fixed) return sets;
+  return {...sets, series: fixed.series, cmp: sets.cmp && fixed.compare ? fixed.compare : sets.cmp};
 }
-const chartSets = (metric, systems) => metric === 'disk' ? growthSets(trendSets(metric), systems) : trendSets(metric);
-const signed = (v) => v === null || v === undefined ? '—' :
-  (v > 0 ? '+' : '') + (Math.round(v * 10) / 10).toLocaleString('id-ID') + ' poin';
+const chartSets = (metric) => metric === 'disk' ? diskSets(trendSets(metric)) : trendSets(metric);
 
 function durationText(ms) { return ms < HOUR ? `${Math.max(1, Math.round(ms / 60000))} menit` : `${Math.round(ms / HOUR)} jam`; }
 
@@ -397,7 +383,8 @@ function syncCaption() {
   const main = mainRange(), cmp = compareRange(main);
   if (trend.preset === 'live') {
     const h = latest ? latest.history : [];
-    text = h.length > 1 ? `Langsung, ${durationText(h[h.length - 1].t - h[0].t)} terakhir, diperbarui tiap menit · disk: pertumbuhan sejak awal jendela` : 'Langsung';
+    text = h.length > 1 ? `Langsung, ${durationText(h[h.length - 1].t - h[0].t)} terakhir, diperbarui tiap menit` : 'Langsung';
+    if (latest && latest.warming) text += ' · menunggu semua server terbaca setelah start';
   } else if (!main) {
     text = trend.preset[0] === 'q' ? 'Triwulan ini belum dimulai' : 'Pilih tanggal awal dan akhir yang valid';
   } else {
@@ -408,7 +395,6 @@ function syncCaption() {
     if (gran && gran.cpu === 'h' && gran.disk === 'd') text += ' (disk per hari)';
     if (cmp) text += ` · pembanding ${fmtDay(cmp[0])} sampai ${fmtDay(cmp[1])}`;
     else if (trend.cmp !== 'none') text += ' · pembanding belum valid';
-    if (main) text += ` · disk: pertumbuhan${trend.data && trend.data.diskGrowth ? ' per server' : ''} dari posisi ${fmtDay(cmp ? cmp[0] : main[0])}`;
   }
   $('rangeCaption').textContent = text;
 }
@@ -445,20 +431,19 @@ function chartSvg(W, H, metric, sets, systems, steps) {
   const values = systems.flatMap((s) => [...mainOf(s.name), ...cmpOf(s.name)].map((p) => p[idx])).filter((v) => v !== null && v !== undefined);
   let bottom = 0, top = Math.min(100, Math.max(20, Math.ceil(Math.max(0, ...values) * 1.15 / 10) * 10));
   let ticks = Array.from({length: steps + 1}, (_, n) => bottom + (top - bottom) / steps * n);
-  if (sets.growth) {
-    // Sumbu pertumbuhan selalu memuat 0 (posisi awal); langkahnya bilangan bulat yang rapi.
-    const low = Math.min(0, ...values), high = Math.max(0, ...values);
-    const step = [0.25, 0.5, 1, 2, 5, 10, 20].find((v) => Math.max(high - low, 0.5) * 1.15 / v <= steps + 1) || 20;
-    bottom = Math.floor(low / step) * step; top = Math.ceil(high / step) * step;
-    if (low < 0 && low < bottom + step * 0.15) bottom -= step;
-    if (high > top - step * 0.15) top += step;
-    if (top === bottom) top = bottom + step;
-    ticks = []; for (let v = bottom; v <= top + step / 100; v += step) ticks.push(Math.round(v * 100) / 100);
+  if (metric === 'disk' && values.length) {
+    // Isi disk berubah pelan; sumbunya mengikuti rentang data (kelipatan rapi) supaya perubahan beberapa persen terlihat.
+    const low = Math.min(...values), high = Math.max(...values);
+    const step = [1, 2, 5, 10, 20].find((v) => (high - low + 4) / v <= steps) || 20;
+    bottom = Math.max(0, Math.floor((low - 2) / step) * step);
+    top = Math.min(100, Math.ceil((high + 2) / step) * step);
+    if (top <= bottom) top = bottom + step;
+    ticks = []; for (let v = bottom; v <= top + step / 100; v += step) ticks.push(v);
   }
   const x = (t) => left + (t - t0) / span * (W - left - 6);
   const y = (v) => H - (v - bottom) / (top - bottom) * H;
-  const tickLabel = (v) => sets.growth ? (v > 0 ? '+' : '') + v.toLocaleString('id-ID') : Math.round(v) + '%';
-  const grid = ticks.map((v) => `<line x1="${left}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="${sets.growth && v === 0 ? 'var(--text2)' : 'var(--line)'}"${sets.growth && v === 0 ? ' stroke-width="1.5"' : ''}/><text x="${left - 8}" y="${y(v) + 5}" text-anchor="end" font-size="15" class="dim">${tickLabel(v)}</text>`).join('') ;
+  const tickLabel = (v) => Math.round(v) + '%';
+  const grid = ticks.map((v) => `<line x1="${left}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${left - 8}" y="${y(v) + 5}" text-anchor="end" font-size="15" class="dim">${tickLabel(v)}</text>`).join('') ;
   const tick = span <= 36 * HOUR ? clockText :
     (t) => new Date(t).toLocaleDateString('id-ID', span > 200 * DAY ? {month:'short', year:'2-digit'} : {day:'numeric', month:'short'});
   const labels = Array.from({length: 5}, (_, n) => t0 + span * n / 4).map((t, n) =>
@@ -490,7 +475,7 @@ function chartSvg(W, H, metric, sets, systems, steps) {
     return out;
   }).join('');
   const svg = `<svg width="${W}" height="${H + 22}" viewBox="0 0 ${W} ${H + 22}" style="margin-top:8px" aria-hidden="true" focusable="false">${grid}${lines}${labels}</svg>`;
-  return {svg, x, y, left, t0, t1, idx, inside, mainOf, cmpOf, fmtVal: sets.growth ? signed : fmt};
+  return {svg, x, y, left, t0, t1, idx, inside, mainOf, cmpOf, fmtVal: fmt};
 }
 
 function renderTrends() {
@@ -500,10 +485,9 @@ function renderTrends() {
   $('trendLegend').innerHTML = systems.map((s) => `<span><i style="background:${colorOf(s.name)}"></i>${esc(s.name)}</span>`).join('') +
     (comparing ? '<span class="cmpkey"><svg width="26" height="6" aria-hidden="true"><path d="M0 3H26" stroke="var(--text2)" stroke-width="2.5" stroke-dasharray="7 6"/></svg>Pembanding</span>' : '');
   METRIC_VIEWS.forEach(([id, title, metric]) => {
-    const sets = chartSets(metric, systems);
-    const note = metric === 'disk' ? ' · pertumbuhan' : '';
+    const sets = chartSets(metric);
     const chart = sets.empty ? null : chartSvg(560, 280, metric, sets, systems, 2);
-    $(id).innerHTML = `<h2><span class="t">${title}${note}</span></h2>` +
+    $(id).innerHTML = `<h2><span class="t">${title}</span></h2>` +
       (chart ? chart.svg : `<p class="empty">${sets.empty}</p>`);
     // Teks tersembunyi untuk pembaca layar: nilai terakhir per sistem dan apa yang terjadi bila dipilih.
     const lastOf = (s) => { const p = chart && chart.mainOf(s.name).filter((q) => q[chart.idx] !== null).pop(); return p ? chart.fmtVal(p[chart.idx]) : 'tanpa data'; };
@@ -701,7 +685,7 @@ function updatePopupChart() {
   $('popupChart').hidden = !metric;
   if (!metric) return;
   const systems = latest.data.systems.filter((s) => !popup.system || s.name === popup.system);
-  const sets = chartSets(metric, systems);
+  const sets = chartSets(metric);
   popup.chart = null;
   if (sets.empty) {
     $('readout').textContent = '';
@@ -728,7 +712,6 @@ function updatePopupChart() {
       if (all.length) extra = `<span>Tertinggi<b>${chart.fmtVal(Math.max(...all))}</b></span><span>Terendah<b>${chart.fmtVal(Math.min(...all))}</b></span>`;
     }
     return {s, main, html: `<span><i style="background:${colorOf(s.name)}"></i>${esc(s.name)}<b>${chart.fmtVal(main ? main[idx] : null)}</b>` +
-      (sets.growth && sets.base[s.name] ? `<small>dari<b>${fmt(sets.base[s.name][idx === 1 ? 'avg' : 'max'])}</b> (${fmtDay(sets.base[s.name].time)})</small>` : '') +
       (sets.cmp ? `<small>pembanding<b>${fmt(other ? other[idx] : null)}</b></small>` : '') + `</span>${extra}`};
   });
   const when = at === null ? target : at;

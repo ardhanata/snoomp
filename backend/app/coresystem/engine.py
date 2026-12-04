@@ -247,6 +247,11 @@ class Collector:
         self.alarm_delay = config.get("alarmDelaySeconds", 600)
         self.alarm_pending_as = config.get("alarmPendingAs", "warning")
         self.bad_since = {}
+        # Saat start, titik riwayat baru ditulis setelah setiap server disk di setiap sistem selesai dibaca
+        # sekali, supaya hitungan sebagian tidak tercatat. Batas tunggu supaya satu server macet tidak menahan selamanya.
+        self.warmup_limit = config.get("warmupSeconds", 600)
+        self.started_at = time.time()
+        self.warm = False
         self.only_servers = config.get("onlyServers", True)
         self.empty_refresh = config.get("unmanagedRefreshSeconds", 600)
         self.server_type = re.compile(config["serverTypePattern"], re.IGNORECASE)
@@ -454,6 +459,7 @@ class Collector:
                 self.fetch_metric(resource_id)
 
     def start(self):
+        self.started_at = time.time()
         threading.Thread(target=self.status_loop, daemon=True).start()
         for _ in range(self.workers):
             threading.Thread(target=self.metric_loop, daemon=True).start()
@@ -493,9 +499,37 @@ class Collector:
         fresh = sum(i in self.metrics and now - self.metrics[i][0] <= self.metric_ttl for i in ids)
         return fresh, len(ids)
 
+    def waiting_for_disks(self):
+        """Server disk yang belum selesai dibaca sejak start, per sistem. Dipanggil dengan lock terpegang.
+
+        Yang ditunggu: server bertipe disk yang managed dan tidak down. Server yang sudah dicoba tetapi gagal
+        atau tidak punya nilai disk dianggap selesai, supaya tidak menahan selamanya.
+        """
+        prefixes = tuple(t.lower() for t in self.config["diskMonitorTypes"])
+        waiting = {}
+        for name, ids in self.systems:
+            for i in ids:
+                item = self.items.get(i, {})
+                kind = str(item.get("TYPE", "")).strip()
+                if (not self.server_type.search(kind) or not kind.lower().startswith(prefixes)
+                        or self.is_unmanaged(i)
+                        or str(item.get("AVAILABILITYSTATUS", "")).strip().lower() == "down"):
+                    continue
+                if self.attempted.get(i, 0) < self.started_at:
+                    waiting[name] = waiting.get(name, 0) + 1
+        return waiting
+
     def record_history(self):
         now = int(time.time() * 1000)
         with self.lock:
+            if not self.warm:
+                waiting = self.waiting_for_disks() if self.items else {"(status)": 1}
+                if waiting and time.time() - self.started_at < self.warmup_limit:
+                    return
+                self.warm = True
+                note = "" if not waiting else " (batas tunggu habis; belum terbaca: " + \
+                    ", ".join(f"{k} {v}" for k, v in waiting.items()) + ")"
+                print(f"{time.strftime('%H:%M:%S')}  Semua disk sudah terbaca, riwayat Langsung dilanjutkan{note}", flush=True)
             fresh, total = self.coverage()
             if not total or fresh < total * HISTORY_MIN_COVERAGE:
                 return
@@ -506,7 +540,9 @@ class Collector:
                 return card[key + "Max"]["value"] if card.get(key + "Max") else None
             point = {"t": now, "systems": {c["name"]: {
                 "cpu": c["cpuAvg"], "mem": c["memAvg"], "disk": c.get("diskAvg"),
-                "cpuMax": top(c, "cpu"), "memMax": top(c, "mem"), "diskMax": top(c, "disk")} for c in cards}}
+                "cpuMax": top(c, "cpu"), "memMax": top(c, "mem"), "diskMax": top(c, "disk")} for c in cards},
+                # Disk per server, untuk pertumbuhan per server di mode Langsung (tidak dikirim ke layar).
+                "disk": self.disk_per_server()}
             self.history = [p for p in self.history + [point] if now - p["t"] <= self.history_ms]
             history = list(self.history)
         try:
@@ -516,6 +552,44 @@ class Collector:
             os.replace(self.history_file + ".tmp", self.history_file)
         except OSError as exc:
             print(f"Riwayat tidak tersimpan: {exc}", file=sys.stderr, flush=True)
+
+    def disk_per_server(self):
+        """{id: disk %} untuk server bertipe disk yang nilai disknya segar. Dipanggil dengan lock terpegang."""
+        prefixes = tuple(t.lower() for t in self.config["diskMonitorTypes"])
+        now, values = time.time(), {}
+        for resource_id, (_, monitor) in self.metrics.items():
+            seen = monitor.get("seen", {}).get("disk", 0)
+            if (monitor["disk"] is not None and now - seen <= self.metric_ttl and not self.is_unmanaged(resource_id)
+                    and monitor["type"].lower().startswith(prefixes)):
+                values[resource_id] = round(monitor["disk"], 2)
+        return values
+
+    def live_disk_level(self):
+        """Disk rata-rata (%) per sistem di mode Langsung, dari kumpulan server yang tetap.
+
+        Kumpulan server: yang ada di titik pertama jendela dengan disk di atas batas bawah dan di bawah batas atas.
+        Nilai tiap titik = rata-rata awal kumpulan itu + rata-rata perubahan server yang terbaca di titik tersebut,
+        jadi server yang belum terbaca (misalnya sesaat setelah restart) atau baru ditambahkan tidak membuat lompatan.
+        Tertinggi = disk tertinggi di antara server kumpulan itu. Dipanggil dengan lock terpegang.
+        """
+        points = [p for p in self.history if p.get("disk")]
+        if not points:
+            return None
+        low, high = self.config["diskAboveExclusive"], self.config["diskBelowExclusive"]
+        base = {i: v for i, v in points[0]["disk"].items() if low < v < high}
+        series = {}
+        for name, ids in self.systems:
+            kept = [i for i in ids if i in base]
+            line = []
+            if kept:
+                start = sum(base[i] for i in kept) / len(kept)
+                for p in points:
+                    present = [i for i in kept if i in p["disk"]]
+                    if present:
+                        change = sum(p["disk"][i] - base[i] for i in present) / len(present)
+                        line.append([p["t"], round(start + change, 2), round(max(p["disk"][i] for i in present), 2)])
+            series[name] = line
+        return series
 
     def payload(self, banner):
         with self.lock:
@@ -533,7 +607,9 @@ class Collector:
                 "banner": banner,
                 "metrics": {"fresh": fresh, "total": total, "loading": attempted < total},
                 "data": data,
-                "history": self.history,
+                "history": [{"t": p["t"], "systems": p["systems"]} for p in self.history],
+                "liveDiskLevel": self.live_disk_level(),
+                "warming": not self.warm,
                 "archive": self.warehouse.info(),
             }
 
