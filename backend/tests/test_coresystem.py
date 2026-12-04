@@ -202,3 +202,35 @@ def test_disk_growth_per_server_keeps_a_fixed_server_set(engine, tmp_path):
     # With a comparison window the baseline comes from that window instead.
     later = store.disk_growth(t1, t1, T0, T0, ["SPAN"], "d")
     assert later["series"]["SPAN"] == [[t1, 8.5, 15.0]]
+
+
+# -- alarm delay ------------------------------------------------------------
+from app.coresystem import engine as cs_engine
+
+
+def test_red_only_after_alarm_delay(tmp_path, monkeypatch):
+    clock = {"now": 1_000_000.0}
+    monkeypatch.setattr(cs_engine.time, "time", lambda: clock["now"])
+    items = {"7": {"RESOURCEID": "7", "DISPLAYNAME": "APP1", "TYPE": "Linux", "AVAILABILITYSTATUS": "down", "HEALTHSTATUS": "critical"},
+             "8": {"RESOURCEID": "8", "DISPLAYNAME": "APP2", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"}}
+    monkeypatch.setattr(cs_engine, "group_monitors", lambda api, gid, visited: list(items.values()))
+    config = {"systems": [{"name": "SPAN", "groupIds": [1]}], "serverTypePattern": "^linux",
+              "diskMonitorTypes": ["Linux"], "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), None)
+
+    def state():
+        collector.refresh_status()
+        with collector.lock:
+            card = cs_engine.build_snapshot(config, collector.merged())["systems"][0]
+        return card["down"], card["critical"], card["warning"]
+
+    assert state() == (0, 0, 1)                 # just went down: shown as a warning
+    clock["now"] += 9 * 60
+    assert state() == (0, 0, 1)
+    clock["now"] += 2 * 60                      # 11 minutes: now red
+    assert state() == (1, 1, 0)
+    items["7"].update(AVAILABILITYSTATUS="up", HEALTHSTATUS="clear")
+    assert state() == (0, 0, 0)                 # recovered: the timer resets
+    items["7"].update(AVAILABILITYSTATUS="down")
+    clock["now"] += 60
+    assert state() == (0, 0, 1)

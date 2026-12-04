@@ -244,6 +244,9 @@ setInterval(tick, 1000); tick();
 
 const level = (s) => s.total === 0 ? 'off' : s.down || s.critical ? 'bad' : s.warning || s.unknown ? 'warn' : 'ok';
 const WORD = {ok:'NORMAL', warn:'WASPADA', bad:'GANGGUAN', off:'TANPA DATA'};
+// Down atau kritis yang belum bertahan cukup lama (alarmDelaySeconds) dikirim server sebagai peringatan
+// dengan pendingSince; layar menyebutnya "Dipantau" beserta lamanya, bukan merah.
+const pendingText = (m) => `Dipantau ${Math.max(1, Math.round((((latest && latest.updated) || Date.now()) - m.pendingSince) / 60000))} mnt`;
 const problemCounts = (s) => [[s.down, 'down'], [s.critical, 'kritis'], [s.warning, 'peringatan'], [s.unknown, 'tanpa status']]
   .filter((x) => x[0]).map((x) => `${x[0]} ${x[1]}`).join(', ');
 
@@ -255,7 +258,7 @@ function setVerdict(state, html) {
 
 function renderVerdict(d) {
   const s = d.summary, state = level(s);
-  const label = (m) => m.availability === 'down' ? 'Down' : m.health === 'critical' ? 'Kritis' : m.health === 'warning' ? 'Peringatan' : 'Tanpa status';
+  const label = (m) => m.pendingSince ? pendingText(m) : m.availability === 'down' ? 'Down' : m.health === 'critical' ? 'Kritis' : m.health === 'warning' ? 'Peringatan' : 'Tanpa status';
   const max = 2, rows = d.attention;
   const shown = rows.length > max ? max - 1 : max;
   const list = rows.slice(0, shown).map((m) => `<li><span>${esc(m.system)} · ${esc(m.name)}</span><span>${label(m)}</span></li>`).join('') +
@@ -683,7 +686,7 @@ function updatePopup() {
   });
   const rows = (d.monitors || []).filter((m) => (!popup.system || m.system === popup.system) && view.keep(m)).sort(compare);
   $('popupScroll').querySelector('tbody').innerHTML = rows.map((m) => {
-    const [label, color] = STATES[rank(m)];
+    const [state, color] = STATES[rank(m)], label = m.pendingSince ? pendingText(m) : state;
     return `<tr><td title="${esc(m.name)}">${esc(m.name)}</td><td class="sys"><i style="background:${colorOf(m.system)}"></i>${esc(m.system)}</td>
       <td class="state"><i style="background:${color}"></i>${label}</td>${['cpu','mem','swap','disk'].map((k) => cell(m[k], k)).join('')}</tr>`;
   }).join('');

@@ -242,6 +242,11 @@ class Collector:
         # Monitor yang di-unmanage di AppMan (MANAGED=false) dan monitor yang bukan server
         # (URL, database, dst.) dikeluarkan dari tampilan dan hitungan. Yang unmanaged dicek lebih jarang.
         self.exclude_unmanaged = config.get("excludeUnmanaged", True)
+        # Down atau kritis baru tampil merah setelah bertahan selama ini (detik); sebelumnya tampil
+        # sebagai peringatan ("warning") atau normal ("normal"). 0 = langsung merah.
+        self.alarm_delay = config.get("alarmDelaySeconds", 600)
+        self.alarm_pending_as = config.get("alarmPendingAs", "warning")
+        self.bad_since = {}
         self.only_servers = config.get("onlyServers", True)
         self.empty_refresh = config.get("unmanagedRefreshSeconds", 600)
         self.server_type = re.compile(config["serverTypePattern"], re.IGNORECASE)
@@ -278,10 +283,16 @@ class Collector:
                     ids.append(resource_id)
                     items[resource_id] = item
             systems.append((system["name"], list(dict.fromkeys(ids))))
+        now = time.time()
         with self.lock:
             first = not self.items
             self.systems, self.items = systems, items
-            self.status_time, self.error = time.time(), None
+            self.status_time, self.error = now, None
+            # Sejak kapan tiap monitor down atau kritis; dihapus begitu kembali normal.
+            red = {i for i, item in items.items()
+                   if str(item.get("AVAILABILITYSTATUS", "")).strip().lower() == "down"
+                   or str(item.get("HEALTHSTATUS", "")).strip().lower() == "critical"}
+            self.bad_since = {i: self.bad_since.get(i, now) for i in red}
         if first:
             print(f"Status {len(items)} monitor diterima, mengambil metrik...", flush=True)
             self.log_coverage(systems, items)
@@ -460,6 +471,12 @@ class Collector:
                     continue
                 if self.is_unmanaged(resource_id):
                     continue
+                since = self.bad_since.get(resource_id)
+                if since is not None and now - since < self.alarm_delay:
+                    # Belum bertahan cukup lama: kemungkinan alarm sesaat, jadi belum ditampilkan merah.
+                    monitor["pendingSince"] = int(since * 1000)
+                    monitor["availability"] = "up"
+                    monitor["health"] = "warning" if self.alarm_pending_as == "warning" else "clear"
                 cached = self.metrics.get(resource_id)
                 if cached and monitor["availability"] != "down":
                     for key in ATTRIBUTES:
@@ -509,6 +526,7 @@ class Collector:
             stale = self.status_time is None or now - self.status_time > max(
                 self.status_every * 3, 120)
             return {
+                "alarmDelaySeconds": self.alarm_delay,
                 "updated": int(self.status_time * 1000) if self.status_time else None,
                 "stale": stale,
                 "error": self.error,

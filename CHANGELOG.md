@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Archive CSVs dropped into `data/coresystem/import/` are imported automatically (per-server or per-system format) and renamed `.selesai` or `.gagal`.
   - Live recording: every minute the newly polled CPU, memory and disk values are added to hourly and daily rows (`src = 'l'`, hours and days in WIB), so the trend keeps growing without manual exports. Archive imports replace live rows in their range; live recording never changes archived rows. Disable with `"recordHistory": false` in `config.json`.
   - Disk trend growth is computed per server and then averaged per system, over the servers that were below 80% at the starting point. Servers crossing 80% or added later no longer create jumps (`/api/trend` returns `diskGrowth`).
-  - Tests: `tests/test_coresystem.py` (import, summary rules, trend query, live recording, disk growth, route validation).
+  - Alarm delay against false alarms: a monitor that goes down or critical turns red only after it stays that way for `alarmDelaySeconds` (default 600). Until then it shows as a warning labelled "Dipantau N mnt" (`alarmPendingAs: "normal"` hides it entirely); the timer resets when the monitor recovers.
+  - Tests: `tests/test_coresystem.py` (import, summary rules, trend query, live recording, disk growth, alarm delay, route validation).
 
 ### Changed
 - `docker-compose.yml`: shared app environment moved to an `x-app-env` anchor so the API can receive `APPMAN_APIKEY` without passing it to the worker; the API mounts `data/coresystem`.
