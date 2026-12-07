@@ -224,11 +224,12 @@ def test_disk_level_keeps_a_fixed_server_set(engine, tmp_path):
 from app.coresystem import engine as cs_engine
 
 
-def test_red_only_after_alarm_delay(tmp_path, monkeypatch):
+def test_problems_show_only_after_alarm_delay(tmp_path, monkeypatch):
     clock = {"now": 1_000_000.0}
     monkeypatch.setattr(cs_engine.time, "time", lambda: clock["now"])
     items = {"7": {"RESOURCEID": "7", "DISPLAYNAME": "APP1", "TYPE": "Linux", "AVAILABILITYSTATUS": "down", "HEALTHSTATUS": "critical"},
-             "8": {"RESOURCEID": "8", "DISPLAYNAME": "APP2", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"}}
+             "8": {"RESOURCEID": "8", "DISPLAYNAME": "APP2", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "warning"},
+             "9": {"RESOURCEID": "9", "DISPLAYNAME": "APP3", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"}}
     monkeypatch.setattr(cs_engine, "group_monitors", lambda api, gid, visited: list(items.values()))
     config = {"systems": [{"name": "SPAN", "groupIds": [1]}], "serverTypePattern": "^linux",
               "diskMonitorTypes": ["Linux"], "diskAboveExclusive": 0, "diskBelowExclusive": 80}
@@ -240,16 +241,21 @@ def test_red_only_after_alarm_delay(tmp_path, monkeypatch):
             card = cs_engine.build_snapshot(config, collector.merged())["systems"][0]
         return card["down"], card["critical"], card["warning"]
 
-    assert state() == (0, 0, 1)                 # just went down: shown as a warning
+    assert state() == (0, 0, 0)                 # down and warning just started: nothing shown yet
     clock["now"] += 9 * 60
-    assert state() == (0, 0, 1)
-    clock["now"] += 2 * 60                      # 11 minutes: now red
-    assert state() == (1, 1, 0)
+    assert state() == (0, 0, 0)
+    clock["now"] += 2 * 60                      # 11 minutes: both shown
+    assert state() == (1, 1, 1)
     items["7"].update(AVAILABILITYSTATUS="up", HEALTHSTATUS="clear")
-    assert state() == (0, 0, 0)                 # recovered: the timer resets
-    items["7"].update(AVAILABILITYSTATUS="down")
+    items["8"].update(HEALTHSTATUS="critical")  # warning turned critical: the timer keeps running
+    assert state() == (0, 1, 0)
+    items["7"].update(AVAILABILITYSTATUS="down")  # recovered then down again: the timer starts over
     clock["now"] += 60
-    assert state() == (0, 0, 1)
+    assert state() == (0, 1, 0)
+
+    # Option kept for those who want a sign right away: pending problems show as warnings.
+    collector.alarm_pending_as = "warning"
+    assert state() == (0, 1, 1)
 
 
 def test_live_disk_level_ignores_servers_missing_after_restart(tmp_path):
@@ -381,3 +387,25 @@ def test_data_is_gzipped(client, monkeypatch):
     assert len(response.json()["history"]) == 500
     plain = client.get("/dashboard/coresystem/api/data", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in plain.headers and len(plain.json()["history"]) == 500
+
+
+def test_last_values_stay_when_appman_stops_answering(tmp_path, monkeypatch):
+    clock = {"now": 5_000_000.0}
+    monkeypatch.setattr(cs_engine.time, "time", lambda: clock["now"])
+    items = {"8": {"RESOURCEID": "8", "DISPLAYNAME": "APP2", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"},
+             "9": {"RESOURCEID": "9", "DISPLAYNAME": "APP3", "TYPE": "Linux", "AVAILABILITYSTATUS": "up", "HEALTHSTATUS": "clear"}}
+    monkeypatch.setattr(cs_engine, "group_monitors", lambda api, gid, visited: list(items.values()))
+    config = {"systems": [{"name": "SPAN", "groupIds": [1]}], "serverTypePattern": "^linux", "metricExpireSeconds": 900,
+              "diskMonitorTypes": ["Linux"], "diskAboveExclusive": 0, "diskBelowExclusive": 80}
+    collector = cs_engine.Collector(None, config, str(tmp_path / "history.json"), NoWarehouse())
+    collector.refresh_status()
+    metric = lambda value: {**cs_engine.parse_monitor(items["8"]), "cpu": value, "seen": {"cpu": clock["now"]}}
+    collector.metrics = {"8": (clock["now"], metric(40.0)), "9": (clock["now"], metric(20.0))}
+    clock["now"] += 3600                                  # nothing answered for an hour
+    payload = collector.payload("")
+    assert payload["stale"] and payload["data"]["systems"][0]["cpuAvg"] == 30.0
+    assert collector.coverage() == (0, 2)                 # still not fresh for history
+    collector.metrics["9"] = (clock["now"], metric(20.0))  # others answer again, server 8 does not
+    clock["now"] += 1000
+    collector.metrics["9"] = (clock["now"], metric(20.0))
+    assert collector.payload("")["data"]["systems"][0]["cpuAvg"] == 20.0   # server 8 expired

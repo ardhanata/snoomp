@@ -246,7 +246,7 @@ class Collector:
         # Down atau kritis baru tampil merah setelah bertahan selama ini (detik); sebelumnya tampil
         # sebagai peringatan ("warning") atau normal ("normal"). 0 = langsung merah.
         self.alarm_delay = config.get("alarmDelaySeconds", 600)
-        self.alarm_pending_as = config.get("alarmPendingAs", "warning")
+        self.alarm_pending_as = config.get("alarmPendingAs", "normal")
         self.bad_since = {}
         # Saat start, titik riwayat baru ditulis setelah setiap server disk di setiap sistem selesai dibaca
         # sekali, supaya hitungan sebagian tidak tercatat. Batas tunggu supaya satu server macet tidak menahan selamanya.
@@ -338,11 +338,11 @@ class Collector:
             first, self.got_status = not self.got_status, True
             self.systems, self.items = systems, items
             self.status_time, self.error = now, None
-            # Sejak kapan tiap monitor down atau kritis; dihapus begitu kembali normal.
-            red = {i for i, item in items.items()
+            # Sejak kapan tiap monitor tidak normal (down, critical, atau warning); dihapus begitu normal lagi.
+            bad = {i for i, item in items.items()
                    if str(item.get("AVAILABILITYSTATUS", "")).strip().lower() == "down"
-                   or str(item.get("HEALTHSTATUS", "")).strip().lower() == "critical"}
-            self.bad_since = {i: self.bad_since.get(i, now) for i in red}
+                   or str(item.get("HEALTHSTATUS", "")).strip().lower() in ("critical", "warning")}
+            self.bad_since = {i: self.bad_since.get(i, now) for i in bad}
         if first:
             print(f"Status {len(items)} monitor diterima, mengambil metrik...", flush=True)
             self.log_coverage(systems, items)
@@ -514,7 +514,10 @@ class Collector:
     # -- gabungan --------------------------------------------------------
     def merged(self):
         """Dipanggil dengan lock terpegang."""
-        now = time.time()
+        # Umur nilai diukur dari pengambilan berhasil yang terakhir, bukan dari jam sekarang: bila AppMan
+        # berhenti menjawab, layar tetap menampilkan nilai terakhir (diredupkan) alih-alih kosong.
+        now = max((m[0] for i, m in self.metrics.items() if i not in self.restored), default=time.time())
+        clock = time.time()
         systems = []
         for name, ids in self.systems:
             monitors = []
@@ -525,8 +528,8 @@ class Collector:
                 if self.is_unmanaged(resource_id):
                     continue
                 since = self.bad_since.get(resource_id)
-                if since is not None and now - since < self.alarm_delay:
-                    # Belum bertahan cukup lama: kemungkinan alarm sesaat, jadi belum ditampilkan merah.
+                if since is not None and clock - since < self.alarm_delay:
+                    # Belum bertahan cukup lama: kemungkinan alarm sesaat, jadi belum ditampilkan.
                     monitor["availability"] = "up"
                     monitor["health"] = "warning" if self.alarm_pending_as == "warning" else "clear"
                 cached = self.metrics.get(resource_id)
@@ -769,7 +772,7 @@ def main():
     with open(os.environ.get("CONFIG_FILE", os.path.join(BASE_DIR, "config.json")),
               encoding="utf-8") as handle:
         config = json.load(handle)
-    api = AppMan(os.environ.get("APPMAN_URL", config["appmanUrl"]), api_key,
+    api = AppMan((os.environ.get("APPMAN_URL", "").strip() or config["appmanUrl"]), api_key,
                  config.get("timeoutSeconds", 90), config.get("maxCallsPerMinute", 600))
     history_file = os.environ.get("HISTORY_FILE", os.path.join(BASE_DIR, "data", "history.json"))
     warehouse = Warehouse(os.environ.get(

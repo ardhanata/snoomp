@@ -43,7 +43,7 @@ def start():
     try:
         config = _load_config()
         os.makedirs(os.path.join(DATA_DIR, "import"), exist_ok=True)
-        api = AppMan(os.environ.get("APPMAN_URL", config["appmanUrl"]), api_key,
+        api = AppMan((os.environ.get("APPMAN_URL", "").strip() or config["appmanUrl"]), api_key,
                      config.get("timeoutSeconds", 90), config.get("maxCallsPerMinute", 600))
         store = PgWarehouse(engine)
         collector = Collector(api, config, os.path.join(DATA_DIR, "history.json"), store)

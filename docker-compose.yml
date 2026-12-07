@@ -76,6 +76,7 @@ services:
       # Core System TV dashboard (/dashboard/coresystem/). Only the API process polls AppMan,
       # so the key is not given to the worker. An empty key leaves the dashboard disabled.
       APPMAN_APIKEY: "${APPMAN_APIKEY:-}"
+      APPMAN_URL: "${APPMAN_URL:-}"
       CORESYSTEM_BANNER: "${CORESYSTEM_BANNER:-}"
     volumes:
       # Optional config.json override, history.json, members.json, and import/ for archive CSVs.
