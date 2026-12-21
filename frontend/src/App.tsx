@@ -387,7 +387,10 @@ function App() {
 
   const checkForUpdatesSilently = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/system/check-updates`);
+      if (!token) return;
+      const res = await fetch(`${API_URL}/api/system/check-updates`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (res.ok) {
         const data = await res.json();
         if (data.has_update) {
@@ -400,8 +403,12 @@ function App() {
 
   useEffect(() => {
     fetchVersion();
-    checkForUpdatesSilently();
   }, []);
+
+  // The update check needs a signed-in user, so it runs once a token is present.
+  useEffect(() => {
+    checkForUpdatesSilently();
+  }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!showProfileMenu) return;
@@ -834,8 +841,8 @@ function App() {
       setResetError('The reset link is invalid or has already been used. Request a new one to continue.');
       return;
     }
-    if (newPassword.length < 6) {
-      setResetError('Use at least 6 characters.');
+    if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setResetError('Use at least 8 characters, with a letter and a number.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -1874,7 +1881,7 @@ function App() {
                 ) : (
                   <>
                     <h1 className="signin-heading">Choose a new password</h1>
-                    <p className="signin-subtext">Use at least 6 characters.</p>
+                    <p className="signin-subtext">Use at least 8 characters, with a letter and a number.</p>
                     {resetError && <div className="signin-alert" role="alert">{resetError}</div>}
 
                     <form onSubmit={handleResetPassword}>
@@ -1886,7 +1893,7 @@ function App() {
                             name="newPassword"
                             type={showNewPassword ? 'text' : 'password'}
                             required
-                            minLength={6}
+                            minLength={8}
                             className="signin-input"
                             value={newPassword}
                             onChange={e => setNewPassword(e.target.value)}
@@ -1913,7 +1920,7 @@ function App() {
                             name="confirmPassword"
                             type={showConfirmPassword ? 'text' : 'password'}
                             required
-                            minLength={6}
+                            minLength={8}
                             className="signin-input"
                             value={confirmPassword}
                             onChange={e => setConfirmPassword(e.target.value)}
@@ -3988,6 +3995,7 @@ curl -X POST -H "Content-Type: application/json" \\
           isOpen={showUpdateModal}
           onClose={() => setShowUpdateModal(false)}
           apiUrl={API_URL}
+          token={token}
           currentAppVersion={appVersion}
           onUpdateDetected={(info) => {
             setHasUpdate(info.has_update);

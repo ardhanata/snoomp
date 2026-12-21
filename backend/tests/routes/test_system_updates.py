@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import patch, AsyncMock
+from unittest.mock import patch, AsyncMock, MagicMock
 from app.routes.system import parse_semver, is_version_newer, check_updates
 
 
@@ -37,13 +37,13 @@ async def test_check_updates_success_mock():
         "published_at": "2026-09-09T10:00:00Z"
     }
 
-    mock_resp = AsyncMock()
+    mock_resp = MagicMock()          # httpx Response.json() is synchronous
     mock_resp.status_code = 200
     mock_resp.json.return_value = mock_release
 
-    with patch("httpx.AsyncClient.get", return_value=mock_resp):
+    with patch("httpx.AsyncClient.get", AsyncMock(return_value=mock_resp)):
         with patch("app.routes.system.get_app_version", return_value="1.3.0"):
-            res = await check_updates(force=True)
+            res = await check_updates(force=True, _user=None)
             assert res["has_update"] is True
             assert res["latest_version"] == "1.4.0"
             assert res["current_version"] == "1.3.0"

@@ -5,6 +5,27 @@ All notable changes to Snoomp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.1] - 2026-12-08
+
+### Security
+- **Path traversal in the frontend route (`backend/app/main.py`):** an encoded `../` (`/%2e%2e/...`) let anyone read any file the app user can read, including `/proc/self/environ` with the JWT secret, database password and AppMan API key. The requested path is now resolved and must stay inside the frontend build folder. After upgrading, rotate `JWT_SECRET`, `POSTGRES_PASSWORD` and the AppMan API key if the logs show such requests.
+- **Login lockout could be bypassed (`backend/app/net.py`, `routes/auth.py`):** `X-Forwarded-For` / `X-Real-IP` were believed from any client, so a made-up address per attempt avoided the per-address limit. They are now believed only from `TRUSTED_PROXIES` (empty by default). Failed logins are also limited per username (10 per 15 minutes) whatever the address, and an unknown username is checked against a dummy hash so response time does not reveal which usernames exist.
+- **Security headers on every response (`backend/app/security_headers.py`):** Content-Security-Policy (inline scripts allowed by SHA-256 hash only), X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, Cross-Origin-Opener-Policy.
+- **Less exposed:** `/docs`, `/redoc` and `/openapi.json` are off unless `SNOOMP_API_DOCS=true`; uvicorn no longer sends a `Server` header; `/api/system/check-updates` needs a signed-in user.
+- **Passwords:** at least 8 characters with a letter and a number (was 6, no rule), at most 72 bytes (bcrypt limit), checked in the API and the UI.
+- **Dependencies:** FastAPI 0.165 / Starlette 1.x, uvicorn 0.56, python-multipart 0.0.34, PyJWT 2.15, asyncssh 2.24, apprise 1.13, pyasn1 0.6.5 with `pysnmp` 7.1 (replaces `pysnmp-lextudio`), dnspython 2.9, pymongo 4.20, pydantic 2.12; pip and setuptools upgraded in the image. `pip-audit` and `npm audit` report no known vulnerabilities.
+
+### Changed
+- **Core System TV page, status strip (`backend/app/coresystem/static/index.html`):** the strip above the system cards is now neutral (white) and shorter (64 px instead of 104 px). It says how many systems are normal ("3 dari 4 sistem normal"), and only the affected system gets a colored label ("GAJIWEB CRITICAL"), so one critical system no longer turns the whole strip red as if every service were critical. The pulsing alarm moved from the strip to that label. The freed height goes to the trend charts.
+
+### Added
+- HTTPS reverse proxy for the vulnerability test, done by IP before the official certificate exists: `deploy/nginx/snoomp-vt.conf` (TLS 1.2/1.3, AEAD ciphers, HSTS, HTTP→HTTPS, optional Vaultwarden on 8443), `scripts/make-selfsigned-cert.sh`, and the steps in `deploy/nginx/VT.md`.
+- `TRUSTED_PROXIES` and `SNOOMP_API_DOCS` in `.env.example` and `docker-compose.yml`.
+- Tests: `tests/test_security_hardening.py` (headers, docs off, path traversal, proxy trust, per-username lockout, password rules).
+
+### Fixed
+- `tests/routes/test_system_updates.py` mocked `httpx` Response.json() as async, so the update check test always failed.
+
 ## [1.6.0] - 2026-12-03
 
 ### Added

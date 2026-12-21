@@ -4,7 +4,7 @@ import datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import List, Optional
 import time as _time
 from collections import defaultdict
@@ -20,6 +20,7 @@ from app.auth.security import (
     require_admin
 )
 from app.services.email_service import send_password_reset_email
+from app.net import client_ip as _client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -30,19 +31,37 @@ _LOGIN_WINDOW = 5 * 60  # 5 minutes
 _LOGIN_MAX = 5
 _login_attempts: dict[str, list[float]] = defaultdict(list)
 
+# Failed logins per username across all addresses (max 10 per 15 minutes): stops password
+# guessing spread over many addresses. Successful logins do not count.
+_USER_WINDOW = 15 * 60
+_USER_MAX = 10
+_user_failures: dict[str, list[float]] = defaultdict(list)
+
+# Compared against when the username does not exist, so the reply takes as long as a real check
+# and response time does not reveal which usernames exist.
+_DUMMY_HASH = get_password_hash(secrets.token_urlsafe(16))
+
+PASSWORD_MIN = 8
+PASSWORD_MAX = 128
+
+
+def _check_password_rules(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return value
+    if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+        raise ValueError("Password must contain at least one letter and one number")
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("Password is too long")
+    return value
+
 # Rate limit password reset requests per IP to prevent spam (max 5 per 15 minutes)
 _FORGOT_WINDOW = 15 * 60
 _FORGOT_MAX = 5
 _forgot_attempts: dict[str, list[float]] = defaultdict(list)
 
 def _get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    real_ip = request.headers.get("x-real-ip")
-    if real_ip:
-        return real_ip.strip()
-    return request.client.host if request.client else "unknown"
+    # Forwarding headers only count when they come from a trusted proxy (see app/net.py).
+    return _client_ip(request)
 
 def _check_rate_limit(ip: str):
     now = _time.monotonic()
@@ -61,6 +80,22 @@ def _record_failed_attempt(ip: str):
 def _clear_rate_limit(ip: str):
     _login_attempts.pop(ip, None)
 
+def _user_key(username: str) -> str:
+    return (username or "").strip().lower()
+
+def _check_user_limit(username: str):
+    now = _time.monotonic()
+    key = _user_key(username)
+    _user_failures[key] = [t for t in _user_failures[key] if now - t < _USER_WINDOW]
+    if len(_user_failures[key]) >= _USER_MAX:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed login attempts, please try again later",
+        )
+
+def _record_user_failure(username: str):
+    _user_failures[_user_key(username)].append(_time.monotonic())
+
 def _check_forgot_rate_limit(ip: str):
     now = _time.monotonic()
     attempts = _forgot_attempts[ip]
@@ -75,12 +110,16 @@ def _check_forgot_rate_limit(ip: str):
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     email: Optional[str] = Field(None, max_length=255)
-    password: str = Field(..., min_length=6)
+    password: str = Field(..., min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
     role: str = Field("viewer", pattern="^(admin|editor|viewer)$")
+
+    _password_rules = field_validator("password")(_check_password_rules)
 
 class UserUpdate(BaseModel):
     email: Optional[str] = Field(None, max_length=255)
-    password: Optional[str] = Field(None, min_length=6)
+    password: Optional[str] = Field(None, min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+    _password_rules = field_validator("password")(_check_password_rules)
 
 class UserResponse(BaseModel):
     id: int
@@ -101,16 +140,21 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=10)
-    new_password: str = Field(..., min_length=6)
+    new_password: str = Field(..., min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+    _password_rules = field_validator("new_password")(_check_password_rules)
 
 @router.post("/login", response_model=Token)
 def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     client_ip = _get_client_ip(request)
     _check_rate_limit(client_ip)
+    _check_user_limit(form_data.username)
 
     user = db.query(User).filter(User.username == form_data.username).first()
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    password_ok = verify_password(form_data.password, user.hashed_password if user else _DUMMY_HASH)
+    if not user or not password_ok:
         _record_failed_attempt(client_ip)
+        _record_user_failure(form_data.username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -123,6 +167,7 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
         )
         
     _clear_rate_limit(client_ip)
+    _user_failures.pop(_user_key(form_data.username), None)
 
     access_token = create_access_token(data={"sub": user.username})
     return {"access_token": access_token, "token_type": "bearer", "role": user.role}

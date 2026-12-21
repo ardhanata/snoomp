@@ -5,7 +5,9 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 import httpx
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
+
+from app.auth.security import require_viewer
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +69,8 @@ def is_version_newer(latest: str, current: str) -> bool:
 
 
 @router.get("/check-updates")
-async def check_updates(force: bool = Query(default=False, description="Bypass cache and query GitHub directly")):
+async def check_updates(force: bool = Query(default=False, description="Bypass cache and query GitHub directly"),
+                        _user=Depends(require_viewer)):
     """
     Check for software updates against the official GitHub releases.
     Results are cached in-memory for 15 minutes to respect GitHub rate limits.

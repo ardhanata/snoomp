@@ -101,11 +101,17 @@ async def lifespan(app: FastAPI):
     except asyncio.CancelledError:
         pass
 
+# Interactive API docs (/docs, /redoc, /openapi.json) are off unless SNOOMP_API_DOCS=true:
+# in production they only map the API for whoever finds them.
+_api_docs = os.getenv("SNOOMP_API_DOCS", "false").lower() == "true"
 app = FastAPI(
     title="Snoomp API",
     description="Enterprise Health & Resource Monitoring Tool API",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url="/docs" if _api_docs else None,
+    redoc_url="/redoc" if _api_docs else None,
+    openapi_url="/openapi.json" if _api_docs else None,
 )
 
 # F6: CORS — explicit origin allowlist from environment, not wildcard
@@ -199,8 +205,10 @@ if _frontend_dist:
         if full_path.startswith("api/") or full_path == "api" or full_path.startswith("ws"):
             raise HTTPException(status_code=404, detail="Not Found")
 
-        target_file = os.path.join(_frontend_dist, full_path)
-        if full_path and os.path.isfile(target_file):
+        # Resolve the real path and refuse anything outside the build folder ("../", encoded or not).
+        target_file = os.path.realpath(os.path.join(_frontend_dist, full_path))
+        inside = target_file.startswith(os.path.realpath(_frontend_dist) + os.sep)
+        if full_path and inside and os.path.isfile(target_file):
             # Hashed build assets are safe to cache forever; anything else
             # (favicon, manifest, stray static file) revalidates.
             immutable = full_path.startswith("assets/")
@@ -219,3 +227,12 @@ else:
         return {"name": "Snoomp Monitor API", "status": "running", "version": get_app_version()}
 
 
+
+
+# Security headers last, so they wrap every route including the SPA and the Core System page.
+from app.security_headers import SecurityHeadersMiddleware, build_csp, inline_script_hashes  # noqa: E402
+
+app.add_middleware(SecurityHeadersMiddleware, csp=build_csp(inline_script_hashes(
+    os.path.join(_frontend_dist, "index.html") if _frontend_dist else None,
+    coresystem_service.INDEX_FILE,
+)))

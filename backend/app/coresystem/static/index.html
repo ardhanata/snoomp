@@ -34,7 +34,7 @@
   body { display:grid; place-items:center; }
   #stage { position:relative; width:1920px; height:1080px; padding:24px;
     display:grid; gap:16px;
-    grid-template-columns:minmax(0,1fr); grid-template-rows:80px 104px 292px minmax(0,1fr); }
+    grid-template-columns:minmax(0,1fr); grid-template-rows:80px 64px 292px minmax(0,1fr); }
   header { display:flex; align-items:center; justify-content:space-between; background:var(--surface); border-radius:12px 12px 0 0; padding:0 24px; position:relative; }
   /* garis dua warna biru dan jingga; celah 16 px tepat di atas celah kartu SAKTI dan MPN */
   header::after { content:''; position:absolute; left:0; right:0; bottom:0; height:4px; background:linear-gradient(90deg, var(--brand) calc(50% - 8px), var(--surface) calc(50% - 8px), var(--surface) calc(50% + 8px), var(--brand-orange) calc(50% + 8px)); }
@@ -53,21 +53,21 @@
   .warn { --state:var(--warn); --on:#241a00; }
   .bad { --state:var(--bad); --on:#fff; }
   .off { --state:var(--off); --on:#fff; }
-  #verdict { background:var(--state); color:var(--on); border-radius:12px; padding:0 32px; display:flex; align-items:center; gap:48px; min-width:0; overflow:hidden; }
-  #verdict .vl { flex:none; }
-  #verdict .lead { font-size:22px; font-weight:600; line-height:1.2; }
-  #verdict .word { font-family:var(--display); font-weight:700; font-size:68px; line-height:1; white-space:nowrap; }
-  #verdict .word.long { font-size:52px; }
-  #verdict .count { flex:none; font-family:var(--display); font-weight:600; font-size:40px; line-height:1.1; white-space:nowrap; }
-  #verdict .vr { flex:1; min-width:0; text-align:right; font-size:25px; }
-  #verdict .vr .note { font-size:19px; margin-top:4px; }
-  #verdict ul { list-style:none; }
-  #verdict li { display:flex; justify-content:space-between; gap:16px; font-size:20px; padding:4px 0; border-top:1px solid color-mix(in srgb, var(--on) 35%, transparent); }
-  #verdict li span:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #verdict li span:last-child { white-space:nowrap; font-weight:600; }
-  #verdict.bad { animation:alarm 1.6s ease-in-out infinite; }
-  @keyframes alarm { 50% { box-shadow:inset 0 0 0 8px #ff9ea2; } }
-  @media (prefers-reduced-motion:reduce) { #verdict.bad { animation:none; box-shadow:inset 0 0 0 8px #ff9ea2; } }
+  /* Strip status sengaja netral: warna merah/kuning hanya pada label sistem yang bermasalah,
+     supaya satu sistem critical tidak terbaca seolah seluruh layanan critical. */
+  #verdict { background:var(--surface); color:var(--text); box-shadow:inset 0 0 0 1px var(--line); border-radius:12px; padding:0 24px; display:flex; align-items:center; gap:24px; min-width:0; overflow:hidden; }
+  #verdict .lead { flex:none; font-size:20px; font-weight:600; color:var(--text2); white-space:nowrap; }
+  #verdict .word { flex:none; font-family:var(--display); font-weight:700; font-size:40px; line-height:1; white-space:nowrap; }
+  #verdict .word.okw { color:var(--ok); }
+  #verdict .word.long { font-size:36px; }
+  #verdict .tags { flex:none; display:flex; gap:8px; }
+  #verdict .tag { display:inline-flex; align-items:center; height:36px; padding:0 12px; border-radius:4px; background:var(--state); color:var(--on); font-family:var(--display); font-size:24px; font-weight:700; line-height:1; white-space:nowrap; }
+  #verdict .count { flex:none; font-size:20px; color:var(--text2); white-space:nowrap; padding-left:24px; border-left:2px solid var(--line); }
+  #verdict .vr { flex:1; min-width:0; text-align:right; font-size:20px; color:var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #verdict .vr b { color:var(--text); font-weight:600; }
+  #verdict .tag.bad { animation:alarm 1.6s ease-in-out infinite; }
+  @keyframes alarm { 50% { box-shadow:0 0 0 4px #ff9ea2; } }
+  @media (prefers-reduced-motion:reduce) { #verdict .tag.bad { animation:none; } }
   .systems { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; min-height:0; }
   .system { background:var(--surface); border:4px solid var(--line); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; min-width:0; }
   .system.warn, .system.bad, .system.off { border-color:var(--state); }
@@ -263,16 +263,27 @@ function setVerdict(state, html) {
 function renderVerdict(d) {
   const s = d.summary, state = level(s);
   const label = (m) => m.availability === 'down' ? 'Down' : m.health === 'critical' ? 'Critical' : m.health === 'warning' ? 'Warning' : 'Tanpa status';
-  const max = 2, rows = d.attention;
-  const shown = rows.length > max ? max - 1 : max;
-  const list = rows.slice(0, shown).map((m) => `<li><span>${esc(m.system)} · ${esc(m.name)}</span><span>${label(m)}</span></li>`).join('') +
-    (rows.length > shown ? `<li><span>${rows.length - shown} monitor lainnya</span><span></span></li>` : '');
   const named = d.systems.filter((x) => x.total > 0), empty = d.systems.filter((x) => x.total === 0);
-  const right = state === 'ok'
-    ? `<div class="vr">✔ ${named.map((x) => esc(x.name)).join(', ')} normal${empty.length ? `<div class="note">${empty.map((x) => esc(x.name)).join(', ')}: belum ada monitor</div>` : ''}</div>`
-    : `<div class="vr"><div class="lead">${problemCounts(s)}</div><ul>${list}</ul></div>`;
-  setVerdict(state, `<div class="vl"><div class="lead">Status layanan</div><div class="word">${WORD[state]}</div></div>
-    <div class="count">${s.up} dari ${s.total} monitor aktif</div>${right}`);
+  const hit = named.filter((x) => level(x) !== 'ok');
+  const lead = '<div class="lead">Status layanan</div>';
+  const count = `<div class="count">${s.up} dari ${s.total} monitor aktif</div>`;
+  if (state === 'off' || !named.length) {
+    setVerdict(state, `${lead}<div class="word">${WORD.off}</div>${count}`);
+    return;
+  }
+  if (!hit.length) {
+    const note = empty.length ? ` · ${empty.map((x) => esc(x.name)).join(', ')}: belum ada monitor` : '';
+    setVerdict(state, `${lead}<div class="word okw">${named.length === 1 ? 'NORMAL' : 'SEMUA SISTEM NORMAL'}</div>${count}<div class="vr">${named.map((x) => esc(x.name)).join(', ')}${note}</div>`);
+    return;
+  }
+  // Hanya sistem yang bermasalah yang diberi warna; sisanya disebut normal.
+  const tags = hit.map((x) => `<span class="tag ${level(x)}">${esc(x.name)} ${WORD[level(x)]}</span>`).join('');
+  const rows = d.attention, max = 2;
+  const many = hit.length > 1;
+  const items = rows.slice(0, max).map((m) => `<b>${many ? esc(m.system) + ' · ' : ''}${esc(m.name)}</b> ${label(m)}`);
+  const more = rows.length > max ? ` · ${rows.length - max} monitor lainnya` : '';
+  setVerdict(state, `${lead}<div class="word">${named.length - hit.length} dari ${named.length} sistem normal</div>
+    <div class="tags">${tags}</div>${count}<div class="vr">${items.join(' · ')}${more}</div>`);
 }
 
 function donut(card) {

@@ -37,6 +37,7 @@ interface UpdateModalProps {
   isOpen: boolean;
   onClose: () => void;
   apiUrl: string;
+  token?: string | null;
   currentAppVersion?: string;
   onUpdateDetected?: (info: UpdateInfo) => void;
 }
@@ -45,6 +46,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   isOpen,
   onClose,
   apiUrl,
+  token,
   currentAppVersion,
   onUpdateDetected
 }) => {
@@ -59,7 +61,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     setError(null);
     try {
       const url = `${apiUrl}/api/system/check-updates${force ? '?force=true' : ''}`;
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
       if (!res.ok) {
         throw new Error(`Server returned HTTP ${res.status}`);
       }

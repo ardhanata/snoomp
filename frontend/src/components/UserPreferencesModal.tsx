@@ -127,8 +127,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     if (e) e.preventDefault();
     setAccountError('');
     setAccountNotice('');
-    if (accountPassword && accountPassword.length < 6) {
-      setAccountError('New password must be at least 6 characters.');
+    if (accountPassword && (accountPassword.length < 8 || !/[A-Za-z]/.test(accountPassword) || !/[0-9]/.test(accountPassword))) {
+      setAccountError('New password must be at least 8 characters, with a letter and a number.');
       return;
     }
     if (accountPassword && accountPassword !== accountConfirmPassword) {
@@ -172,7 +172,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     setCheckingUpdates(true);
     setUpdateError(null);
     try {
-      const res = await fetch(`${apiUrl}/api/system/check-updates${force ? '?force=true' : ''}`);
+      const res = await fetch(`${apiUrl}/api/system/check-updates${force ? '?force=true' : ''}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (!res.ok) throw new Error(`Server returned HTTP ${res.status}`);
       const data = await res.json();
       setUpdateData(data);
@@ -656,8 +658,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           <input
                             id="account-password"
                             type="password"
-                            minLength={6}
-                            placeholder="Minimum 6 characters"
+                            minLength={8}
+                            placeholder="Minimum 8 characters"
                             value={accountPassword}
                             onChange={e => setAccountPassword(e.target.value)}
                             style={{
@@ -678,7 +680,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           <input
                             id="account-confirm-password"
                             type="password"
-                            minLength={6}
+                            minLength={8}
                             placeholder="Repeat password"
                             value={accountConfirmPassword}
                             onChange={e => setAccountConfirmPassword(e.target.value)}

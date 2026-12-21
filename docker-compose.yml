@@ -27,6 +27,9 @@ x-app-env: &app_env
   SMTP_FROM: "${SMTP_FROM:-}"
   SMTP_TLS: "${SMTP_TLS:-true}"
   APP_URL: "${APP_URL:-}"
+  # Proxy addresses whose X-Real-IP / X-Forwarded-For are believed (see backend/app/net.py).
+  TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
+  SNOOMP_API_DOCS: "${SNOOMP_API_DOCS:-false}"
 
 services:
   db:
