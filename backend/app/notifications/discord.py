@@ -295,6 +295,11 @@ def build_message(alerts: list[DiscordAlert]) -> dict[str, Any]:
 
 # Transport
 def _post(url: str, payload: dict[str, Any], client: httpx.Client | None = None) -> bool:
+    return _deliver(url, payload, client) is None
+
+
+def _deliver(url: str, payload: dict[str, Any], client: httpx.Client | None = None) -> str | None:
+    """Send one message. Returns None when Discord accepted it, otherwise the reason."""
     owns = client is None
     client = client or httpx.Client(timeout=10.0)
     try:
@@ -311,16 +316,44 @@ def _post(url: str, payload: dict[str, Any], client: httpx.Client | None = None)
             if resp.status_code >= 400:
                 logger.error("Discord webhook rejected payload: %s %s",
                              resp.status_code, resp.text[:300])
-                return False
-            return True
+                if resp.status_code in (401, 404):
+                    return f"the webhook no longer exists (HTTP {resp.status_code})"
+                return f"Discord refused the message (HTTP {resp.status_code})"
+            return None
         logger.error("Discord webhook exhausted rate-limit retries")
-        return False
+        return "Discord is limiting requests, try again in a minute"
     except httpx.HTTPError as exc:
         logger.error("Discord webhook transport error: %s", exc)
-        return False
+        return f"Discord could not be reached ({type(exc).__name__})"
     finally:
         if owns:
             client.close()
+
+
+def send_test(requested_by: str) -> dict[str, str | None]:
+    """
+    Send a test message to each configured webhook, without the queue so the outcome is known.
+
+    Returns {channel: None if accepted, otherwise the reason}.
+    """
+    cfg = _resolved_config()
+    results: dict[str, str | None] = {}
+    for channel, status in (("critical", "down"), ("warning", "warning")):
+        if not cfg.get(f"webhook_{channel}"):
+            continue
+        url = webhook_for(channel)
+        if not url:
+            results[channel] = "the stored address is not a Discord webhook"
+            continue
+        results[channel] = _deliver(url, build_message([DiscordAlert(
+            target_name="Snoomp test alert",
+            host="snoomp.local",
+            target_type="http",
+            prev_status="up",
+            new_status=status,
+            error=f"Test alert requested from Preferences by {requested_by}",
+        )]))
+    return results
 
 
 # Queue

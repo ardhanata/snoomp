@@ -42,7 +42,10 @@ from app.checkers.db_check import check_postgres
 from app.checkers.mongodb import check_mongodb
 from app.checkers.redis_check import check_redis
 from app.notifications import discord
+from app.redaction import silence_request_urls
 from app.services.push import overdue_error
+
+silence_request_urls()
 
 # Seconds. Workspace rule: 3-4 for external databases, so dead hosts do not use up the workers.
 DB_CHECK_TIMEOUT = 4

@@ -6,7 +6,11 @@ substituted, so these run in milliseconds and are safe in CI without Docker.
 """
 
 import json
+import subprocess
+import sys
+from pathlib import Path
 
+import httpx
 import pytest
 
 from app.notifications import discord
@@ -393,3 +397,89 @@ def test_notify_status_change_queues(enabled, fake_redis):
 
     raw = fake_redis.lists["snoomp:discord:queue:critical"][0]
     assert json.loads(raw)["error"] == "pg: too many connections"
+
+
+# --------------------------------------------------------------------------
+# Test button
+# --------------------------------------------------------------------------
+def answer(monkeypatch, statuses):
+    """Make Discord answer with a status, or an exception, per webhook URL."""
+    calls = []
+
+    class Client(DummyClient):
+        def post(self, url, json=None):
+            calls.append((url, json))
+            if isinstance(statuses[url], Exception):
+                raise statuses[url]
+            return httpx.Response(statuses[url], text="x", request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(discord.httpx, "Client", Client)
+    return calls
+
+
+def test_button_sends_to_both_webhooks(enabled, monkeypatch):
+    calls = answer(monkeypatch, {WEBHOOK: 204, WEBHOOK_2: 204})
+    assert discord.send_test("admin") == {"critical": None, "warning": None}
+    assert [url for url, _ in calls] == [WEBHOOK, WEBHOOK_2]
+
+
+def test_button_reports_each_failure_without_the_address(enabled, monkeypatch):
+    answer(monkeypatch, {WEBHOOK: httpx.ConnectTimeout("timed out"), WEBHOOK_2: 404})
+    results = discord.send_test("admin")
+    assert "could not be reached" in results["critical"]
+    assert "no longer exists" in results["warning"]
+    assert "discord.com" not in str(results)
+
+
+def test_button_endpoint(enabled, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.routes import settings
+
+    config = {"enabled": True, "webhook_critical": WEBHOOK, "webhook_warning": "", "oncall_role_id": ""}
+    monkeypatch.setattr(settings.settings_store, "discord_config", lambda: config)
+    admin = SimpleNamespace(username="admin")
+
+    answer(monkeypatch, {WEBHOOK: 204})
+    assert "warnings go to the critical channel" in settings.test_discord(None, admin)["detail"]
+
+    answer(monkeypatch, {WEBHOOK: 404})
+    with pytest.raises(HTTPException) as failed:
+        settings.test_discord(None, admin)
+    assert failed.value.status_code == 502
+    assert "no longer exists" in failed.value.detail
+
+
+# --------------------------------------------------------------------------
+# Tokens stay out of the logs
+# --------------------------------------------------------------------------
+@pytest.mark.parametrize("module", ["app.main", "worker.tasks"])
+def test_request_addresses_are_not_logged(module):
+    """In a fresh process, because the log level is set when the module is loaded."""
+    code = (
+        f"import {module}, httpx\n"
+        "client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(204)))\n"
+        "client.post('https://discord.com/api/webhooks/1/SECRET-TOKEN')\n"
+        "import logging; logging.getLogger('app').info('logging works')\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert out.returncode == 0, out.stderr
+    assert "logging works" in out.stderr
+    assert "SECRET-TOKEN" not in out.stdout + out.stderr
+
+
+def test_failed_channel_test_hides_the_address(monkeypatch, caplog):
+    from app.services import notification_service as service
+
+    def refuse(url, *a, **kw):
+        response = httpx.Response(404, request=httpx.Request("POST", url))
+        response.raise_for_status()
+
+    monkeypatch.setattr(service, "send_direct_webhook", lambda cfg, *a: refuse(cfg["webhookURL"]))
+    monkeypatch.setattr(service, "build_apprise_uri", lambda *a: None)
+    with caplog.at_level("INFO"):
+        result = service.test_notification_channel("webhook", "n", {"webhookURL": "https://h.example/SECRET-TOKEN"})
+    assert result["success"] is False
+    assert "HTTP 404" in caplog.text
+    assert "SECRET-TOKEN" not in caplog.text + result["message"]

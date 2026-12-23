@@ -17,7 +17,7 @@ from app.models.heartbeat import Heartbeat
 from app.models.metrics import SystemMetrics
 from app.models.status_page import StatusPage
 from app.auth.security import get_password_hash
-from app.redaction import TokenLogFilter
+from app.redaction import TokenLogFilter, silence_request_urls
 from app.services.watchdog import Watchdog
 from app.scheduler import start_scheduler, stop_scheduler
 from app.routes import auth, targets, dashboard
@@ -26,6 +26,7 @@ from app import websockets
 from app.coresystem import routes as coresystem_routes, service as coresystem_service
 
 logging.basicConfig(level=logging.INFO)
+silence_request_urls()
 logger = logging.getLogger(__name__)
 
 

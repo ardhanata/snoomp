@@ -9,6 +9,8 @@ from typing import Dict, Any, Optional, List, Union
 import httpx
 import apprise
 
+from app.redaction import describe_error
+
 logger = logging.getLogger(__name__)
 
 # Enterprise Snoomp asset branding for Apprise notifications
@@ -407,7 +409,7 @@ def dispatch_notification(
             return send_direct_webhook(cfg, title, body, monitor_data)
 
     except Exception as e:
-        logger.warning("Direct delivery failed for %s, falling back to Apprise engine: %s", t, e)
+        logger.warning("Direct delivery failed for %s, falling back to Apprise engine: %s", t, describe_error(e))
 
     # Apprise multi-channel engine fallback
     apprise_uri = build_apprise_uri(notif_type, cfg)
@@ -456,4 +458,4 @@ def test_notification_channel(notif_type: str, name: str, cfg: Dict[str, Any]) -
         else:
             return {"success": False, "message": f"Notification provider rejected the test message. Please verify credentials."}
     except Exception as e:
-        return {"success": False, "message": f"Failed to send test alert: {str(e)}"}
+        return {"success": False, "message": f"Failed to send test alert: {describe_error(e)}"}

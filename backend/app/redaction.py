@@ -1,6 +1,9 @@
 """Hiding stored credentials in API replies, and putting them back when a client returns the placeholder."""
+import logging
 import re
 from typing import Any, Optional
+
+import httpx
 
 #: Sent to clients in place of a stored secret; coming back it means "unchanged".
 REDACTED = "••••••••"
@@ -91,6 +94,23 @@ _URI_KEYS = frozenset({"url", "urls", "uri", "uris", "appriseurl", "apprise_url"
 def is_secret_url_key(key: str) -> bool:
     """Webhook and Apprise addresses carry their token inside the URL."""
     return key.lower() in _URI_KEYS or bool(_WEBHOOK_URL.search(key))
+
+
+def silence_request_urls() -> None:
+    """
+    Stop httpx from logging every request with its full address.
+
+    Discord, Slack and Telegram addresses contain their token. Call this in every process that
+    turns on INFO logging.
+    """
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def describe_error(exc: Exception) -> str:
+    """Text of a delivery error. httpx puts the address, token included, in its status errors."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"HTTP {exc.response.status_code} {exc.response.reason_phrase}".strip()
+    return f"{type(exc).__name__}: {exc}"
 
 
 _TOKEN_PARAM = re.compile(r"([?&]token=)[^&\s\"]+")

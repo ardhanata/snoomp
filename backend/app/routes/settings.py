@@ -212,12 +212,7 @@ def test_discord(
     _db: Session = Depends(get_db),
     user=Depends(require_admin),
 ):
-    """
-    Send a real alert through the configured webhook.
-
-    Deliberately goes through the same queue and formatting as a live incident
-    — a test that used a different code path would not prove much.
-    """
+    """Send a test message to each configured webhook and report what Discord answered."""
     from app.notifications import discord
 
     cfg = settings_store.discord_config()
@@ -226,26 +221,14 @@ def test_discord(
     if not cfg["webhook_critical"] and not cfg["webhook_warning"]:
         raise HTTPException(status_code=400, detail="No webhook URL configured")
 
-    queued = discord.notify_status_change(
-        target_name="Snoomp test alert",
-        host="snoomp.local",
-        target_type="http",
-        prev_status="up",
-        new_status="down",
-        response_time_ms=0.0,
-        error=f"Test alert requested from Preferences by {user.username}",
-    )
-    if not queued:
-        raise HTTPException(
-            status_code=502,
-            detail="Alert could not be queued — check the webhook URL and server logs",
+    results = discord.send_test(user.username)
+    if any(results.values()):
+        detail = " ".join(
+            f"{channel.capitalize()} channel: {reason or 'delivered'}." for channel, reason in results.items()
         )
+        raise HTTPException(status_code=502, detail=detail)
 
-    # Queued alerts are drained by the scheduled flush; push it now so the
-    # operator sees the message while they are still looking at the dialog.
-    try:
-        discord.flush()
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("Immediate Discord flush failed: %s", exc)
-
-    return {"ok": True, "detail": "Test alert sent"}
+    detail = f"Discord accepted the test message for: {', '.join(results)}."
+    if "warning" not in results:
+        detail += " No warning webhook is set, so warnings go to the critical channel."
+    return {"ok": True, "detail": detail}

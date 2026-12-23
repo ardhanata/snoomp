@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 - **Password reset links (`routes/auth.py`):** the link is built from `APP_URL` only. It used to fall back to the `Origin` or `Host` header, so a forged request could send a user a link to another site with a valid token. **Set `APP_URL`**: without it no reset email is sent.
 - **Tokens in logs:** reset links are no longer logged when email fails, and `token=` values are masked in the uvicorn access log.
+- **Webhook addresses in logs:** the `api` and `worker` logs no longer contain Discord, Slack or Telegram addresses, which include their token. They were written in full with every alert, and could appear in the error of a failed channel test. **Replace webhooks whose logs were shared.**
 - **Sessions end when the password changes:** new `users.token_version` column (added at start-up). Changing or resetting a password revokes every earlier token, for the API and for new WebSocket connections. The browser that changed the password stays signed in. Existing sessions survive the upgrade.
 - **More secrets hidden from viewers:** webhook and Apprise URLs of notification channels, and `notifications[].apprise_uri` and `headers` of monitors.
 - **Stored credentials stay with their host:** changing the host, port or HTTP scheme of a monitor, or the host or port of an HCP endpoint, now needs the password (community string, headers) again. Otherwise an editor could point it at their own server and read the credential. HCP probe names are checked for the same reason.
@@ -34,7 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **PDF reports** failed when a monitor name, host or error text contained markup such as `<b>`.
 - **HCP polling:** one endpoint whose data could not be saved stopped the rest of that run.
 - **Charts:** live updates (and "Check now") added the newest point seven hours in the past, drawing a long straight line, because times were sent without a time zone.
+- **Discord test button** reported success even when Discord refused the message or could not be reached. It now sends to the critical and the warning webhook and shows the result of each.
 - **Web interface:**
+  - The "Group by" list in the sidebar shows the selected value.
   - The connection phase profiler is shown for HTTP monitors (it was placed where it could never appear).
   - Public status pages show their own title and description.
   - The utilisation report no longer shows the previous monitor or period.

@@ -2302,6 +2302,8 @@ function App() {
                         localStorage.setItem('snoomp_group_by', val);
                       }}
                       style={{
+                        width: 'auto',
+                        flexShrink: 0,
                         padding: '3px 8px',
                         fontSize: '12px',
                         borderRadius: '6px',
