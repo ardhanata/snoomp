@@ -23,6 +23,7 @@ In `.env`:
 SNOOMP_BIND_IP=127.0.0.1
 TRUSTED_PROXIES=172.16.0.0/12
 ALLOWED_ORIGINS=https://10.100.244.216
+APP_URL=https://10.100.244.216
 SNOOMP_API_DOCS=false
 ```
 
@@ -62,6 +63,7 @@ ss -tlnp | awk 'NR==1 || $4 !~ /127.0.0|\[::1\]/'          # only 22, 80, 443, 8
 curl -sI http://10.100.244.216/ | head -3                   # 301 to https
 curl -skI https://10.100.244.216/ | grep -iE 'strict|content-security|x-frame|server'
 curl -sk -o /dev/null -w '%{http_code}\n' 'https://10.100.244.216/%2e%2e/%2e%2e/etc/passwd'   # not 200 with file content
+curl -sk -o /dev/null 'https://10.100.244.216/api/ws?token=TESTTOKEN'; sudo grep -c TESTTOKEN /var/log/nginx/access.log   # 0
 ```
 
 Self-check before handing over to the VT team (OWASP ZAP baseline, from a machine with Docker):
@@ -82,4 +84,4 @@ sudo chmod 600 /etc/nginx/ssl/snoomp.key
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-and set `ALLOWED_ORIGINS=https://snoomp.kemenkeu.go.id` in `.env`.
+and set `ALLOWED_ORIGINS` and `APP_URL` to `https://snoomp.kemenkeu.go.id` in `.env`.

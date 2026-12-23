@@ -4,6 +4,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 from app.database import SessionLocal
 from app.models.target import Target
+from app.services.push import grace_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,9 @@ def start_scheduler() -> BackgroundScheduler:
             # Offset initial checks to prevent thundering herd
             import datetime
             initial_run_time = datetime.datetime.now() + datetime.timedelta(seconds=i * 1.5)
+            if (target.type or "").lower() == "push":
+                # Pushes could not arrive while Snoomp was down, so give hosts time to report again.
+                initial_run_time += datetime.timedelta(seconds=grace_seconds(target.check_interval))
             
             scheduler.add_job(
                 func=_make_job,

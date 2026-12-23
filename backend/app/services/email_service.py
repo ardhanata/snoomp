@@ -12,9 +12,7 @@ def send_password_reset_email(to_email: str, reset_url: str) -> bool:
     smtp_host = os.environ.get("SMTP_HOST", "").strip()
     if not smtp_host:
         logger.warning(
-            "SMTP_HOST is not configured; password reset email skipped. Reset URL for %s: %s",
-            to_email,
-            reset_url,
+            "SMTP_HOST is not configured; password reset email skipped",
         )
         return False
 

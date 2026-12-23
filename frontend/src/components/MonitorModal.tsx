@@ -409,7 +409,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         setTestMessage(`UP! Response: ${data.response_time_ms ? data.response_time_ms.toFixed(1) : 0} ms`);
       } else {
         setTestStatus('failed');
-        setTestMessage(data.error || 'Connection failed');
+        setTestMessage(data.error || (typeof data.detail === 'string' && data.detail) || 'Connection failed');
       }
     } catch (err: any) {
       clearTimeout(timeoutTimer);

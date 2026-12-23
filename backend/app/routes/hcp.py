@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.auth.security import require_viewer, require_editor
 from app.models.hcp import HcpTenant
+from app.redaction import REDACTED
 from app.services.hcp_service import query_hcp_tenant_mapi, query_hcp_cluster_mapi, list_hcp_tenants
 from app.websockets import publish_update
 
@@ -117,12 +118,28 @@ async def create_hcp_tenant(payload: HcpTenantCreateUpdate, db: Session = Depend
     return tenant.to_dict(include_metrics=True)
 
 
+def _keeps_password(submitted: str) -> bool:
+    return not submitted or submitted == REDACTED
+
+
+def _require_same_endpoint(tenant: HcpTenant, host: str, port: int) -> None:
+    """The stored password may only be sent to the address it was entered for."""
+    if (host.strip().lower(), port) != ((tenant.host or "").strip().lower(), tenant.port):
+        raise HTTPException(
+            status_code=400,
+            detail="The host or port changed. Enter the password again.",
+        )
+
+
 @router.put("/tenants/{tenant_id}", dependencies=[Depends(require_editor)])
 async def update_hcp_tenant(tenant_id: str, payload: HcpTenantCreateUpdate, db: Session = Depends(get_db)):
     """Update HCP tenant configuration and merge credentials if redacted."""
     tenant = db.query(HcpTenant).filter(HcpTenant.id == tenant_id).first()
     if not tenant:
         raise HTTPException(status_code=404, detail="HCP tenant not found")
+
+    if _keeps_password(payload.password):
+        _require_same_endpoint(tenant, payload.host, payload.port)
 
     tenant.name = payload.name
     tenant.host = payload.host.strip()
@@ -131,8 +148,7 @@ async def update_hcp_tenant(tenant_id: str, payload: HcpTenantCreateUpdate, db: 
     tenant.tenant_name = "*" if payload.is_cluster else (payload.tenant_name.strip() or "default")
     tenant.username = payload.username.strip()
 
-    REDACT_SENTINEL = "••••••••"
-    if payload.password and payload.password != REDACT_SENTINEL:
+    if not _keeps_password(payload.password):
         tenant.password = payload.password
 
     tenant.ignore_tls = payload.ignore_tls
@@ -209,10 +225,10 @@ async def sync_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
 async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get_db)):
     """Executes a live verification probe against HCP MAPI endpoint without modifying DB."""
     pwd = payload.password
-    REDACT_SENTINEL = "••••••••"
-    if (not pwd or pwd == REDACT_SENTINEL) and payload.existing_tenant_id:
+    if _keeps_password(pwd) and payload.existing_tenant_id:
         existing = db.query(HcpTenant).filter(HcpTenant.id == payload.existing_tenant_id).first()
         if existing:
+            _require_same_endpoint(existing, payload.host, payload.port)
             pwd = existing.password
 
     try:

@@ -2,6 +2,7 @@ import datetime
 import uuid
 from sqlalchemy import Column, String, Boolean, DateTime, JSON
 from app.database import Base
+from app.redaction import REDACTED, is_secret_url_key
 
 class Notification(Base):
     """
@@ -31,11 +32,8 @@ class Notification(Base):
         raw_cfg = self.config_json or {}
         safe_cfg = {}
         for k, v in raw_cfg.items():
-            if any(sec.lower() in k.lower() for sec in self._SECRET_KEYS) and v:
-                safe_cfg[k] = "••••••••"
-            elif "webhook" in k.lower() and "url" in k.lower() and v and len(str(v)) > 20:
-                # Mask secret tokens in webhook URLs if present
-                safe_cfg[k] = v
+            if v and (is_secret_url_key(k) or any(sec.lower() in k.lower() for sec in self._SECRET_KEYS)):
+                safe_cfg[k] = REDACTED
             else:
                 safe_cfg[k] = v
 

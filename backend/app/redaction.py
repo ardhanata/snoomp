@@ -1,0 +1,107 @@
+"""Hiding stored credentials in API replies, and putting them back when a client returns the placeholder."""
+import re
+from typing import Any, Optional
+
+#: Sent to clients in place of a stored secret; coming back it means "unchanged".
+REDACTED = "••••••••"
+
+TARGET_SECRET_KEYS = frozenset({
+    "password", "private_key", "connection_string",
+    "community", "bot_token", "webhook_url", "chat_id",
+})
+
+#: Credentials a checker sends to the monitor's own host. The others name their own
+#: destination (connection_string, webhook_url) or never leave this server (private_key).
+_SENT_TO_HOST = ("password", "community")
+
+_DEFAULT_PORTS = {"ssh": 22, "snmp": 161}
+
+
+def _headers(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _channels(value: Any) -> list:
+    return value if isinstance(value, list) else []
+
+
+def redact_target_config(cfg: Optional[dict]) -> dict:
+    """Copy of a monitor's config_json that is safe to return from the API."""
+    safe = {k: REDACTED if k in TARGET_SECRET_KEYS and v else v for k, v in (cfg or {}).items()}
+    if isinstance(safe.get("headers"), dict):
+        safe["headers"] = {k: REDACTED if v else v for k, v in safe["headers"].items()}
+    if isinstance(safe.get("notifications"), list):
+        safe["notifications"] = [
+            {**n, "apprise_uri": REDACTED} if isinstance(n, dict) and n.get("apprise_uri") else n
+            for n in safe["notifications"]
+        ]
+    return safe
+
+
+def restore_target_config(new: Optional[dict], old: Optional[dict]) -> dict:
+    """Replace placeholders in `new` with the secrets stored in `old`."""
+    new, old = dict(new or {}), old or {}
+    for key, value in new.items():
+        if value == REDACTED:
+            new[key] = old.get(key, "")
+    if isinstance(new.get("headers"), dict):
+        stored = _headers(old.get("headers"))
+        new["headers"] = {k: stored.get(k, "") if v == REDACTED else v for k, v in new["headers"].items()}
+    if isinstance(new.get("notifications"), list):
+        stored_channels = _channels(old.get("notifications"))
+        restored = []
+        for i, channel in enumerate(new["notifications"]):
+            if isinstance(channel, dict) and channel.get("apprise_uri") == REDACTED:
+                before = stored_channels[i] if i < len(stored_channels) else None
+                uri = before.get("apprise_uri") if isinstance(before, dict) else None
+                if not uri:
+                    continue
+                channel = {**channel, "apprise_uri": uri}
+            restored.append(channel)
+        new["notifications"] = restored
+    return new
+
+
+def _endpoint(type_: str, host: str, port: Optional[int], cfg: dict) -> tuple:
+    kind = (type_ or "").lower()
+    scheme = str(cfg.get("scheme") or "http").lower() if kind == "http" else ""
+    return (host or "").strip().lower(), port or _DEFAULT_PORTS.get(kind), scheme
+
+
+def reuses_secret_on_new_endpoint(old_target: Any, type_: str, host: str, port: Optional[int], cfg: Optional[dict]) -> bool:
+    """
+    True when a stored credential would be sent to an address it was not entered for.
+
+    Otherwise anyone who may edit a monitor could read its password by pointing the
+    monitor at a server they control.
+    """
+    cfg = cfg or {}
+    placeholders = any(cfg.get(k) == REDACTED for k in _SENT_TO_HOST) or \
+        REDACTED in _headers(cfg.get("headers")).values()
+    if not placeholders:
+        return False
+    before = _endpoint(old_target.type, old_target.host, old_target.port, old_target.config_json or {})
+    return _endpoint(type_, host, port, cfg) != before
+
+
+_WEBHOOK_URL = re.compile(r"webhook.*url", re.IGNORECASE)
+_URI_KEYS = frozenset({"url", "urls", "uri", "uris", "appriseurl", "apprise_url", "apprise_urls", "apprise_uri"})
+
+
+def is_secret_url_key(key: str) -> bool:
+    """Webhook and Apprise addresses carry their token inside the URL."""
+    return key.lower() in _URI_KEYS or bool(_WEBHOOK_URL.search(key))
+
+
+_TOKEN_PARAM = re.compile(r"([?&]token=)[^&\s\"]+")
+
+
+class TokenLogFilter:
+    """Logging filter: strips `token=` query values (reset links, WebSocket sign-in) from access logs."""
+
+    def filter(self, record) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _TOKEN_PARAM.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
+            )
+        return True

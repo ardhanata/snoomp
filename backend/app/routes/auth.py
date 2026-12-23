@@ -16,6 +16,8 @@ from app.auth.security import (
     get_password_hash,
     verify_password,
     create_access_token,
+    set_password,
+    token_claims,
     get_current_user,
     require_admin
 )
@@ -130,6 +132,10 @@ class UserResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class AccountUpdateResponse(UserResponse):
+    # Set after a password change: it replaces the token this session was using.
+    access_token: Optional[str] = None
+
 class Token(BaseModel):
     access_token: str
     token_type: str
@@ -169,7 +175,7 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     _clear_rate_limit(client_ip)
     _user_failures.pop(_user_key(form_data.username), None)
 
-    access_token = create_access_token(data={"sub": user.username})
+    access_token = create_access_token(data=token_claims(user))
     return {"access_token": access_token, "token_type": "bearer", "role": user.role}
 
 @router.post("/register", response_model=UserResponse, dependencies=[Depends(require_admin)])
@@ -206,7 +212,7 @@ def register_user(user_in: UserCreate, db: Session = Depends(get_db)):
 def read_current_user(current_user: User = Depends(get_current_user)):
     return current_user
 
-@router.put("/me", response_model=UserResponse)
+@router.put("/me", response_model=AccountUpdateResponse)
 def update_current_user(user_in: UserUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if user_in.email is not None:
         clean_email = user_in.email.strip().lower() or None
@@ -220,11 +226,14 @@ def update_current_user(user_in: UserUpdate, current_user: User = Depends(get_cu
         current_user.email = clean_email
 
     if user_in.password:
-        current_user.hashed_password = get_password_hash(user_in.password)
+        set_password(current_user, user_in.password)
 
     db.commit()
     db.refresh(current_user)
-    return current_user
+    result = AccountUpdateResponse.model_validate(current_user)
+    if user_in.password:
+        result.access_token = create_access_token(data=token_claims(current_user))
+    return result
 
 @router.post("/forgot-password")
 def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session = Depends(get_db)):
@@ -245,25 +254,20 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
     if not user or not user.is_active or not user.email:
         return {"message": generic_msg}
 
+    # The link must never be built from request headers: whoever sends the request controls them.
+    app_url = os.environ.get("APP_URL", "").strip().rstrip("/")
+    if not app_url:
+        logger.error("Password reset requested but APP_URL is not set; no email sent")
+        return {"message": generic_msg}
+
     token = secrets.token_urlsafe(32)
     user.reset_token = token
     user.reset_token_expires = datetime.datetime.utcnow() + datetime.timedelta(hours=1)
     db.commit()
 
-    app_url = os.environ.get("APP_URL", "").strip().rstrip("/")
-    if not app_url:
-        origin = request.headers.get("origin")
-        if origin:
-            app_url = origin.rstrip("/")
-        else:
-            host = request.headers.get("host") or "localhost:8008"
-            scheme = request.url.scheme or "http"
-            app_url = f"{scheme}://{host}"
-
     reset_url = f"{app_url}/reset-password?token={token}"
-    email_sent = send_password_reset_email(user.email, reset_url)
-    if not email_sent:
-        logger.info("[DEV RESET LINK] User '%s' reset URL: %s", user.username, reset_url)
+    if not send_password_reset_email(user.email, reset_url):
+        logger.warning("Password reset email for user '%s' was not sent", user.username)
 
     return {"message": generic_msg}
 
@@ -295,7 +299,7 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
             detail="The reset link is invalid or has already been used. Request a new one to continue."
         )
 
-    user.hashed_password = get_password_hash(body.new_password)
+    set_password(user, body.new_password)
     user.reset_token = None
     user.reset_token_expires = None
     db.commit()

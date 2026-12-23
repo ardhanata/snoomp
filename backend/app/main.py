@@ -17,6 +17,7 @@ from app.models.heartbeat import Heartbeat
 from app.models.metrics import SystemMetrics
 from app.models.status_page import StatusPage
 from app.auth.security import get_password_hash
+from app.redaction import TokenLogFilter
 from app.scheduler import start_scheduler, stop_scheduler
 from app.routes import auth, targets, dashboard
 from app.routes import status_pages, settings, notifications, backup, reports, system, hcp, hcp_stream
@@ -100,6 +101,10 @@ async def lifespan(app: FastAPI):
         await listener_task
     except asyncio.CancelledError:
         pass
+
+# Reset links and WebSocket sign-in carry tokens in the URL; keep them out of the server log.
+for _name in ("uvicorn.access", "uvicorn.error"):
+    logging.getLogger(_name).addFilter(TokenLogFilter())
 
 # Interactive API docs (/docs, /redoc, /openapi.json) are off unless SNOOMP_API_DOCS=true:
 # in production they only map the API for whoever finds them.

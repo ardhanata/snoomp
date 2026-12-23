@@ -4,6 +4,7 @@ from typing import Any, List
 from sqlalchemy import Column, String, Integer, Boolean, DateTime, JSON
 from sqlalchemy.orm import validates
 from app.database import Base
+from app.redaction import redact_target_config
 
 
 def normalize_tags(raw_tags: Any) -> List[str]:
@@ -48,23 +49,7 @@ class Target(Base):
     def validate_tags(self, key, value):
         return normalize_tags(value)
 
-    # Keys in config_json that hold infrastructure credentials — never expose via API
-    _SECRET_KEYS = frozenset({
-        "password", "private_key", "connection_string",
-        "community", "bot_token", "webhook_url", "chat_id",
-    })
-
     def to_dict(self):
-        # Redact secrets: replace values with a sentinel so the frontend
-        # can detect "has a value" vs "empty" without seeing the actual secret
-        raw_cfg = self.config_json or {}
-        safe_cfg = {}
-        for k, v in raw_cfg.items():
-            if k in self._SECRET_KEYS and v:
-                safe_cfg[k] = "••••••••"
-            else:
-                safe_cfg[k] = v
-
         return {
             "id": self.id,
             "name": self.name,
@@ -75,7 +60,8 @@ class Target(Base):
             "check_interval": self.check_interval,
             "enabled": self.enabled,
             "tags": normalize_tags(self.tags),
-            "config_json": safe_cfg,
+            # The placeholder lets the frontend tell "has a value" from "empty".
+            "config_json": redact_target_config(self.config_json),
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None
         }

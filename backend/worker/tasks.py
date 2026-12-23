@@ -42,6 +42,14 @@ from app.checkers.db_check import check_postgres
 from app.checkers.mongodb import check_mongodb
 from app.checkers.redis_check import check_redis
 from app.notifications import discord
+from app.services.push import overdue_error
+
+# Seconds. Workspace rule: 3-4 for external databases, so dead hosts do not use up the workers.
+DB_CHECK_TIMEOUT = 4
+
+# Last resort for a check stuck in a driver that ignores its own timeouts. Well above the
+# slowest legitimate run (a check plus delivery to several alert channels).
+CHECK_HARD_LIMIT = 180
 
 def _attach_icmp_ping_latency(res, host: str | None) -> None:
     """Overwrites response_time_ms with pure ICMP ping latency when the host is reachable.
@@ -104,7 +112,7 @@ async def execute_checker(target: Target) -> dict:
         res = check_postgres(
             connection_string=cfg.get("connection_string", ""),
             query=cfg.get("query", "SELECT 1"),
-            timeout=cfg.get("timeout", 5)
+            timeout=cfg.get("timeout", DB_CHECK_TIMEOUT)
         )
         _attach_icmp_ping_latency(res, target.host)
         return res.to_dict()
@@ -112,7 +120,7 @@ async def execute_checker(target: Target) -> dict:
     elif t_type == "mongodb":
         res = check_mongodb(
             connection_string=cfg.get("connection_string", ""),
-            timeout=cfg.get("timeout", 5)
+            timeout=cfg.get("timeout", DB_CHECK_TIMEOUT)
         )
         _attach_icmp_ping_latency(res, target.host)
         return res.to_dict()
@@ -120,7 +128,7 @@ async def execute_checker(target: Target) -> dict:
     elif t_type == "redis":
         res = check_redis(
             connection_string=cfg.get("connection_string", ""),
-            timeout=cfg.get("timeout", 5)
+            timeout=cfg.get("timeout", DB_CHECK_TIMEOUT)
         )
         _attach_icmp_ping_latency(res, target.host)
         return res.to_dict()
@@ -149,8 +157,7 @@ async def execute_checker(target: Target) -> dict:
         return res.to_dict()
         
     elif t_type == "push":
-        # Push target is passive, if worker runs it, we check if it has timed out
-        # We handle this by checking the last heartbeat in the task
+        # Passive: there is nothing to connect to. run_check_task looks for missing pushes.
         return {"status": "up", "response_time_ms": 0.0, "details": {"push": "waiting"}}
         
     return {"status": "down", "response_time_ms": 0.0, "error": f"Unknown target type: {target.type}"}
@@ -282,6 +289,19 @@ def trigger_alerts(
         logger.error(f"Legacy Apprise notification failed: {e}")
 
 @celery_app.task
+def send_transition_alert_task(target_id: str, prev_status: str, new_status: str,
+                               error: str = None, duration_s: float = None):
+    """Deliver the alert for a status change recorded by the API (push monitors)."""
+    db: Session = SessionLocal()
+    try:
+        target = db.query(Target).filter_by(id=target_id).first()
+        if target:
+            trigger_alerts(target, prev_status, new_status, error=error, duration_s=duration_s, db=db)
+    finally:
+        db.close()
+
+
+@celery_app.task(time_limit=CHECK_HARD_LIMIT)
 def run_check_task(target_id: str):
     """Celery task to run health check and log time-series data."""
     import asyncio
@@ -292,14 +312,21 @@ def run_check_task(target_id: str):
         if not target or not target.enabled:
             return
             
-        # As Celery runs in a sync execution block, we run the async method executing
-        # checkers in a new event loop.
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            res_dict = loop.run_until_complete(execute_checker(target))
-        finally:
-            loop.close()
+        if target.type.lower() == "push":
+            # The host's own pushes record its status; only silence is recorded here.
+            overdue = overdue_error(target, db)
+            if overdue is None:
+                return
+            res_dict = {"status": "down", "response_time_ms": 0.0, "error": overdue, "details": {}}
+        else:
+            # As Celery runs in a sync execution block, we run the async method executing
+            # checkers in a new event loop.
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            try:
+                res_dict = loop.run_until_complete(execute_checker(target))
+            finally:
+                loop.close()
             
         status = res_dict.get("status", "down")
         response_time_ms = res_dict.get("response_time_ms", 0.0)

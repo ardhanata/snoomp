@@ -5,6 +5,29 @@ All notable changes to Snoomp will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **Password reset links (`routes/auth.py`):** the link is built from `APP_URL` only. It used to fall back to the `Origin` or `Host` header, so a forged request could send a user a link to another site with a valid token. **Set `APP_URL`**: without it no reset email is sent.
+- **Tokens in logs:** reset links are no longer logged when email fails, and `token=` values are masked in the uvicorn access log.
+- **Sessions end when the password changes:** new `users.token_version` column (added at start-up). Changing or resetting a password revokes every earlier token, for the API and for new WebSocket connections. The browser that changed the password stays signed in. Existing sessions survive the upgrade.
+- **More secrets hidden from viewers:** webhook and Apprise URLs of notification channels, and `notifications[].apprise_uri` and `headers` of monitors.
+- **Stored credentials stay with their host:** changing the host, port or HTTP scheme of a monitor, or the host or port of an HCP endpoint, now needs the password (community string, headers) again. Otherwise an editor could point it at their own server and read the credential. HCP probe names are checked for the same reason.
+- **nginx access log (`deploy/nginx/*.conf`):** URLs with a `token=` are logged without their query string, and the Referer is not logged.
+
+### Changed
+- **SSH checks finish within 20 seconds.** Opening the connection is limited to 4 seconds (retried once), so an unreachable host no longer holds a worker for about two minutes. Sign-in keeps its 15 seconds for slow hosts. Timeouts now report a reason instead of an empty error.
+- **Database checks:** default timeout 4 seconds. PostgreSQL stops a verification query that runs longer, and gathers server statistics within 8 seconds in total; a statistic that fails no longer blanks the others. MongoDB connections have connect and read timeouts and are closed after a failure.
+- A check that is stuck for 180 seconds is ended by the worker.
+
+### Fixed
+- **HTTP monitors with a DNS failure** crashed the check, so the monitor kept its last status and sent no alert. They now go down.
+- **Push monitors:**
+  - A push with CPU, memory and disk stored a broken status such as `(critical,"...")` and never opened an incident. Statuses are now correct, follow the configured thresholds, and send alerts. Existing rows are repaired at start-up.
+  - A host that stops pushing now goes down after two intervals (at least two minutes). Before, the worker recorded it as up on every check.
+  - Non-numeric metrics return 400 instead of 500, and `0` is accepted for every metric name.
+- **Live updates** stopped until a restart after one Redis disconnect. The listener now reconnects and refreshes open dashboards.
+
 ## [1.6.1] - 2026-12-08
 
 ### Security

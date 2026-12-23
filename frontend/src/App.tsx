@@ -3956,6 +3956,7 @@ curl -X POST -H "Content-Type: application/json" \\
           onClose={() => setShowPreferencesModal(false)}
           apiUrl={API_URL}
           token={token}
+          onTokenChange={(next) => { localStorage.setItem('snoomp_token', next); setToken(next); }}
           role={role}
           monitors={monitors}
           allTags={allTags}

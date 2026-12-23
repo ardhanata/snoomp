@@ -10,6 +10,7 @@ from typing import List, Optional, Dict, Any
 from app.database import get_db
 from app.models.target import Target, normalize_tags
 from app.auth.security import require_editor, require_viewer
+from app.redaction import restore_target_config, reuses_secret_on_new_endpoint
 from app.scheduler.runner import add_target_job, remove_target_job
 from app.services.dashboard import compile_initial_data
 from app.websockets import publish_update
@@ -83,12 +84,24 @@ def create_target(target_in: TargetCreateUpdate, request: Request, db: Session =
 
     return target.to_dict()
 
+def _merge_secrets(existing: Target, target_in: TargetCreateUpdate) -> Dict[str, Any]:
+    """Submitted config with placeholders replaced by the stored secrets."""
+    if reuses_secret_on_new_endpoint(existing, target_in.type, target_in.host, target_in.port, target_in.config_json):
+        raise HTTPException(
+            status_code=400,
+            detail="The address of this monitor changed. Enter its password, community string or headers again.",
+        )
+    return restore_target_config(target_in.config_json, existing.config_json)
+
+
 @router.put("/{target_id}", dependencies=[Depends(require_editor)])
 def update_target(target_id: str, target_in: TargetCreateUpdate, request: Request, db: Session = Depends(get_db)):
     target = db.query(Target).filter(Target.id == target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target monitor not found")
-        
+
+    new_cfg = _merge_secrets(target, target_in)
+
     target.name = target_in.name
     target.type = target_in.type
     target.host = target_in.host
@@ -98,13 +111,6 @@ def update_target(target_id: str, target_in: TargetCreateUpdate, request: Reques
     target.enabled = target_in.enabled
     target.tags = normalize_tags(target_in.tags)
 
-    # F3: merge — if frontend sends the redaction sentinel, keep the old secret
-    REDACT_SENTINEL = "••••••••"
-    old_cfg = target.config_json or {}
-    new_cfg = dict(target_in.config_json)
-    for key, val in new_cfg.items():
-        if val == REDACT_SENTINEL:
-            new_cfg[key] = old_cfg.get(key, "")
     target.config_json = new_cfg
     
     db.commit()
@@ -147,12 +153,8 @@ async def test_target_connection(
     cfg = dict(target_in.config_json or {})
     if target_id:
         existing = db.query(Target).filter(Target.id == target_id).first()
-        if existing and existing.config_json:
-            REDACT_SENTINEL = "••••••••"
-            old_cfg = existing.config_json or {}
-            for k, v in cfg.items():
-                if v == REDACT_SENTINEL:
-                    cfg[k] = old_cfg.get(k, "")
+        if existing:
+            cfg = _merge_secrets(existing, target_in)
 
     temp_target = Target(
         id="test-temp",

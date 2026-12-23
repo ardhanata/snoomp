@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 import re
@@ -11,6 +12,12 @@ from app.checkers.base import CheckerResult, evaluate_resource_status
 logger = logging.getLogger(__name__)
 
 _memory_cpustat_cache = {}
+
+# Opening the TCP connection. Without it an unreachable host holds a worker until the
+# operating system gives up, about two minutes.
+CONNECT_TIMEOUT = 4
+# Everything together: connections, sign-in, commands and the retry.
+MIN_TOTAL_TIMEOUT = 20
 
 def parse_proc_stat(output: str) -> tuple[int, int] | None:
     """
@@ -370,13 +377,28 @@ def _get_mock_metrics() -> dict:
         ]
     }
 
-async def check_ssh(
+async def check_ssh(host: str, username: str, timeout: int = 10, **kwargs) -> CheckerResult:
+    """SSH check that always finishes within a fixed time, however the host misbehaves."""
+    total = max(MIN_TOTAL_TIMEOUT, timeout + CONNECT_TIMEOUT)
+    start = time.monotonic()
+    try:
+        return await asyncio.wait_for(
+            _check_ssh(host, username, timeout=timeout, deadline=start + total, **kwargs), timeout=total
+        )
+    except asyncio.TimeoutError:
+        elapsed = (time.monotonic() - start) * 1000
+        return CheckerResult(status="down", response_time_ms=round(elapsed, 2),
+                             error=f"SSH check timed out after {total}s")
+
+
+async def _check_ssh(
     host: str,
     username: str,
     password: str | None = None,
     private_key: str | None = None,
     port: int = 22,
     timeout: int = 10,
+    deadline: float = float("inf"),
     target_id: str | None = None,
     redis_conn: Any = None,
 ) -> CheckerResult:
@@ -407,9 +429,13 @@ async def check_ssh(
             )
 
     # Retry once on transient login/handshake timeouts to prevent false flapping on 60s polls
-    login_timeout = max(15, timeout)
+    # Sign-in keeps its longer limit: busy hosts answer at once but can take seconds to authenticate.
     last_err = None
     for attempt in range(2):
+        login_timeout = min(max(15, timeout), deadline - time.monotonic())
+        if attempt and login_timeout < 2:
+            break
+        connected = False
         try:
             # Track connection phases (Phase 1: TCP/KEX/auth vs Phase 2: shell/forks)
             t_conn_start = time.monotonic()
@@ -422,8 +448,10 @@ async def check_ssh(
                 known_hosts=None,
                 config=None,
                 agent_path=None,
+                connect_timeout=min(CONNECT_TIMEOUT, timeout),
                 login_timeout=login_timeout
             ) as conn:
+                connected = True
                 t_conn_end = time.monotonic()
                 connect_ms = round((t_conn_end - t_conn_start) * 1000, 1)
 
@@ -484,6 +512,13 @@ async def check_ssh(
         except asyncssh.PermissionDenied as e:
             elapsed = (time.monotonic() - start) * 1000
             return CheckerResult(status="down", response_time_ms=round(elapsed, 2), error=f"SSH Auth Failed: {e}")
+        except asyncio.TimeoutError:
+            # asyncio and asyncssh leave the message empty.
+            elapsed = (time.monotonic() - start) * 1000
+            if connected:
+                return CheckerResult(status="down", response_time_ms=round(elapsed, 2),
+                                     error=f"SSH command timed out after {timeout}s")
+            last_err = f"SSH connection to {host}:{port} timed out"
         except Exception as e:
             last_err = e
             if attempt == 0 and ("timeout" in str(e).lower() or "connection" in str(e).lower()):

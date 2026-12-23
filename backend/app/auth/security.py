@@ -40,22 +40,40 @@ def create_access_token(data: dict, expires_delta: Optional[datetime.timedelta] 
     encoded_jwt = jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)
     return encoded_jwt
 
+def token_claims(user: User) -> dict:
+    """Claims for a signed-in user. `tv` ties the token to the current password."""
+    return {"sub": user.username, "tv": user.token_version or 0}
+
+def user_from_token(token: str, db: Session) -> Optional[User]:
+    """The active user a token belongs to, or None if it is invalid, expired or revoked."""
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    username = payload.get("sub")
+    if not username:
+        return None
+    user = db.query(User).filter(User.username == username).first()
+    if user is None or not user.is_active:
+        return None
+    # Tokens issued before this claim existed count as version 0.
+    if payload.get("tv", 0) != (user.token_version or 0):
+        return None
+    return user
+
+def set_password(user: User, new_password: str) -> None:
+    """Store a new password and revoke every token issued under the old one."""
+    user.hashed_password = get_password_hash(new_password)
+    user.token_version = (user.token_version or 0) + 1
+
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
-    try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
-        username: str = payload.get("sub")
-        if username is None:
-            raise credentials_exception
-    except jwt.PyJWTError:
-        raise credentials_exception
-        
-    user = db.query(User).filter(User.username == username).first()
-    if user is None or not user.is_active:
+    user = user_from_token(token, db)
+    if user is None:
         raise credentials_exception
     return user
 

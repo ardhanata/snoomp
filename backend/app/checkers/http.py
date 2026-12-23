@@ -72,6 +72,7 @@ async def check_http(
     resolved_ip = host
     
     # DNS Phase
+    addr_info = None
     try:
         t_dns_start = time.monotonic()
         addr_info = await asyncio.wait_for(
@@ -119,19 +120,22 @@ async def check_http(
                 pass
         return t_tcp, t_tls, exp_days, is_valid_ssl
 
-    try:
-        p_tcp, p_tls, p_exp_days, p_valid_ssl = await loop.run_in_executor(None, _probe_socket_and_tls)
-        tcp_ms = p_tcp
-        tls_ms = p_tls
-        if scheme == "https" and not ignore_tls:
-            details["valid_ssl"] = p_valid_ssl
-            if p_exp_days is not None:
-                details["ssl_expiry_days"] = p_exp_days
-    except Exception:
-        pass
+    # An unresolved name would only make both probes wait for the resolver again;
+    # the HTTP request below reports the failure.
+    if addr_info:
+        try:
+            p_tcp, p_tls, p_exp_days, p_valid_ssl = await loop.run_in_executor(None, _probe_socket_and_tls)
+            tcp_ms = p_tcp
+            tls_ms = p_tls
+            if scheme == "https" and not ignore_tls:
+                details["valid_ssl"] = p_valid_ssl
+                if p_exp_days is not None:
+                    details["ssl_expiry_days"] = p_exp_days
+        except Exception:
+            pass
 
     # Fallback for SSL expiry if socket probe didn't capture it
-    if scheme == "https" and not ignore_tls and "ssl_expiry_days" not in details:
+    if addr_info and scheme == "https" and not ignore_tls and "ssl_expiry_days" not in details:
         ssl_days = await loop.run_in_executor(None, get_ssl_expiry_days, host, target_port)
         if ssl_days is not None:
             details["ssl_expiry_days"] = ssl_days

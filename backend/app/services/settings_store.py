@@ -20,11 +20,9 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models.setting import Setting
+from app.redaction import REDACTED
 
 logger = logging.getLogger(__name__)
-
-#: Written back to clients in place of a stored secret.
-REDACTED = "••••••••"
 
 #: Keys whose values are secrets.
 _SECRET_PATHS = {

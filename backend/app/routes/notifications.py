@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.auth.security import require_admin, require_viewer
 from app.models.notification import Notification
+from app.redaction import REDACTED
 from app.models.target import Target
 from app.services.notification_service import (
     test_notification_channel,
@@ -41,6 +42,8 @@ class NotificationTestRequest(BaseModel):
     name: str = "Test Channel"
     type: str
     config: Dict[str, Any] = Field(default_factory=dict)
+    # The saved channel being edited, so its hidden secrets can be used in the test.
+    notification_id: Optional[str] = None
 
 
 @router.get("/apprise/services", response_model=List[Dict[str, Any]])
@@ -105,6 +108,11 @@ def create_notification(
     return notif.to_dict()
 
 
+def _merge_config(notif: Notification, submitted: Dict[str, Any]) -> Dict[str, Any]:
+    """Submitted settings over the stored ones; a placeholder keeps the stored secret."""
+    return {**(notif.config_json or {}), **{k: v for k, v in submitted.items() if v != REDACTED}}
+
+
 @router.put("/{notification_id}", response_model=Dict[str, Any])
 def update_notification(
     notification_id: str,
@@ -126,13 +134,7 @@ def update_notification(
     if payload.active is not None:
         notif.active = payload.active
     if payload.config is not None:
-        # Preserve redacted secrets if user submitted placeholder
-        merged = dict(notif.config_json or {})
-        for k, v in payload.config.items():
-            if v == "••••••••":
-                continue  # keep existing secret
-            merged[k] = v
-        notif.config_json = merged
+        notif.config_json = _merge_config(notif, payload.config)
 
     if payload.apply_existing:
         targets = db.query(Target).all()
@@ -179,13 +181,20 @@ def delete_notification(
 @router.post("/test", response_model=Dict[str, Any])
 def test_notification(
     payload: NotificationTestRequest,
+    db: Session = Depends(get_db),
     _user=Depends(require_admin)
 ):
     """Send immediate test alert to verify notification channel settings."""
+    cfg = payload.config
+    if payload.notification_id:
+        saved = db.query(Notification).filter_by(id=payload.notification_id).first()
+        if not saved:
+            raise HTTPException(status_code=404, detail="Notification channel not found")
+        cfg = _merge_config(saved, cfg)
     result = test_notification_channel(
         notif_type=payload.type,
         name=payload.name,
-        cfg=payload.config
+        cfg=cfg
     )
     if not result.get("success"):
         raise HTTPException(status_code=400, detail=result.get("message", "Test alert delivery failed"))

@@ -102,10 +102,34 @@ def _ensure_user_columns():
                     pass
             if "reset_token_expires" not in cols:
                 db.execute(text("ALTER TABLE users ADD COLUMN reset_token_expires TIMESTAMP;"))
+            if "token_version" not in cols:
+                db.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;"))
             db.commit()
     except Exception as e:
         db.rollback()
         logger.warning("User table column verification skipped: %s", e)
+    finally:
+        db.close()
+
+
+def _repair_push_statuses():
+    """
+    Push heartbeats were stored as "(up,)" or '(critical,"...")' instead of the bare status.
+    Left alone, the first push after the upgrade would look like a status change and send an alert.
+    """
+    if engine.dialect.name != "postgresql":
+        return
+    db = SessionLocal()
+    try:
+        for table, column in (("heartbeats", "status"), ("incidents", "from_status"), ("incidents", "to_status")):
+            db.execute(text(
+                f"UPDATE {table} SET {column} = substring({column} from '^[(]([a-z]+)') "
+                f"WHERE {column} ~ '^[(][a-z]+,' AND target_id IN (SELECT id FROM targets WHERE type = 'push')"
+            ))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning("Push status repair skipped: %s", e)
     finally:
         db.close()
 
@@ -151,6 +175,7 @@ def init_db():
     _ensure_indexes()
     _ensure_user_columns()
     _ensure_hcp_columns()
+    _repair_push_statuses()
     _migrate_lowercase_tags()
 
     # TimescaleDB extension/hypertable queries are Postgres-only

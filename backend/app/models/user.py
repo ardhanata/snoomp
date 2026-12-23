@@ -13,6 +13,8 @@ class User(Base):
     is_active = Column(Boolean, default=True, nullable=False)
     reset_token = Column(String, nullable=True, index=True)
     reset_token_expires = Column(DateTime, nullable=True)
+    # Raised on every password change; tokens carrying an older number are rejected.
+    token_version = Column(Integer, default=0, server_default="0", nullable=False)
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
 
     def to_dict(self):

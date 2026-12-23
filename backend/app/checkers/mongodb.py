@@ -5,9 +5,16 @@ from app.checkers.base import CheckerResult
 def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
     """Verifies connection to MongoDB and retrieves key server status metrics."""
     start = time.monotonic()
+    client = None
+    limit_ms = int(timeout * 1000)
     try:
         # Establish connection with serverSelectionTimeoutMS
-        client = MongoClient(connection_string, serverSelectionTimeoutMS=timeout * 1000)
+        client = MongoClient(
+            connection_string,
+            serverSelectionTimeoutMS=limit_ms,
+            connectTimeoutMS=limit_ms,
+            socketTimeoutMS=limit_ms,
+        )
         # The ismaster command is cheap and checks server connectivity
         status_info = client.admin.command("ismaster")
         elapsed = (time.monotonic() - start) * 1000
@@ -48,7 +55,6 @@ def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
             "disk_percent": float(max(0.0, min(100.0, (total_ops % 1000) / 10.0))) # map ops scale to disk_percent
         }
         
-        client.close()
         return CheckerResult(
             status="up",
             response_time_ms=round(elapsed, 2),
@@ -61,3 +67,6 @@ def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
             response_time_ms=round(elapsed, 2),
             error=f"MongoDB Connection Failed: {str(e)}"
         )
+    finally:
+        if client is not None:
+            client.close()

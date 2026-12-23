@@ -1,5 +1,6 @@
 import datetime
 import json
+import logging
 import redis
 import os
 from fastapi import APIRouter, Depends, HTTPException, status, Request
@@ -13,9 +14,13 @@ from app.models.heartbeat import Heartbeat
 from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
-from app.checkers.base import evaluate_resource_status
+from app.services import thresholds as threshold_service
+from app.services.push import PUSH_RECEIVED_MSG, read_metric
+from app.services.settings_store import get_section
 from app.services.utilization_report import get_target_utilization_report
 from app.websockets import publish_update
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
 
@@ -484,20 +489,23 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
         filtered = {k: v for k, v in payload.items() if k in _PUSH_ALLOWED_KEYS}
 
         # Check standard names: cpu, cpu_percent, memory, mem_percent, disk, disk_percent
-        cpu = filtered.get("cpu") or filtered.get("cpu_percent")
-        mem = filtered.get("memory") or filtered.get("mem_percent")
-        disk = filtered.get("disk") or filtered.get("disk_percent")
+        try:
+            cpu = read_metric(filtered, "cpu", "cpu_percent")
+            mem = read_metric(filtered, "memory", "mem_percent")
+            disk = read_metric(filtered, "disk", "disk_percent")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
         uptime = filtered.get("uptime")
         details.update(filtered)
-        
-    # Evaluate status based on resource metrics if provided, else "up"
-    if cpu is not None and mem is not None and disk is not None:
-        try:
-            status = evaluate_resource_status(float(cpu), float(mem), float(disk))
-        except (ValueError, TypeError):
-            raise HTTPException(status_code=400, detail="cpu, memory, and disk must be numeric values")
-    else:
-        status = "up"
+        # Thresholds and charts read the *_percent names whichever spelling the host sent.
+        for key, value in (("cpu_percent", cpu), ("mem_percent", mem), ("disk_percent", disk)):
+            if value is not None:
+                details[key] = value
+
+    # Same thresholds as SSH and SNMP monitors: the monitor's own, then the fleet-wide ones.
+    status, error = threshold_service.apply(
+        target, "up", 0.0, details, global_thresholds=get_section("thresholds", db)
+    )
         
     # Query previous status
     prev_hb = (
@@ -513,7 +521,8 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
         target_id=target_id,
         status=status,
         response_time_ms=0.0,
-        msg="Push heartbeat received"
+        error=error,
+        msg=PUSH_RECEIVED_MSG
     )
     db.add(hb)
     db.flush()
@@ -522,15 +531,16 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
     if cpu is not None or mem is not None or disk is not None:
         metric_row = SystemMetrics(
             target_id=target_id,
-            cpu_percent=max(0.0, min(100.0, float(cpu))) if cpu is not None else None,
-            mem_percent=max(0.0, min(100.0, float(mem))) if mem is not None else None,
-            disk_percent=max(0.0, min(100.0, float(disk))) if disk is not None else None,
+            cpu_percent=max(0.0, min(100.0, cpu)) if cpu is not None else None,
+            mem_percent=max(0.0, min(100.0, mem)) if mem is not None else None,
+            disk_percent=max(0.0, min(100.0, disk)) if disk is not None else None,
             uptime=str(uptime) if uptime is not None else None,
             details_json=details
         )
         db.add(metric_row)
         
     # Handle Incident Transitions
+    downtime_s = None
     if prev_status != status:
         now = datetime.datetime.utcnow()
         if status in ["down", "degraded", "warning", "critical"]:
@@ -551,6 +561,8 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
             )
             if open_inc:
                 open_inc.resolved_at = now
+                if open_inc.started_at:
+                    downtime_s = (now - open_inc.started_at).total_seconds()
             recovery = Incident(
                 target_id=target_id,
                 from_status=prev_status,
@@ -561,12 +573,21 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
             db.add(recovery)
             
     db.commit()
+
+    if prev_status != status:
+        # Delivery can take seconds, so the worker does it and the pushing host is not kept waiting.
+        try:
+            from worker.tasks import send_transition_alert_task
+            send_transition_alert_task.delay(target_id, prev_status, status, error, downtime_s)
+        except Exception:
+            logger.exception("Could not queue alert for push target %s", target_id)
     
     # Publish to Redis for WebSockets
     update_payload = {
         "target_id": target_id,
         "status": status,
         "response_time_ms": 0.0,
+        "error": error,
         "details": details,
         "checked_at": datetime.datetime.utcnow().isoformat()
     }

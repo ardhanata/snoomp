@@ -25,6 +25,7 @@ interface UserPreferencesModalProps {
   onClose: () => void;
   apiUrl: string;
   token: string | null;
+  onTokenChange: (token: string) => void;
   /** Writes are admin-only; other roles get a read-only view. */
   role: string | null;
   /** Bubbles the saved settings up so the dashboard can re-colour immediately. */
@@ -64,7 +65,7 @@ function toDraft(n: number | null | undefined): string {
 }
 
 export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
-  isOpen, onClose, apiUrl, token, role, onSaved, accent, onAccentChange,
+  isOpen, onClose, apiUrl, token, onTokenChange, role, onSaved, accent, onAccentChange,
   monitors = [], allTags = [], onRenameTag, onDeleteTag, onAddTag, isLight,
 }) => {
   const [activeTab, setActiveTab] = useState<TabId>('sla');
@@ -154,6 +155,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       if (res.ok) {
         const updated = await res.json();
         setUserProfile(updated);
+        // A password change revokes the old token; carry on with the new one.
+        if (updated.access_token) onTokenChange(updated.access_token);
         setAccountPassword('');
         setAccountConfirmPassword('');
         setAccountNotice('Account settings and recovery email saved successfully.');

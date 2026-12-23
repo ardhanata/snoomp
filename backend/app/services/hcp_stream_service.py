@@ -24,6 +24,9 @@ from app.services.hcp_service import generate_hcp_auth_header
 logger = logging.getLogger(__name__)
 
 
+_HCP_NAME = re.compile(r"^[A-Za-z0-9._-]+\Z")
+
+
 def derive_namespace_endpoint(tenant_name: str, namespace_name: str, cluster_host: str, port: int = 443) -> str:
     """
     Constructs the standard HCP S3/REST HTTP URL for a namespace.
@@ -33,6 +36,10 @@ def derive_namespace_endpoint(tenant_name: str, namespace_name: str, cluster_hos
     base_host = clean_host[6:] if clean_host.lower().startswith("admin.") else clean_host
     clean_tenant = tenant_name.strip()
     clean_ns = namespace_name.strip()
+    # The request carries the HCP credential, so a name must not be able to redirect it
+    # to another host ("evil.example/" would).
+    if not _HCP_NAME.match(clean_tenant) or not _HCP_NAME.match(clean_ns):
+        raise ValueError("Invalid HCP tenant or namespace name")
     port_suffix = f":{port}" if port and port not in (80, 443) else ""
     return f"https://{clean_ns}.{clean_tenant}.{base_host}{port_suffix}"
 
@@ -185,15 +192,14 @@ async def run_synthetic_namespace_probe(
         "Authorization": auth,
         "User-Agent": "Snoomp-HCP-Probe/1.0",
     }
-    target_url = derive_namespace_endpoint(tenant_name, namespace_name, hcp.host)
-    probe_url = f"{target_url}/rest/.snoomp-probe-check"
-
     t0 = time.perf_counter()
     status_code = 0
     error_msg = None
     success = False
 
     try:
+        target_url = derive_namespace_endpoint(tenant_name, namespace_name, hcp.host)
+        probe_url = f"{target_url}/rest/.snoomp-probe-check"
         async with httpx.AsyncClient(verify=not hcp.ignore_tls, timeout=timeout_sec) as client:
             resp = await client.head(probe_url, headers=headers)
             status_code = resp.status_code

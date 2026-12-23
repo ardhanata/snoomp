@@ -57,7 +57,8 @@ def test_user_model_reset_fields():
     assert verify_password("pass1234", user.hashed_password) is True
 
 
-def test_forgot_password_endpoint_flow():
+def test_forgot_password_endpoint_flow(monkeypatch):
+    monkeypatch.setenv("APP_URL", "https://snoomp.example")
     test_user = User(
         id=1,
         username="admin_user",

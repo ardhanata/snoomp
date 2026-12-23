@@ -73,3 +73,11 @@ async def test_check_http_timing_breakdown():
         assert result.details["valid_ssl"] is True
         assert result.details["ssl_expiry_days"] == 90
         assert result.details["status_code"] == 200
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scheme", ["http", "https"])
+async def test_unresolvable_host_is_down(scheme):
+    result = await check_http(host="no-such-host.invalid", scheme=scheme, timeout=3)
+    assert result.status == "down"
+    assert result.error

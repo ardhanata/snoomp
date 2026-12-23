@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, PaperPlaneTilt, FloppyDisk, Trash, CircleNotch, CheckCircle, Warning, Bell, ArrowSquareOut } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
+import { REDACTED } from '../lib/settings';
 
 export interface NotificationItem {
   id?: string;
@@ -96,7 +97,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
   const applyApprisePreset = (template: string) => {
     const curr = (config.appriseURL || '').trim();
-    if (!curr) {
+    if (!curr || curr === REDACTED) {
       updateConfig('appriseURL', template);
     } else {
       updateConfig('appriseURL', `${curr}\n${template}`);
@@ -161,6 +162,9 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
     }
   }, [isOpen, notification]);
 
+  // A stored URL comes back as dots, which type="url" would refuse to submit.
+  const urlType = (value?: string) => (value === REDACTED ? 'text' : 'url');
+
   const updateConfig = (field: string, value: any) => {
     setConfig(prev => ({ ...prev, [field]: value }));
   };
@@ -185,6 +189,8 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           name: name.trim(),
           type,
           config,
+          // Lets the server fill in stored secrets that this form only shows as dots.
+          notification_id: notification?.id,
         }),
       });
 
@@ -417,7 +423,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Discord Webhook URL *</label>
                 <input
-                  type="url"
+                  type={urlType(config.discordWebhookUrl)}
                   required
                   placeholder="https://discord.com/api/webhooks/..."
                   value={config.discordWebhookUrl || ''}
@@ -488,7 +494,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Webhook URL *</label>
                 <input
-                  type="url"
+                  type={urlType(config.slackwebhookURL)}
                   required
                   placeholder="https://hooks.slack.com/services/..."
                   value={config.slackwebhookURL || ''}
@@ -608,7 +614,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Post URL *</label>
                 <input
-                  type="url"
+                  type={urlType(config.webhookURL)}
                   required
                   placeholder="https://api.example.com/alerts"
                   value={config.webhookURL || ''}
@@ -658,7 +664,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
             <div>
               <label style={labelStyle}>Webhook URL *</label>
               <input
-                type="url"
+                type={urlType(config.teamsWebhookURL)}
                 required
                 placeholder="https://outlook.office.com/webhook/..."
                 value={config.teamsWebhookURL || ''}
@@ -760,7 +766,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   <button
                     type="button"
                     onClick={handleValidateApprise}
-                    disabled={validatingApprise || !config.appriseURL}
+                    disabled={validatingApprise || !config.appriseURL || config.appriseURL === REDACTED}
                     style={{
                       background: 'none',
                       border: '1px solid var(--border)',
