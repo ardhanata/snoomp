@@ -165,6 +165,23 @@ async def execute_checker(target: Target) -> dict:
         
     return {"status": "down", "response_time_ms": 0.0, "error": f"Unknown target type: {target.type}"}
 
+def _was_critical(db: Session, target_id: str) -> bool | None:
+    """Whether a monitor that just recovered was down since it was last up. None if unknown."""
+    try:
+        history = db.query(Incident.id).filter(Incident.target_id == target_id)
+        ups = history.filter(Incident.to_status == "up").order_by(Incident.id.desc()).limit(2).all()
+        if not ups:
+            return None
+        since = ups[1].id if len(ups) > 1 else 0
+        return history.filter(
+            Incident.id > since, Incident.id < ups[0].id,
+            Incident.to_status.in_(discord.CRITICAL_STATUSES),
+        ).first() is not None
+    except Exception as exc:  # noqa: BLE001 — only decides the channel, the alert must still go out
+        logger.warning("Could not read the incident history of %s: %s", target_id, exc)
+        return None
+
+
 def trigger_alerts(
     target: Target,
     prev_status: str,
@@ -260,6 +277,7 @@ def trigger_alerts(
             response_time_ms=response_time_ms,
             error=error,
             duration_s=duration_s,
+            was_critical=_was_critical(db, target.id) if db is not None and new_status.lower() == "up" else None,
         )
     except Exception as e:
         logger.error(f"Discord notification failed for {target.name}: {e}")

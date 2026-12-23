@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HCP polling:** one endpoint whose data could not be saved stopped the rest of that run.
 - **Charts:** live updates (and "Check now") added the newest point seven hours in the past, drawing a long straight line, because times were sent without a time zone.
 - **Discord test button** reported success even when Discord refused the message or could not be reached. It now sends to the critical and the warning webhook and shows the result of each.
+- **Discord recovery messages** go to the channel that carried the alarm. A recovery from a warning went to the critical channel. After an outage it still goes to the critical channel, also when the monitor passed through a warning first.
 - **Web interface:**
   - The "Group by" list in the sidebar shows the selected value.
   - The connection phase profiler is shown for HTTP monitors (it was placed where it could never appear).

@@ -53,13 +53,7 @@ _STATUS_SEVERITY = {
     "up": SEVERITY_RECOVERED,
 }
 
-# Recovered alerts go to the same channel that carried the original alarm, so a
-# reader of #alerts-critical always sees the resolution without switching views.
-_SEVERITY_CHANNEL = {
-    SEVERITY_CRITICAL: "critical",
-    SEVERITY_RECOVERED: "critical",
-    SEVERITY_WARNING: "warning",
-}
+CRITICAL_STATUSES = tuple(s for s, severity in _STATUS_SEVERITY.items() if severity == SEVERITY_CRITICAL)
 
 _EMBED_COLOR = {
     SEVERITY_CRITICAL: 15548997,   # red
@@ -173,10 +167,6 @@ def severity_for(status: str) -> str:
     return _STATUS_SEVERITY.get((status or "").lower(), SEVERITY_WARNING)
 
 
-def channel_for(severity: str) -> str:
-    return _SEVERITY_CHANNEL.get(severity, "warning")
-
-
 # Alert payload
 @dataclass
 class DiscordAlert:
@@ -189,6 +179,8 @@ class DiscordAlert:
     error: str | None = None
     duration_s: float | None = None
     uptime_30d: float | None = None
+    #: For a recovery: whether the monitor was down at any point since it was last up.
+    was_critical: bool | None = None
     occurred_at: str = field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
     )
@@ -196,6 +188,19 @@ class DiscordAlert:
     @property
     def severity(self) -> str:
         return severity_for(self.new_status)
+
+    @property
+    def channel(self) -> str:
+        """
+        A recovery goes where the alarm went, so every DOWN in #alerts-critical gets its
+        RECOVERED there, also when the monitor passed through a warning on the way up.
+        """
+        if self.severity == SEVERITY_RECOVERED:
+            critical = self.was_critical
+            if critical is None:
+                critical = severity_for(self.prev_status) != SEVERITY_WARNING
+            return "critical" if critical else "warning"
+        return "critical" if self.severity == SEVERITY_CRITICAL else "warning"
 
     def to_json(self) -> str:
         return json.dumps(self.__dict__)
@@ -382,7 +387,7 @@ def enqueue(alert: DiscordAlert) -> bool:
     if not alerts_enabled():
         return False
 
-    channel = channel_for(alert.severity)
+    channel = alert.channel
     if not webhook_for(channel):
         logger.warning("Discord alerts enabled but no webhook configured for %s", channel)
         return False
@@ -412,7 +417,7 @@ def send_now(alerts: list[DiscordAlert]) -> bool:
         return True
     by_channel: dict[str, list[DiscordAlert]] = {}
     for a in alerts:
-        by_channel.setdefault(channel_for(a.severity), []).append(a)
+        by_channel.setdefault(a.channel, []).append(a)
 
     ok = True
     with httpx.Client(timeout=10.0) as client:
@@ -519,6 +524,7 @@ def notify_status_change(
     response_time_ms: float | None = None,
     error: str | None = None,
     duration_s: float | None = None,
+    was_critical: bool | None = None,
 ) -> bool:
     """Build and queue an alert from a status transition. Never raises."""
     try:
@@ -533,6 +539,7 @@ def notify_status_change(
             response_time_ms=response_time_ms,
             error=error,
             duration_s=duration_s,
+            was_critical=was_critical,
         ))
     except Exception as exc:
         logger.error("Discord notification failed for %s: %s", target_name, exc)

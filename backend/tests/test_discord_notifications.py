@@ -204,12 +204,50 @@ def test_severity_mapping(status, severity):
     assert discord.severity_for(status) == severity
 
 
-def test_recovery_routes_to_the_channel_that_raised_the_alarm():
-    # A RECOVERED for a DOWN must land in #alerts-critical, otherwise readers of
-    # that channel never learn the incident closed.
-    assert discord.channel_for(discord.SEVERITY_RECOVERED) == "critical"
-    assert discord.channel_for(discord.SEVERITY_CRITICAL) == "critical"
-    assert discord.channel_for(discord.SEVERITY_WARNING) == "warning"
+@pytest.mark.parametrize("prev, new, was_critical, channel", [
+    ("up", "down", None, "critical"),
+    ("up", "warning", None, "warning"),
+    ("down", "up", None, "critical"),
+    ("warning", "up", None, "warning"),
+    ("warning", "up", False, "warning"),
+    ("warning", "up", True, "critical"),    # down, then warning, then up
+    ("down", "up", True, "critical"),
+])
+def test_recovery_goes_to_the_channel_that_raised_the_alarm(prev, new, was_critical, channel):
+    alert = make_alert(status=new, prev_status=prev, was_critical=was_critical)
+    assert alert.channel == channel
+    assert discord.DiscordAlert.from_json(alert.to_json()).channel == channel
+
+
+@pytest.mark.parametrize("before, steps, channel", [
+    ([], ["warning"], "warning"),
+    ([], ["down"], "critical"),
+    ([], ["down", "warning"], "critical"),
+    ([], ["warning", "critical", "warning"], "critical"),
+    (["down", "up"], ["warning"], "warning"),    # an earlier outage does not count
+])
+def test_recovery_channel_from_the_incident_history(enabled, fake_redis, before, steps, channel):
+    from types import SimpleNamespace
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models.incident import Incident
+    from app.models.notification import Notification
+    from worker.tasks import trigger_alerts
+
+    engine = create_engine("sqlite://")
+    Incident.__table__.create(engine)
+    Notification.__table__.create(engine)
+    target = SimpleNamespace(id="t1", name="db-01", host="10.0.0.5", type="ssh", config_json={})
+    with Session(engine) as db:
+        previous = "up"
+        db.add(Incident(target_id="other", from_status="up", to_status="down"))
+        for status in [*before, *steps, "up"]:
+            db.add(Incident(target_id="t1", from_status=previous, to_status=status))
+            db.flush()
+            last, previous = previous, status
+        db.commit()
+        trigger_alerts(target, last, "up", db=db)
+    assert [key.rsplit(":", 1)[1] for key, items in fake_redis.lists.items() if items] == [channel]
 
 
 # --------------------------------------------------------------------------
