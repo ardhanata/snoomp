@@ -190,14 +190,37 @@ standalone SQLite deployment must be exported to PostgreSQL first.
 cd backend
 python -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt -r requirements-test.txt
+pip install -r requirements-test.txt
 pytest
 
 # Frontend development:
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
+
+### Updating dependencies
+
+Versions are written in `backend/requirements.in`; `backend/requirements.txt` locks all of them,
+including indirect ones, and is generated. Releases younger than 14 days are not used.
+
+```bash
+python scripts/update-deps.py --upgrade          # monthly
+python scripts/update-deps.py --now PACKAGE      # security fix that cannot wait
+python scripts/update-deps.py                    # after editing requirements.in
+```
+
+Commit the result on a branch and open a pull request. Merge only when CI is green: its `stack`
+job builds the image and requires a real check to pass through the worker. Update `celery`, `kombu`
+and `redis` together, in a pull request of their own.
+
+For the frontend: `cd frontend && npm update` (npm 11 or later applies the same 14 days).
+
+### Is Snoomp itself working?
+
+`GET /api/health` returns 200 while checks are being recorded and 503 when they have stopped. Point a
+monitoring tool on another machine at it. Snoomp also alerts its default notification channels when
+checks stop, but it cannot report that its own server is down.
 
 ---
 

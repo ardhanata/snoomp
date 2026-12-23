@@ -18,6 +18,7 @@ from app.models.metrics import SystemMetrics
 from app.models.status_page import StatusPage
 from app.auth.security import get_password_hash
 from app.redaction import TokenLogFilter
+from app.services.watchdog import Watchdog
 from app.scheduler import start_scheduler, stop_scheduler
 from app.routes import auth, targets, dashboard
 from app.routes import status_pages, settings, notifications, backup, reports, system, hcp, hcp_stream
@@ -91,10 +92,15 @@ async def lifespan(app: FastAPI):
 
     # Start Redis pub/sub listener for live WebSocket broadcast
     listener_task = asyncio.create_task(websockets.redis_listener())
+
+    # Alerts when checks stop, without help from the worker or Redis
+    self_check = Watchdog()
+    self_check.start()
     
     yield
     
     # Teardown scheduler and background listener on app shutdown
+    self_check.stop()
     stop_scheduler(app.state.scheduler)
     listener_task.cancel()
     try:
@@ -140,6 +146,7 @@ app.include_router(backup.router)
 app.include_router(reports.router)
 app.include_router(websockets.router)
 app.include_router(system.router)
+app.include_router(system.health_router)
 app.include_router(hcp.router)
 app.include_router(hcp_stream.router)
 app.include_router(coresystem_routes.router)

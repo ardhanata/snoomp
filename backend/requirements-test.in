@@ -1,0 +1,4 @@
+# Tests only; not installed in the image. Locked in requirements-test.txt.
+-r requirements.in
+pytest==9.2.0
+pytest-asyncio==1.5.0

@@ -10,7 +10,7 @@ def test_target_creation_and_redaction(db_session):
     db_session.add(target)
     db_session.commit()
 
-    saved = db_session.query(Target).first()
+    saved = db_session.get(Target, target.id)
     assert saved.name == "Test API"
     
     dict_repr = saved.to_dict()

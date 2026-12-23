@@ -41,6 +41,7 @@ import {
   HardDrive,
   DownloadSimple,
   Cpu,
+  Warning,
   X
 } from '@phosphor-icons/react';
 import { InstanceSettings, readCache, fetchSettings, applyAppearance } from './lib/settings';
@@ -958,6 +959,15 @@ function App() {
       fetchStatsAndIncidents();
     }, wait);
   };
+
+  // Statistics are otherwise refreshed by live updates, which end exactly when checks do.
+  useEffect(() => {
+    if (!token) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchStatsAndIncidents();
+    }, 60000);
+    return () => clearInterval(timer);
+  }, [token]); // eslint-disable-line
 
   useEffect(() => {
     fetchVersion();
@@ -2128,6 +2138,19 @@ function App() {
           </div>
         </div>
       </nav>
+
+      {stats.monitoring?.running === false && (
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 20px', background: 'var(--panel)', borderBottom: '2px solid var(--color-down)', color: 'var(--text)', fontSize: '13px' }}>
+          <Warning size={18} weight="fill" style={{ color: 'var(--color-down)', flexShrink: 0 }} aria-hidden="true" />
+          <span>
+            <strong>Snoomp has stopped checking.</strong>{' '}
+            {stats.monitoring.last_check
+              ? `Last check: ${new Date(stats.monitoring.last_check).toLocaleString()}.`
+              : 'No check has been recorded.'}{' '}
+            The statuses below are out of date and outages are not reported. Check the worker on the server.
+          </span>
+        </div>
+      )}
 
       {/* ─────────────────────────────────────
           BODY: Sidebar + Main

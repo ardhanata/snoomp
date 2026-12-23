@@ -1,6 +1,15 @@
 import os
 import pytest
 
+# CI provides both as service containers; locally testcontainers starts them if it is installed.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL")
+# The app connects while it is imported and started, so it needs the same services.
+if TEST_DATABASE_URL:
+    os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+if TEST_REDIS_URL:
+    os.environ["CELERY_BROKER_URL"] = TEST_REDIS_URL
+
 os.environ.setdefault("JWT_SECRET", "test_secret_for_e2e_tests_123")
 os.environ.setdefault("DATABASE_URL", "postgresql://snoomp_admin:dummy@localhost:5432/snoomp_db")
 
@@ -22,22 +31,28 @@ from app.database import Base, get_db
 # app.main is imported inside test_client to allow setting env vars first
 
 @pytest.fixture(scope="session")
-def postgres_container():
+def database_url():
+    if TEST_DATABASE_URL:
+        yield TEST_DATABASE_URL
+        return
     if not HAS_TESTCONTAINERS:
-        pytest.skip("testcontainers not installed")
+        pytest.skip("set TEST_DATABASE_URL or install testcontainers")
     with PostgresContainer("postgres:15-alpine") as postgres:
-        yield postgres
+        yield postgres.get_connection_url()
 
 @pytest.fixture(scope="session")
-def redis_container():
+def redis_url():
+    if TEST_REDIS_URL:
+        yield TEST_REDIS_URL
+        return
     if not HAS_TESTCONTAINERS:
-        pytest.skip("testcontainers not installed")
-    with RedisContainer("redis:7-alpine") as redis_server:
-        yield redis_server
+        pytest.skip("set TEST_REDIS_URL or install testcontainers")
+    with RedisContainer("redis:7-alpine") as server:
+        yield f"redis://{server.get_container_host_ip()}:{server.get_exposed_port(6379)}/0"
 
 @pytest.fixture(scope="session")
-def db_engine(postgres_container):
-    engine = create_engine(postgres_container.get_connection_url())
+def db_engine(database_url):
+    engine = create_engine(database_url)
     Base.metadata.create_all(bind=engine)
     yield engine
     Base.metadata.drop_all(bind=engine)
@@ -52,13 +67,12 @@ def db_session(db_engine):
         db.close()
 
 @pytest.fixture(scope="session")
-def redis_client(redis_container):
-    r = redis.Redis(host=redis_container.get_container_host_ip(), port=redis_container.get_exposed_port(6379))
-    yield r
+def redis_client(redis_url):
+    yield redis.Redis.from_url(redis_url)
 
 @pytest.fixture(scope="function")
-def test_client(db_session, redis_container):
-    os.environ["REDIS_URL"] = f"redis://{redis_container.get_container_host_ip()}:{redis_container.get_exposed_port(6379)}/0"
+def test_client(db_session, redis_url, monkeypatch):
+    monkeypatch.setenv("REDIS_URL", redis_url)
     from app.main import app
     def override_get_db():
         try:

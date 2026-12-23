@@ -490,7 +490,8 @@ def run_check_task(target_id: str):
             "error": error,
             "details": details,
             "metrics": details,
-            "checked_at": datetime.datetime.utcnow().isoformat()
+            # With the offset: browsers read a time without one as local time.
+            "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
         }
         try:
             if redis_client:

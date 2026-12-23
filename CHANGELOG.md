@@ -15,7 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stored credentials stay with their host:** changing the host, port or HTTP scheme of a monitor, or the host or port of an HCP endpoint, now needs the password (community string, headers) again. Otherwise an editor could point it at their own server and read the credential. HCP probe names are checked for the same reason.
 - **nginx access log (`deploy/nginx/*.conf`):** URLs with a `token=` are logged without their query string, and the Referer is not logged.
 
+### Added
+- **Snoomp reports when it stops checking.** If no check is recorded for five minutes, the dashboard shows a warning and the default notification channels get an alert, repeated every 12 hours, with a message when checks resume. The API sends it directly, so it works when the worker or Redis is down. In November and December the worker had stopped for 33 days without anyone being told.
+- **`GET /api/health`:** 200 while checks are recorded, 503 when they have stopped, for a monitoring tool on another machine.
+- **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
+
 ### Changed
+- **Dependencies are locked completely.** `backend/requirements.txt` now holds every package with its hash and is generated from `requirements.in` by `scripts/update-deps.py`, which ignores releases younger than 14 days. Only the direct dependencies were fixed before; a newer `kombu` arrived with a rebuild and stopped the worker. pytest is no longer installed in the image, and npm install scripts are not run.
 - **SSH checks finish within 20 seconds.** Opening the connection is limited to 4 seconds (retried once), so an unreachable host no longer holds a worker for about two minutes. Sign-in keeps its 15 seconds for slow hosts. Timeouts now report a reason instead of an empty error.
 - **Database checks:** default timeout 4 seconds. PostgreSQL stops a verification query that runs longer, and gathers server statistics within 8 seconds in total; a statistic that fails no longer blanks the others. MongoDB connections have connect and read timeouts and are closed after a failure.
 - A check that is stuck for 180 seconds is ended by the worker.
@@ -27,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Worker log:** the `Task was destroyed but it is pending!` lines after every SNMP check are gone.
 - **PDF reports** failed when a monitor name, host or error text contained markup such as `<b>`.
 - **HCP polling:** one endpoint whose data could not be saved stopped the rest of that run.
+- **Charts:** live updates (and "Check now") added the newest point seven hours in the past, drawing a long straight line, because times were sent without a time zone.
 - **Web interface:**
   - The connection phase profiler is shown for HTTP monitors (it was placed where it could never appear).
   - Public status pages show their own title and description.

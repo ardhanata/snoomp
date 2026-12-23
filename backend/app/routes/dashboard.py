@@ -15,6 +15,7 @@ from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
+from app.services import watchdog
 from app.services.dashboard import recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
@@ -68,7 +69,8 @@ def get_stats(db: Session = Depends(get_db)):
             "down": down_count,
             "warning": warning_count,
             "critical": critical_count
-        }
+        },
+        "monitoring": watchdog.status(db).to_dict(),
     }
 
 #: Hard ceiling on rows returned in one call, whatever the caller asks for.
@@ -586,7 +588,7 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
         "response_time_ms": 0.0,
         "error": error,
         "details": details,
-        "checked_at": datetime.datetime.utcnow().isoformat()
+        "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
     }
     publish_update(update_payload)
     

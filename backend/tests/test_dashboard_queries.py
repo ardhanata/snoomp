@@ -120,6 +120,7 @@ def test_public_page_is_cached_but_never_after_it_becomes_private(db):
     first = status_pages.get_public_status_page("p", db)
     assert [(m["name"], m["status"]) for m in first["monitors"]] == [("B", "up"), ("A", "unknown")]
     assert "10.0.0.1" not in str(first)
+    assert first["monitors"][0]["recent_heartbeats"][0]["checked_at"].endswith("Z")
 
     db.queries.clear()
     status_pages.get_public_status_page("p", db)

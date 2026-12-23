@@ -127,7 +127,7 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
             "response_time_ms": latest.response_time_ms if latest else 0,
             "uptime_24h": uptime.get(target.id, 0.0),
             "recent_heartbeats": [
-                {"status": h.status, "checked_at": h.checked_at.isoformat()}
+                {"status": h.status, "checked_at": h.checked_at.isoformat() + "Z"}
                 for h in reversed(beats)
             ],
         })

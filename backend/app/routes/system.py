@@ -5,13 +5,30 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 import httpx
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy.orm import Session
 
 from app.auth.security import require_viewer
+from app.database import get_db
+from app.services import watchdog
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/system", tags=["System"])
+
+# Public and minimal, for a monitoring tool on another machine: nothing inside Snoomp can
+# report that its own server is down.
+health_router = APIRouter(tags=["System"])
+
+
+@health_router.get("/api/health")
+def health(response: Response, db: Session = Depends(get_db)):
+    """200 while monitor checks are being recorded, 503 when they have stopped."""
+    if watchdog.status(db).running:
+        return {"status": "ok"}
+    response.status_code = 503
+    return {"status": "checks stopped"}
+
 
 GITHUB_REPO = "ardhanata/snoomp"
 GITHUB_RELEASES_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"

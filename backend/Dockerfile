@@ -11,7 +11,8 @@ WORKDIR /build
 
 # Copy manifests first so `npm ci` is cached until dependencies actually change.
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm ci --no-audit --no-fund
+# Install scripts are where a compromised package runs its code; the build does not need any.
+RUN npm ci --ignore-scripts --no-audit --no-fund
 
 COPY frontend/ ./
 # vite.config.ts reads ../VERSION for the build stamp logged at startup.
@@ -35,8 +36,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
 # iputils-ping: ICMP checker fallback when raw sockets are unavailable.
-# libpq5: psycopg2 runtime. Build toolchain is installed, used, then removed
-# in a single layer so it doesn't ship in the final image.
+# libpq5: psycopg2 runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         iputils-ping \
         libpq5 \
@@ -49,12 +49,10 @@ RUN useradd --system --create-home --uid 10001 snoomp
 WORKDIR /app
 
 COPY backend/requirements.txt .
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential libffi-dev libssl-dev libpq-dev \
-    && pip install --no-cache-dir --upgrade pip setuptools \
-    && pip install --no-cache-dir -r requirements.txt \
-    && apt-get purge -y --auto-remove build-essential libffi-dev libssl-dev libpq-dev \
-    && rm -rf /var/lib/apt/lists/*
+# requirements.txt locks every package by hash, so each build installs the same files and an
+# altered one is refused. Wheels only: no package code runs during the install.
+RUN pip install --no-cache-dir pip==26.3 setuptools==84.2.1 \
+    && pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
 COPY --chown=snoomp:snoomp backend/ /app/
 COPY VERSION /VERSION

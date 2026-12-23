@@ -1,5 +1,6 @@
 """Push monitors: status from pushed metrics, alerts, and hosts that go silent."""
 import datetime
+import json
 from unittest.mock import patch
 
 import pytest
@@ -121,6 +122,25 @@ def test_worker_leaves_a_reporting_host_alone(db):
     _push(db, target, cpu_percent=99, mem_percent=1, disk_percent=1)
     assert not _check(db, target).called
     assert db.query(Heartbeat).count() == 1 and _latest(db, target).status == "critical"
+
+
+def _assert_utc_now(value):
+    sent = datetime.datetime.fromisoformat(value)
+    assert sent.utcoffset() == datetime.timedelta(0)
+    assert abs(datetime.datetime.now(datetime.timezone.utc) - sent) < datetime.timedelta(minutes=1)
+
+
+def test_live_updates_carry_the_time_zone(db):
+    """Without it, browsers in Jakarta drew the newest point seven hours in the past."""
+    with patch("app.routes.dashboard.publish_update") as publish:
+        _push(db, _target(db))
+    _assert_utc_now(publish.call_args[0][0]["checked_at"])
+
+    silent = _target(db, age_seconds=600)
+    with patch.object(tasks, "SessionLocal", return_value=db), patch.object(db, "close"), \
+            patch.object(tasks, "trigger_alerts"), patch.object(tasks, "redis_client") as redis:
+        tasks.run_check_task(silent.id)
+    _assert_utc_now(json.loads(redis.publish.call_args[0][1])["checked_at"])
 
 
 def test_grace_period():
