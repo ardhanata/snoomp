@@ -444,6 +444,7 @@ async def start_access_log_ingest_job(hcp: HcpTenant, db: Session) -> HcpLogInge
                 db.commit()
                 return job
     except Exception as e:
+        db.rollback()
         job.status = "failed"
         job.error_message = f"Connection to logs prepare failed: {e}"
         job.completed_at = datetime.datetime.utcnow()
@@ -592,6 +593,7 @@ async def check_and_process_log_ingest_job(hcp: HcpTenant, job_id: str, db: Sess
         db.commit()
 
     except Exception as e:
+        db.rollback()
         job.status = "failed"
         job.error_message = f"Error streaming and processing logs: {e}"
         job.completed_at = datetime.datetime.utcnow()

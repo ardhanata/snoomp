@@ -76,6 +76,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
     );
   }
 
+  const page = data.page || {};
   const monitorsList: any[] = data.monitors || [];
   const allUp = monitorsList.length > 0 && monitorsList.every((m: any) => m.status === 'up');
 
@@ -100,8 +101,8 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
         {/* Header & Title */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '32px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-            {data.logo_url ? (
-              <img src={data.logo_url} alt="Logo" width="52" height="52" style={{ height: '52px', width: 'auto', borderRadius: '12px' }} />
+            {page.logo_url ? (
+              <img src={page.logo_url} alt="Logo" width="52" height="52" style={{ height: '52px', width: 'auto', borderRadius: '12px' }} />
             ) : (
               <div style={{ padding: '8px 12px', borderRadius: '16px', background: 'var(--accent-dim)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-glow)' }}>
                 <SnoompLogo size={36} color="var(--accent)" showText={false} />
@@ -109,9 +110,9 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
             )}
             <div>
               <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 800, fontFamily: 'var(--font-header)', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-                {data.name || 'System Status'}
+                {page.name || 'System Status'}
               </h1>
-              {data.description && <p style={{ margin: '6px 0 0 0', color: 'var(--text-secondary)', fontSize: '15px' }}>{data.description}</p>}
+              {page.description && <p style={{ margin: '6px 0 0 0', color: 'var(--text-secondary)', fontSize: '15px' }}>{page.description}</p>}
             </div>
           </div>
 

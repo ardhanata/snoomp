@@ -31,6 +31,7 @@ import copy
 import datetime
 from io import BytesIO
 from typing import Any, Dict, List, Optional, Sequence
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT, TA_RIGHT
@@ -623,13 +624,14 @@ def _render(story: List, kind: str, title: str) -> bytes:
 
 
 def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
+    """`right` may contain inline markup, so callers escape names in it. The rest is plain text."""
     left = [
         Paragraph(f"SNOOMP · {kind.upper()}", S_KICKER),
         Spacer(1, 2),
-        Paragraph(title, S_TITLE),
+        Paragraph(escape(title), S_TITLE),
     ]
     if subtitle:
-        left += [Spacer(1, 2), Paragraph(subtitle, S_SUB)]
+        left += [Spacer(1, 2), Paragraph(escape(subtitle), S_SUB)]
 
     right_flow = [Paragraph(line, S_RIGHT) for line in right]
     t = Table([[left, right_flow]], colWidths=[CONTENT_W * 0.62, CONTENT_W * 0.38])
@@ -645,7 +647,7 @@ def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
 
 def _section(label: str, note: str = "") -> List:
     row = Table(
-        [[Paragraph(label.upper(), S_SECTION), Paragraph(note, S_RIGHT)]],
+        [[Paragraph(escape(label.upper()), S_SECTION), Paragraph(escape(note), S_RIGHT)]],
         colWidths=[CONTENT_W * 0.6, CONTENT_W * 0.4],
     )
     row.setStyle(TableStyle([
@@ -699,8 +701,9 @@ def _table(header: List[str], rows: List[List], widths: List[float],
     return t
 
 
-def _cell(text: str, size: float = 8, colour=INK, bold: bool = False) -> Paragraph:
-    return Paragraph(text, _style("c", size, size + 3.5, colour, FONT_B if bold else FONT))
+def _cell(text: str, size: float = 8, colour=INK, bold: bool = False, markup: bool = False) -> Paragraph:
+    """Table cell. Text is shown literally unless `markup` is set, so names and errors cannot break the report."""
+    return Paragraph(text if markup else escape(text), _style("c", size, size + 3.5, colour, FONT_B if bold else FONT))
 
 
 def _fmt_storage(val_gb: Optional[float], is_size: bool = False) -> str:
@@ -842,8 +845,10 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
             Paragraph("No system resource telemetry has been recorded for this monitor.", S_BODY),
             Spacer(1, 4),
             Paragraph(
-                report.get("message") or
-                "Metric utilization reports require telemetry from SSH, SNMP, Push, or Database monitoring probes.",
+                escape(
+                    report.get("message") or
+                    "Metric utilization reports require telemetry from SSH, SNMP, Push, or Database monitoring probes."
+                ),
                 S_SMALL,
             ),
         ]
@@ -1160,8 +1165,8 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
                 _cell(inc.get("target_name") or "—", bold=True),
                 # hexval() returns '0xrrggbb'; the inline markup parser wants
                 # a CSS-style '#rrggbb' and raises on anything else.
-                _cell(f"{(inc.get('from_status') or '?').upper()} → "
-                      f"<font color='#{col.hexval()[2:]}'>{(inc.get('to_status') or '?').upper()}</font>", 7.5),
+                _cell(f"{escape((inc.get('from_status') or '?').upper())} → "
+                      f"<font color='#{col.hexval()[2:]}'>{escape((inc.get('to_status') or '?').upper())}</font>", 7.5, markup=True),
                 _cell(ts.strftime("%d %b %Y, %H:%M:%S") if ts else "—", 7.5, MUTED),
             ])
         story += [_table(["Monitor", "Transition", "When"], rows,

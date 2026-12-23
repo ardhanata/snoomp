@@ -19,8 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SSH checks finish within 20 seconds.** Opening the connection is limited to 4 seconds (retried once), so an unreachable host no longer holds a worker for about two minutes. Sign-in keeps its 15 seconds for slow hosts. Timeouts now report a reason instead of an empty error.
 - **Database checks:** default timeout 4 seconds. PostgreSQL stops a verification query that runs longer, and gathers server statistics within 8 seconds in total; a statistic that fails no longer blanks the others. MongoDB connections have connect and read timeouts and are closed after a failure.
 - A check that is stuck for 180 seconds is ended by the worker.
+- **Dashboard, live updates and public status pages** read all monitors in a few statements instead of four per monitor, and count uptime in the database. With 52 monitors and 30 days of data the monitor list took 38 ms instead of 796 ms. Monitor data on a public page is kept for 15 seconds.
+
 
 ### Fixed
+- **SNMP CPU cores** were always shown as 1, because replies were read in the format of an older pysnmp. Hosts with more than 64 cores are counted too.
+- **Worker log:** the `Task was destroyed but it is pending!` lines after every SNMP check are gone.
+- **PDF reports** failed when a monitor name, host or error text contained markup such as `<b>`.
+- **HCP polling:** one endpoint whose data could not be saved stopped the rest of that run.
+- **Web interface:**
+  - The connection phase profiler is shown for HTTP monitors (it was placed where it could never appear).
+  - Public status pages show their own title and description.
+  - The utilisation report no longer shows the previous monitor or period.
+  - CSV import no longer sends an empty extra request, and a new monitor no longer starts with the thresholds of the last edited one.
+  - Changing tags on many monitors reports the ones the server refused and restores the list.
+  - All copy buttons work over plain HTTP.
+  - HCP log processing no longer hangs on "Processing..." after an error, and stops when the page is left.
 - **HTTP monitors with a DNS failure** crashed the check, so the monitor kept its last status and sent no alert. They now go down.
 - **Push monitors:**
   - A push with CPU, memory and disk stored a broken status such as `(critical,"...")` and never opened an incident. Statuses are now correct, follow the configured thresholds, and send alerts. Existing rows are repaired at start-up.

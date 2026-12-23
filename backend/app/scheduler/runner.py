@@ -63,6 +63,8 @@ def _poll_all_hcp_nodes() -> None:
                 try:
                     asyncio.run(fetch_hcp_node_statistics(ep, db))
                 except Exception as ex:
+                    # A failed commit leaves the session unusable for the remaining endpoints.
+                    db.rollback()
                     logger.warning("Failed to poll HCP node stats for endpoint %s: %s", ep.id, ex)
         finally:
             db.close()
@@ -83,6 +85,8 @@ def _run_all_hcp_probes() -> None:
                 try:
                     asyncio.run(run_all_synthetic_probes(ep, db))
                 except Exception as ex:
+                    # A failed commit leaves the session unusable for the remaining endpoints.
+                    db.rollback()
                     logger.warning("Failed to run HCP synthetic probes for endpoint %s: %s", ep.id, ex)
         finally:
             db.close()

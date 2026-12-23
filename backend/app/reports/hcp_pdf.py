@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 from typing import Any, Dict, List, Optional, Sequence
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.platypus import Flowable, Paragraph, Spacer, Table, TableStyle
@@ -414,10 +415,10 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
 
     right_meta = [
         f"<b>Generated:</b> {timestamp_str}",
-        f"<b>Cluster Host:</b> {host_display}",
+        f"<b>Cluster Host:</b> {escape(host_display)}",
     ]
     if site_tag:
-        right_meta.append(f"<b>Site:</b> {site_tag.upper()}")
+        right_meta.append(f"<b>Site:</b> {escape(site_tag.upper())}")
 
     status_label = "OK" if status == "ok" else "WARNING" if status in ("warning", "warn") else "CRITICAL"
     right_meta.append(f"<b>Overall Status:</b> <font color='#{overall_color.hexval()[2:]}'><b>[{status_label}]</b></font>")
@@ -593,10 +594,10 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
 
     right_meta = [
         f"<b>Generated:</b> {timestamp_str}",
-        f"<b>Tenant Host:</b> {tenant_host}:9090",
+        f"<b>Tenant Host:</b> {escape(tenant_host)}:9090",
     ]
     if site_tag:
-        right_meta.append(f"<b>Site:</b> {site_tag.upper()}")
+        right_meta.append(f"<b>Site:</b> {escape(site_tag.upper())}")
 
     status_label = "OK" if status == "ok" else "WARNING" if status in ("warning", "warn") else "CRITICAL"
     right_meta.append(f"<b>Overall Status:</b> <font color='#{overall_color.hexval()[2:]}'><b>[{status_label}]</b></font>")

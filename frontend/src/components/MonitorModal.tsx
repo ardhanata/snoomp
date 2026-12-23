@@ -120,6 +120,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const loadNotifications = async (): Promise<NotificationItem[]> => {
@@ -202,6 +203,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setDnsServer('');
       setDbConnStr('');
       setDbQuery('SELECT 1');
+      setThresholds({});
       setAppriseUri('');
     }
 

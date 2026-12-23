@@ -42,6 +42,53 @@ def _get_mock_metrics() -> dict:
         "disk_total_gb": 100.0
     }
 
+PROCESSOR_LOAD_OID = "1.3.6.1.2.1.25.3.3.1.2"
+DEVICE_TYPE_OID = "1.3.6.1.2.1.25.3.2.1.2"
+DEVICE_IS_PROCESSOR = "1.3.6.1.2.1.25.3.1.3"
+
+_ROWS_PER_REQUEST = 64
+_MAX_REQUESTS = 16
+
+
+def _oid_text(value) -> str:
+    """Dotted form of an OID, whether it arrives as a MIB object or a plain value."""
+    return str(value.get_oid()) if hasattr(value, "get_oid") else str(value)
+
+
+async def _walk(engine, community: str, host: str, port: int, base_oid: str) -> list:
+    """Values of one table column. Returns what was read so far if the agent stops answering."""
+    base = tuple(int(n) for n in base_oid.split("."))
+    values, last = [], base
+    use_bulk = True
+    try:
+        target = await _make_target(host, port, timeout_sec=2, retries_cnt=0)
+        requests = 0
+        while requests < (_MAX_REQUESTS if use_bulk else _ROWS_PER_REQUEST):
+            requests += 1
+            args = (engine, CommunityData(community), target, ContextData())
+            request = ObjectType(ObjectIdentity(".".join(map(str, last))))
+            if use_bulk:
+                error, status, _, rows = await bulkCmd(*args, 0, _ROWS_PER_REQUEST, request)
+            else:
+                error, status, _, rows = await nextCmd(*args, request)
+            if error or status or not rows:
+                if use_bulk and not values and status and not error:
+                    # The agent answered but does not support GETBULK.
+                    use_bulk, requests = False, 0
+                    continue
+                return values
+            for row in rows:
+                oid = tuple(int(n) for n in _oid_text(row[0]).split("."))
+                # Past the column, or the same OID again: the end of the agent's data.
+                if oid[:len(base)] != base or oid <= last:
+                    return values
+                values.append(row[1])
+                last = oid
+    except Exception as e:
+        logger.debug(f"SNMP walk of {base_oid} failed for {host}: {e}")
+    return values
+
+
 async def check_snmp(host: str, community: str = "public", port: int = 161) -> CheckerResult:
     """Check server metrics via SNMP (CPU, Memory, Disk, Uptime)"""
     use_mock = os.getenv("USE_SNMP_MOCK", "false").lower() == "true" or getCmd is None
@@ -51,6 +98,7 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
         status, err = evaluate_resource_status(metrics["cpu_percent"], metrics["mem_percent"], metrics["disk_percent"])
         return CheckerResult(status=status, response_time_ms=0.0, error=err, details=metrics)
 
+    engine = SnmpEngine()
     try:
 
         # OIDs (UCD-SNMP-MIB / HOST-RESOURCES-MIB)
@@ -68,7 +116,7 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
         start = time.monotonic()
         target_obj = await _make_target(host, port, timeout_sec=3, retries_cnt=1)
         error_indication, error_status, _, var_binds = await getCmd(
-            SnmpEngine(),
+            engine,
             CommunityData(community),
             target_obj,
             ContextData(),
@@ -158,86 +206,11 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
         except (IndexError, ValueError, TypeError):
             uptime_str = "unknown"
 
-        # Discover CPU Cores count via hrProcessorLoad (1.3.6.1.2.1.25.3.3.1.2)
-        cores = 0
-        base_proc_oid = "1.3.6.1.2.1.25.3.3.1.2"
-
-        # Fast GETBULK (SNMPv2c) in one network round trip
-        try:
-            target_bulk = await _make_target(host, port, timeout_sec=2, retries_cnt=0)
-            errInd, errStat, _, vBinds = await bulkCmd(
-                SnmpEngine(),
-                CommunityData(community),
-                target_bulk,
-                ContextData(),
-                0, 64,
-                ObjectType(ObjectIdentity(base_proc_oid)),
-                lexicographicMode=False,
-            )
-            if not errInd and not errStat and vBinds:
-                for row in vBinds:
-                    for vb in row:
-                        oid_obj = vb[0]
-                        oid_str = str(oid_obj.getOid()) if hasattr(oid_obj, "getOid") else str(oid_obj)
-                        if oid_str.startswith(base_proc_oid) or "25.3.3.1.2" in oid_str:
-                            cores += 1
-        except Exception as e:
-            logger.debug(f"SNMP bulkCmd core discovery failed for {host}: {e}")
-
-        # Fallback to GETNEXT walk (SNMPv1 / devices lacking GETBULK support)
+        # One hrProcessorLoad row per core; hrDeviceTable for agents without that table
+        cores = len(await _walk(engine, community, host, port, PROCESSOR_LOAD_OID))
         if cores == 0:
-            try:
-                target_next = await _make_target(host, port, timeout_sec=2, retries_cnt=0)
-                engine_next = SnmpEngine()
-                current_oid = ObjectIdentity(base_proc_oid)
-                for _ in range(64):
-                    errInd, errStat, _, vBinds = await nextCmd(
-                        engine_next,
-                        CommunityData(community),
-                        target_next,
-                        ContextData(),
-                        ObjectType(current_oid),
-                        lexicographicMode=False,
-                    )
-                    if errInd or errStat or not vBinds:
-                        break
-                    row = vBinds[0]
-                    oid_obj = row[0][0]
-                    oid_str = str(oid_obj.getOid()) if hasattr(oid_obj, "getOid") else str(oid_obj)
-                    if oid_str.startswith(base_proc_oid) or "25.3.3.1.2" in oid_str:
-                        cores += 1
-                        current_oid = ObjectIdentity(oid_str)
-                    else:
-                        break
-            except Exception as e:
-                logger.debug(f"SNMP nextCmd core discovery failed for {host}: {e}")
-
-        # Fallback to hrDeviceProcessor entries in hrDeviceTable (1.3.6.1.2.1.25.3.2.1.2)
-        if cores == 0:
-            try:
-                dev_oid = "1.3.6.1.2.1.25.3.2.1.2"
-                target_dev = await _make_target(host, port, timeout_sec=2, retries_cnt=0)
-                errInd, errStat, _, vBinds = await bulkCmd(
-                    SnmpEngine(),
-                    CommunityData(community),
-                    target_dev,
-                    ContextData(),
-                    0, 64,
-                    ObjectType(ObjectIdentity(dev_oid)),
-                    lexicographicMode=False,
-                )
-                if not errInd and not errStat and vBinds:
-                    for row in vBinds:
-                        for vb in row:
-                            oid_obj = vb[0]
-                            val_obj = vb[1]
-                            oid_str = str(oid_obj.getOid()) if hasattr(oid_obj, "getOid") else str(oid_obj)
-                            val_str = str(val_obj.getOid()) if hasattr(val_obj, "getOid") else str(val_obj)
-                            if (oid_str.startswith(dev_oid) or "25.3.2.1.2" in oid_str) and ("25.3.1.3" in val_str or "hrDeviceProcessor" in val_str):
-                                cores += 1
-            except Exception:
-                pass
-
+            devices = await _walk(engine, community, host, port, DEVICE_TYPE_OID)
+            cores = sum(1 for value in devices if _oid_text(value) == DEVICE_IS_PROCESSOR)
         cores = max(1, cores)
 
         metrics = {
@@ -261,3 +234,6 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
     except Exception as e:
         logger.error(f"SNMP check failed for host {host}: {e}")
         return CheckerResult(status="down", response_time_ms=0.0, error=str(e))
+    finally:
+        # Otherwise its timer outlives the event loop: "Task was destroyed but it is pending!"
+        engine.close_dispatcher()

@@ -45,6 +45,7 @@ import {
 } from '@phosphor-icons/react';
 import { InstanceSettings, readCache, fetchSettings, applyAppearance } from './lib/settings';
 import { downloadPdf } from './lib/downloadPdf';
+import { copyToClipboard } from './utils/clipboard';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, mergeTags, removeTags, SITE_TAGS, isSiteTag } from './utils/tags';
 
 const MonitorModal = React.lazy(() => import('./components/MonitorModal'));
@@ -73,41 +74,6 @@ const ChartSkeleton = ({ height = 190 }: { height?: number }) => (
 const API_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
 const WS_PROTOCOL = typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'wss:' : 'ws:';
 const WS_URL = import.meta.env.VITE_WS_URL || (typeof window !== 'undefined' ? `${WS_PROTOCOL}//${window.location.host}` : '');
-
-/**
- * Copy text to the clipboard, working in non-secure contexts.
- *
- * `navigator.clipboard` is undefined on plain http (anything other than
- * localhost), which is how Snoomp is served in native-Windows mode on a LAN
- * IP. Reading `.writeText` off undefined throws synchronously, so every call
- * site must go through this helper rather than touching the API directly.
- * Falls back to the execCommand path, which has no secure-context requirement.
- */
-async function copyToClipboard(text: string): Promise<boolean> {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // fall through to the legacy path
-    }
-  }
-
-  try {
-    const el = document.createElement('textarea');
-    el.value = text;
-    el.setAttribute('readonly', '');
-    el.style.position = 'fixed';
-    el.style.top = '-9999px';
-    document.body.appendChild(el);
-    el.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(el);
-    return ok;
-  } catch {
-    return false;
-  }
-}
 
 /** Absolute URL that deep-links back to a specific monitor. */
 function monitorShareUrl(monitorId: string): string {
@@ -356,9 +322,11 @@ function App() {
   }, [theme, accentColor]);
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = (msg: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
+    toastTimer.current = setTimeout(() => setToastMsg(null), 3000);
   };
 
   const searchParams = new URLSearchParams(window.location.search);
@@ -669,6 +637,8 @@ function App() {
     setReportTarget(target);
     setReportRange(hours);
     setReportTab('availability');
+    // The other tab may hold another monitor or period; it reloads when opened.
+    setUtilizationData(null);
     setReportLoading(true);
     setShowReportModal(true);
 
@@ -723,6 +693,7 @@ function App() {
     setReportTarget(target);
     setReportRange(hours);
     setReportTab('utilization');
+    setReportData(null);
     setUtilizationLoading(true);
     setShowReportModal(true);
 
@@ -1265,6 +1236,14 @@ function App() {
   }, []);
 
   const handleSaveMonitor = async (data: any) => {
+    if (!data) {
+      // A CSV import has already created its monitors.
+      setIsModalOpen(false);
+      setEditingMonitor(null);
+      fetchMonitorsDirectly();
+      fetchStatsAndIncidents();
+      return;
+    }
     try {
       const h = { 'Content-Type': 'application/json', ...authHeaders() };
       const method = editingMonitor ? 'PUT' : 'POST';
@@ -1313,7 +1292,7 @@ function App() {
           deepLinkResolved.current = true;
           const wanted = new URLSearchParams(window.location.search).get('monitor');
           if (wanted) {
-            const match = data.find((m: any) => m.id === wanted);
+            const match = list.find((m: any) => m.id === wanted);
             if (match) {
               setSelectedMonitor(match);
               setView('dashboard');
@@ -1374,6 +1353,20 @@ function App() {
     setTimeout(() => setCopiedSlug(null), 2000);
   };
 
+  // The list is changed before the server answers, so a refused request must undo it.
+  const finishBatch = async (requests: Promise<Response>[], action: string) => {
+    const results = await Promise.allSettled(requests);
+    if (results.some(r => r.status === 'fulfilled' && r.value.status === 401)) {
+      handleLogout();
+      return;
+    }
+    const failed = results.filter(r => r.status === 'rejected' || !r.value.ok).length;
+    if (failed > 0) {
+      showToast(`Could not ${action} ${failed} of ${results.length} monitor(s).`);
+      await fetchMonitorsDirectly();
+    }
+  };
+
   const handleRenameTag = async (oldTag: string, newTag: string) => {
     if (!oldTag || !newTag || tagEquals(oldTag, newTag)) return;
     const trimmedNew = normalizeTag(newTag);
@@ -1389,19 +1382,15 @@ function App() {
       return m;
     }));
 
-    try {
-      await Promise.all(affected.map(m => {
-        const current = normalizeTags(m.tags);
-        const updatedTags = normalizeTags(current.map((t: string) => tagEquals(t, oldNorm) ? trimmedNew : t));
-        return fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ ...m, tags: updatedTags })
-        });
-      }));
-    } catch (err) {
-      console.error('Failed to update renamed tags:', err);
-    }
+    await finishBatch(affected.map(m => {
+      const current = normalizeTags(m.tags);
+      const updatedTags = normalizeTags(current.map((t: string) => tagEquals(t, oldNorm) ? trimmedNew : t));
+      return fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...m, tags: updatedTags })
+      });
+    }), 'update');
   };
 
   const handleDeleteTag = async (tagToDelete: string) => {
@@ -1416,18 +1405,14 @@ function App() {
       return m;
     }));
 
-    try {
-      await Promise.all(affected.map(m => {
-        const updatedTags = removeTags(m.tags, [target]);
-        return fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ ...m, tags: updatedTags })
-        });
-      }));
-    } catch (err) {
-      console.error('Failed to delete tag:', err);
-    }
+    await finishBatch(affected.map(m => {
+      const updatedTags = removeTags(m.tags, [target]);
+      return fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ...m, tags: updatedTags })
+      });
+    }), 'update');
   };
 
   const handleAddTag = (_newTag: string) => { };
@@ -1461,32 +1446,28 @@ function App() {
       };
     }));
 
-    try {
-      await Promise.all(affected.map(m => {
-        let newTags = normalizeTags(m.tags);
-        if (data.tagAction === 'add') {
-          newTags = mergeTags(newTags, parsedInputTags);
-        } else if (data.tagAction === 'replace') {
-          newTags = parsedInputTags;
-        } else if (data.tagAction === 'remove') {
-          newTags = removeTags(newTags, parsedInputTags);
-        }
-        const updatedTarget = {
-          ...m,
-          tags: newTags,
-          check_interval: data.checkInterval !== null ? data.checkInterval : m.check_interval,
-          enabled: data.enabledState === 'keep' ? m.enabled : data.enabledState === 'enable'
-        };
-        return fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify(updatedTarget)
-        });
-      }));
-      setIsBatchEditModalOpen(false);
-    } catch (err) {
-      console.error('Failed batch edit:', err);
-    }
+    await finishBatch(affected.map(m => {
+      let newTags = normalizeTags(m.tags);
+      if (data.tagAction === 'add') {
+        newTags = mergeTags(newTags, parsedInputTags);
+      } else if (data.tagAction === 'replace') {
+        newTags = parsedInputTags;
+      } else if (data.tagAction === 'remove') {
+        newTags = removeTags(newTags, parsedInputTags);
+      }
+      const updatedTarget = {
+        ...m,
+        tags: newTags,
+        check_interval: data.checkInterval !== null ? data.checkInterval : m.check_interval,
+        enabled: data.enabledState === 'keep' ? m.enabled : data.enabledState === 'enable'
+      };
+      return fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(updatedTarget)
+      });
+    }), 'update');
+    setIsBatchEditModalOpen(false);
   };
 
   const handleBatchToggleEnabled = async () => {
@@ -1497,15 +1478,11 @@ function App() {
 
     setMonitors(prev => prev.map(m => selectedMonitorIds.includes(m.id) ? { ...m, enabled: targetState } : m));
 
-    try {
-      await Promise.all(affected.map(m => fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ ...m, enabled: targetState })
-      })));
-    } catch (err) {
-      console.error('Failed batch toggle:', err);
-    }
+    await finishBatch(affected.map(m => fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...m, enabled: targetState })
+    })), 'update');
   };
 
   const handleBatchDelete = async () => {
@@ -1516,14 +1493,10 @@ function App() {
     setMonitors(prev => prev.filter(m => !idsToDelete.includes(m.id)));
     setSelectedMonitorIds([]);
 
-    try {
-      await Promise.all(idsToDelete.map(id => fetch(`${API_URL}/api/targets/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      })));
-    } catch (err) {
-      console.error('Failed batch delete:', err);
-    }
+    await finishBatch(idsToDelete.map(id => fetch(`${API_URL}/api/targets/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` }
+    })), 'delete');
   };
 
   const ENV_KEYWORDS = ['prod', 'production', 'staging', 'stag', 'dev', 'development', 'test', 'uat'];
@@ -3226,11 +3199,6 @@ function App() {
                       })()}
                     </div>
 
-                    {/* HTTP/S Connection Phase Profiler */}
-                    {sm.type === 'http' && (
-                      <HttpLatencyProfiler monitor={sm} />
-                    )}
-
                     {/* Slow connection latency phase diagnostics (SSH >= 1000ms) */}
                     {sm.type === 'ssh' && sm.response_time_ms >= 1000 && sm.metrics?.timing?.connect_ms != null && (
                       <details style={{ marginTop: '16px', background: 'var(--panel)', border: '1px solid var(--warn)', borderRadius: '12px', padding: '14px 18px' }}>
@@ -3689,6 +3657,11 @@ function App() {
                       </div>
                     ) : (
                       <div style={{ color: 'var(--text-muted)', fontSize: '12px', textAlign: 'center', padding: '20px' }}>No chart data.</div>
+                    )}
+
+                    {/* Only with measured phases: without them the profiler shows estimates */}
+                    {sm.type?.toLowerCase() === 'http' && sm.metrics?.timing?.dns_ms != null && (
+                      <HttpLatencyProfiler monitor={sm} />
                     )}
                   </div>
                 )}

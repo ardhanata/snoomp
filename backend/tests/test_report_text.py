@@ -1,0 +1,46 @@
+"""Names and error texts come from users and hosts; no character in them may break a PDF."""
+import types
+
+import pytest
+
+from app.reports import hcp_pdf, pdf
+
+NASTY = "srv <b> & </para> <font color='x'>"
+TARGET = types.SimpleNamespace(name=NASTY, host=NASTY, port=1, type="ssh")
+
+
+def _is_pdf(data):
+    return data.startswith(b"%PDF")
+
+
+def test_monitor_report():
+    assert _is_pdf(pdf.build_monitor_report(TARGET, {
+        "uptime_pct": 99, "range_hours": 24, "timeline": [],
+        "outages": [{"started": "2026-12-01T00:00:00Z", "ended": None, "error": NASTY}]}))
+
+
+@pytest.mark.parametrize("has_metrics", [True, False])
+def test_utilization_report(has_metrics):
+    assert _is_pdf(pdf.build_utilization_report(TARGET, {
+        "has_metrics": has_metrics, "message": NASTY, "range_hours": 24, "verdict": NASTY, "verdict_summary": NASTY,
+        "partitions": [{"mount": NASTY, "fstype": NASTY, "size_gb": 1, "used_gb": 1, "use_pct": 50}],
+        "spikes": [{"timestamp": "2026-12-01T00:00:00Z", "metric": "CPU", "value": 99, "threshold": 90, "severity": "critical", "note": NASTY}]}))
+
+
+def test_fleet_and_executive_reports():
+    monitors = [{"name": NASTY, "host": NASTY, "type": "ssh", "status": "down", "enabled": True, "uptime_24h": 10,
+                 "response_time_ms": 5, "tags": [NASTY]}]
+    incidents = [{"target_name": NASTY, "from_status": NASTY, "to_status": NASTY, "started_at": "2026-12-01T00:00:00Z"}]
+    assert _is_pdf(pdf.build_fleet_report(monitors, incidents, 99.9))
+    assert _is_pdf(pdf.build_executive_report(monitors, None, 99.9))
+
+
+def test_hcp_reports():
+    hcp = types.SimpleNamespace(host=NASTY, port=9090, site=NASTY, name=NASTY)
+    row = {"name": NASTY, "tenant_name": NASTY, "status": "critical", "used_percent": 99, "storage_used_bytes": 1}
+    assert _is_pdf(hcp_pdf.build_hcp_cluster_report(hcp, {"cluster": {}, "tenants": [row], "namespaces": [row]}))
+    assert _is_pdf(hcp_pdf.build_hcp_tenant_report(hcp, NASTY, {"tenant": {}, "namespaces": [row]}))
+
+
+def test_text_is_shown_literally():
+    assert pdf._cell("a <b> & c").getPlainText() == "a <b> & c"

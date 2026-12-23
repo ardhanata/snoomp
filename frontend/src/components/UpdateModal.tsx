@@ -14,6 +14,7 @@ import {
   Calendar,
   Stack
 } from '@phosphor-icons/react';
+import { copyToClipboard } from '../utils/clipboard';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
 
@@ -86,9 +87,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   }, [isOpen]);
 
-  const handleCopy = (text: string, type: 'docker' | 'installer') => {
+  const handleCopy = async (text: string, type: 'docker' | 'installer') => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
+    if (!(await copyToClipboard(text))) return;
     if (type === 'docker') {
       setCopiedDocker(true);
       setTimeout(() => setCopiedDocker(false), 2000);

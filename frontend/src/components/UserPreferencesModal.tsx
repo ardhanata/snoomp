@@ -7,6 +7,7 @@ import {
 } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
+import { copyToClipboard } from '../utils/clipboard';
 import PreferencesTagsTab from './PreferencesTagsTab';
 import { NotificationDialog, NotificationItem } from './NotificationDialog';
 import {
@@ -1583,9 +1584,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               const cmd = updateData.upgrade_command_docker || 'cd /opt/snoomp && git pull && docker compose up -d --build';
-                              navigator.clipboard.writeText(cmd);
+                              if (!(await copyToClipboard(cmd))) return;
                               setCopiedDockerCmd(true);
                               setTimeout(() => setCopiedDockerCmd(false), 2000);
                             }}
@@ -1630,9 +1631,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               const cmd = updateData.upgrade_command_installer || 'curl -fsSL https://raw.githubusercontent.com/ardhanata/snoomp/main/install.sh | sudo bash';
-                              navigator.clipboard.writeText(cmd);
+                              if (!(await copyToClipboard(cmd))) return;
                               setCopiedInstallerCmd(true);
                               setTimeout(() => setCopiedInstallerCmd(false), 2000);
                             }}

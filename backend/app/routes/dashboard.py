@@ -15,6 +15,7 @@ from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
+from app.services.dashboard import recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
 from app.services.utilization_report import get_target_utilization_report
@@ -39,19 +40,13 @@ def get_stats(db: Session = Depends(get_db)):
     warning_count = 0
     critical_count = 0
     
+    latest = recent_heartbeats(db, [t.id for t in targets if t.enabled], limit=1)
     for t in targets:
         if not t.enabled:
             continue
-            
-        latest_hb = (
-            db.query(Heartbeat)
-            .filter_by(target_id=t.id)
-            .order_by(Heartbeat.checked_at.desc())
-            .first()
-        )
-        
-        if latest_hb:
-            status = latest_hb.status.lower()
+
+        if t.id in latest:
+            status = latest[t.id][0].status.lower()
             if status == "up":
                 up_count += 1
             elif status == "down":
@@ -82,6 +77,7 @@ _MAX_HEARTBEAT_ROWS = 5000
 # points the browser pays far more than the extra detail is worth. A 24h window
 # at a 10s check interval is 8,640 rows.
 _MAX_METRIC_POINTS = 500
+_MAX_INCIDENTS = 500
 
 
 @router.get("/targets/{target_id}/heartbeats", dependencies=[Depends(require_viewer)])
@@ -440,16 +436,17 @@ def get_recent_incidents(limit: int = 20, db: Session = Depends(get_db)):
     incidents = (
         db.query(Incident)
         .order_by(Incident.started_at.desc())
-        .limit(limit)
+        .limit(max(1, min(limit, _MAX_INCIDENTS)))
         .all()
     )
     
     # Map target names to incidents
+    ids = {inc.target_id for inc in incidents}
+    names = dict(db.query(Target.id, Target.name).filter(Target.id.in_(ids)).all())
     result = []
     for inc in incidents:
-        target = db.query(Target).filter_by(id=inc.target_id).first()
         item = inc.to_dict()
-        item["target_name"] = target.name if target else "Unknown Target"
+        item["target_name"] = names.get(inc.target_id, "Unknown Target")
         result.append(item)
         
     return result

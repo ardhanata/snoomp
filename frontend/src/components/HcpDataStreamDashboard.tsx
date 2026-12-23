@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Pulse,
   Cpu,
@@ -159,6 +159,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
   // Manual trigger: Prepare & Download Access Logs
   const handlePrepareLogs = async () => {
     if (!selectedHcpId) return;
+    const run = pollRun.current;
     setPreparingLogs(true);
     setLogJobStatus('Checking HCP log archive status via /mapi/logs...');
     try {
@@ -173,7 +174,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
         } else {
           setLogJobStatus(`Job #${job.id.slice(0, 8)}: ${job.error_message || 'Packaging logs on HCP cluster...'}`);
         }
-        pollLogJobStatus(job.id);
+        pollLogJobStatus(job.id, run);
       } else {
         const err = await res.json();
         setLogJobStatus(`Log preparation notice: ${err.detail || 'Cluster in progress'}`);
@@ -185,12 +186,28 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
     }
   };
 
-  const pollLogJobStatus = async (jobId: string) => {
+  // Changes when the endpoint changes or the page closes, which ends any polling still running.
+  const pollRun = useRef(0);
+  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    pollRun.current += 1;
+    if (pollTimer.current) clearTimeout(pollTimer.current);
+    setPreparingLogs(false);
+    setLogJobStatus(null);
+  }, [selectedHcpId]);
+
+  const pollLogJobStatus = async (jobId: string, run: number) => {
+    if (run !== pollRun.current) return;
     try {
       const res = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/logs/jobs/${jobId}`, {
         headers: authHeaders
       });
-      if (res.ok) {
+      if (run !== pollRun.current) return;
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setLogJobStatus(`Could not read the job status: ${err.detail || `HTTP ${res.status}`}`);
+        setPreparingLogs(false);
+      } else {
         const job = await res.json();
         if (job.status === 'completed') {
           setLogJobStatus(`Logs processed: ${(job.records_processed ?? job.records_parsed ?? 0).toLocaleString()} records ingested.`);
@@ -201,10 +218,12 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           setPreparingLogs(false);
         } else {
           setLogJobStatus(`Status: ${job.error_message || `HCP log package is ${job.status}...`}`);
-          setTimeout(() => pollLogJobStatus(jobId), 4000);
+          pollTimer.current = setTimeout(() => pollLogJobStatus(jobId, run), 4000);
         }
       }
     } catch {
+      if (run !== pollRun.current) return;
+      setLogJobStatus('Could not reach the server to read the job status.');
       setPreparingLogs(false);
     }
   };

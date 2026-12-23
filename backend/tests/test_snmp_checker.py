@@ -2,10 +2,84 @@
 Unit tests for SNMP checker including multi-core CPU discovery.
 """
 
+import asyncio
+import gc
+import logging
+import socket
+import threading
 import unittest
 from unittest.mock import patch, MagicMock, AsyncMock
 
+from pyasn1.codec.ber import decoder, encoder
+from pysnmp.proto import api
+
 from app.checkers.snmp import _get_mock_metrics, check_snmp
+
+_V2C = api.PROTOCOL_MODULES[api.SNMP_VERSION_2C]
+
+
+class Agent:
+    """A small SNMP agent on a local UDP port, so replies have the library's real shape."""
+
+    host = "127.0.0.2"   # 127.0.0.1 returns mock metrics
+
+    def __init__(self, cores, bulk=True, processor_devices=0, last=False):
+        self.bulk = bulk
+        ucd, host = "1.3.6.1.4.1.2021", "1.3.6.1.2.1.25"
+        integers = {f"{ucd}.11.9.0": 10, f"{ucd}.11.10.0": 5, f"{ucd}.4.5.0": 8000000, f"{ucd}.4.6.0": 4000000,
+                    f"{ucd}.9.1.9.1": 40, f"{ucd}.9.1.6.1": 9000000, f"{ucd}.4.14.0": 0, f"{ucd}.4.15.0": 0}
+        integers.update({f"{host}.3.3.1.2.{196608 + n}": 7 for n in range(cores)})
+        rows = {oid: _V2C.Integer(value) for oid, value in integers.items()}
+        rows[f"{host}.1.1.0"] = _V2C.TimeTicks(99999)
+        for n in range(processor_devices):
+            rows[f"{host}.3.2.1.2.{n + 1}"] = _V2C.ObjectIdentifier(f"{host}.3.1.3")
+        rows[f"{host}.3.2.1.2.900"] = _V2C.ObjectIdentifier(f"{host}.3.1.4")   # a network card
+        self.rows = {tuple(map(int, oid.split("."))): value for oid, value in rows.items()}
+        # `last`: nothing follows the processor table, so the agent answers endOfMibView
+        self.walkable = sorted(o for o in self.rows if not last or o[:7] != (1, 3, 6, 1, 4, 1, 2021))
+
+    def __enter__(self):
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.socket.bind((self.host, 0))
+        self.socket.settimeout(0.2)
+        self.port = self.socket.getsockname()[1]
+        self.running = True
+        self.thread = threading.Thread(target=self._serve, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.running = False
+        self.thread.join()
+        self.socket.close()
+
+    def _after(self, oid, count):
+        found = [(o, self.rows[o]) for o in self.walkable if o > oid][:count]
+        return found or [(oid, _V2C.EndOfMibView())]
+
+    def _serve(self):
+        while self.running:
+            try:
+                data, client = self.socket.recvfrom(65535)
+            except TimeoutError:
+                continue
+            message, _ = decoder.decode(data, asn1Spec=_V2C.Message())
+            request = _V2C.apiMessage.get_pdu(message)
+            reply = _V2C.apiMessage.get_response(message)
+            pdu = _V2C.apiMessage.get_pdu(reply)
+            if request.isSameTypeWith(_V2C.GetBulkRequestPDU()):
+                asked = tuple(_V2C.apiBulkPDU.get_varbinds(request)[0][0])
+                if self.bulk:
+                    result = self._after(asked, int(_V2C.apiBulkPDU.get_max_repetitions(request)))
+                else:
+                    result = [(asked, _V2C.Null(""))]
+                    _V2C.apiPDU.set_error_status(pdu, 5)
+            elif request.isSameTypeWith(_V2C.GetNextRequestPDU()):
+                result = self._after(tuple(_V2C.apiPDU.get_varbinds(request)[0][0]), 1)
+            else:
+                result = [(oid, self.rows[tuple(oid)]) for oid, _ in _V2C.apiPDU.get_varbinds(request)]
+            _V2C.apiPDU.set_varbinds(pdu, result)
+            self.socket.sendto(encoder.encode(reply), client)
 
 
 class TestSnmpChecker(unittest.IsolatedAsyncioTestCase):
@@ -24,77 +98,45 @@ class TestSnmpChecker(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status, "up")
         self.assertEqual(res.details.get("cpu_cores"), 8)
 
-    @patch("app.checkers.snmp.bulkCmd", new_callable=AsyncMock)
-    @patch("app.checkers.snmp.getCmd", new_callable=AsyncMock)
-    @patch("app.checkers.snmp._make_target", new_callable=AsyncMock)
-    async def test_snmp_cores_bulk_discovery(self, mock_target, mock_get_cmd, mock_bulk_cmd):
-        mock_target.return_value = MagicMock()
-        # Mock getCmd for system metrics
-        # [0] ssCpuUser, [1] ssCpuSystem, [2] memTotalReal, [3] memAvailReal, [4] dskPercent, [5] hrSystemUptime, [6] dskTotal
-        var_binds_get = [
-            (MagicMock(), 10),
-            (MagicMock(), 5),
-            (MagicMock(), 32000000),
-            (MagicMock(), 8000000),
-            (MagicMock(), "45.0"),
-            (MagicMock(), 8640000),
-            (MagicMock(), 150000000),
-        ]
-        mock_get_cmd.return_value = (None, None, 0, var_binds_get)
-
-        # Mock bulkCmd returning 8 cores
-        base_oid = "1.3.6.1.2.1.25.3.3.1.2"
-        bulk_rows = []
-        for i in range(8):
-            oid_mock = MagicMock()
-            oid_mock.getOid.return_value = f"{base_oid}.{196608 + i}"
-            val_mock = MagicMock()
-            bulk_rows.append([(oid_mock, val_mock)])
-
-        mock_bulk_cmd.return_value = (None, None, 0, bulk_rows)
-
-        res = await check_snmp("192.168.1.100", community="public")
+    async def test_cores_come_from_the_processor_table(self):
+        with Agent(cores=8) as agent:
+            res = await check_snmp(agent.host, port=agent.port)
         self.assertEqual(res.status, "up")
-        self.assertEqual(res.details.get("cpu_percent"), 15.0)
-        self.assertEqual(res.details.get("cpu_cores"), 8)
+        self.assertEqual(res.details["cpu_percent"], 15.0)
+        self.assertEqual(res.details["cpu_cores"], 8)
+        self.assertEqual(res.details["mem_percent"], 50.0)
 
-    @patch("app.checkers.snmp.nextCmd", new_callable=AsyncMock)
-    @patch("app.checkers.snmp.bulkCmd", new_callable=AsyncMock)
-    @patch("app.checkers.snmp.getCmd", new_callable=AsyncMock)
-    @patch("app.checkers.snmp._make_target", new_callable=AsyncMock)
-    async def test_snmp_cores_next_cmd_fallback(self, mock_target, mock_get_cmd, mock_bulk_cmd, mock_next_cmd):
-        mock_target.return_value = MagicMock()
-        var_binds_get = [
-            (MagicMock(), 5),
-            (MagicMock(), 5),
-            (MagicMock(), 16000000),
-            (MagicMock(), 8000000),
-            (MagicMock(), "30.0"),
-            (MagicMock(), 8640000),
-            (MagicMock(), 100000000),
-        ]
-        mock_get_cmd.return_value = (None, None, 0, var_binds_get)
+    async def test_cores_beyond_one_response(self):
+        with Agent(cores=150) as agent:
+            res = await check_snmp(agent.host, port=agent.port)
+        self.assertEqual(res.details["cpu_cores"], 150)
 
-        # bulkCmd fails or returns error
-        mock_bulk_cmd.side_effect = Exception("GETBULK unsupported")
+    async def test_cores_without_getbulk(self):
+        with Agent(cores=4, bulk=False) as agent:
+            res = await check_snmp(agent.host, port=agent.port)
+        self.assertEqual(res.details["cpu_cores"], 4)
 
-        # nextCmd returns 4 cores then advances beyond table
-        base_oid = "1.3.6.1.2.1.25.3.3.1.2"
-        next_calls = []
-        for i in range(4):
-            oid_mock = MagicMock()
-            oid_mock.getOid.return_value = f"{base_oid}.{196608 + i}"
-            next_calls.append((None, None, 0, [[(oid_mock, 10)]]))
-        # 5th call is outside table
-        out_oid = MagicMock()
-        out_oid.getOid.return_value = "1.3.6.1.2.1.25.3.4.1.1"
-        next_calls.append((None, None, 0, [[(out_oid, 1)]]))
+    async def test_cores_from_the_device_table(self):
+        with Agent(cores=0, processor_devices=6) as agent:
+            res = await check_snmp(agent.host, port=agent.port)
+        self.assertEqual(res.details["cpu_cores"], 6)
 
-        mock_next_cmd.side_effect = next_calls
+    async def test_processor_table_at_the_end_of_the_mib(self):
+        with Agent(cores=2, last=True) as agent:
+            res = await check_snmp(agent.host, port=agent.port)
+        self.assertEqual(res.details["cpu_cores"], 2)
 
-        res = await check_snmp("192.168.1.101", community="public")
-        self.assertEqual(res.status, "up")
-        self.assertEqual(res.details.get("cpu_cores"), 4)
+    def test_check_leaves_no_pending_tasks(self):
+        """The worker closes its event loop after every check; leftovers fill the log."""
+        messages = []
+        with Agent(cores=2) as agent, \
+                patch.object(logging.getLogger("asyncio"), "error", lambda *a, **k: messages.append(a)):
+            loop = asyncio.new_event_loop()
+            result = loop.run_until_complete(check_snmp(agent.host, port=agent.port))
+            loop.close()
+            gc.collect()
+        self.assertEqual(result.status, "up")
+        self.assertEqual(messages, [])
 
     @patch("app.checkers.snmp.bulkCmd", new_callable=AsyncMock)
     @patch("app.checkers.snmp.getCmd", new_callable=AsyncMock)

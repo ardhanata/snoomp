@@ -22,6 +22,7 @@ import {
 import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
 import { HcpDataStreamDashboard } from './HcpDataStreamDashboard';
+import { copyToClipboard } from '../utils/clipboard';
 
 interface HcpStorageDashboardProps {
   token: string | null;
@@ -154,23 +155,21 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         headers: token ? { Authorization: `Bearer ${token}` } : {}
       });
       if (res.ok) {
-        setTenants(prev => {
-          const next = prev.filter(t => t.id !== activeTenant.id);
-          setSelectedTenantId(next.length > 0 ? next[0].id : null);
-          return next;
-        });
+        const next = tenants.filter(t => t.id !== activeTenant.id);
+        setTenants(next);
+        setSelectedTenantId(next.length > 0 ? next[0].id : null);
       }
     } catch (err) {
       console.error('Failed to delete HCP tenant:', err);
     }
   };
 
-  const handleCopyS3Endpoint = (ns: any) => {
+  const handleCopyS3Endpoint = async (ns: any) => {
     if (!activeTenant) return;
     const tenantPart = ns.tenant_name || activeTenant.tenant_name;
     const tenantHost = deriveTenantHost(tenantPart, activeTenant.host);
     const s3Uri = `https://${ns.name}.${tenantHost}`;
-    navigator.clipboard.writeText(s3Uri);
+    if (!(await copyToClipboard(s3Uri))) return;
     setCopiedNamespace(ns.name);
     setTimeout(() => setCopiedNamespace(null), 2000);
   };
