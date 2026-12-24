@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any
 
 from app.database import get_db
+from app.models.status_page import StatusPage
 from app.models.target import Target, normalize_tags
 from app.auth.security import require_editor, require_viewer
 from app.redaction import restore_target_config, reuses_secret_on_new_endpoint
@@ -133,6 +134,9 @@ def delete_target(target_id: str, request: Request, db: Session = Depends(get_db
     if not target:
         raise HTTPException(status_code=404, detail="Target monitor not found")
         
+    for page in db.query(StatusPage):
+        if target_id in (page.monitor_ids or []):
+            page.monitor_ids = [i for i in page.monitor_ids if i != target_id]
     db.delete(target)
     db.commit()
     

@@ -3,11 +3,11 @@ import React, { useState, useEffect, useRef, useCallback, startTransition, useMe
 import './styles/dashboard.css';
 import './styles/toast.css';
 import FleetDashboard from './components/FleetDashboard';
+import { StatusPageState } from './components/StatusPageState';
 import Dialog from './components/Dialog';
 import { ConfirmDialog, confirmAction } from './components/ConfirmDialog';
 import { Meter, ResourceMeter, percentText } from './components/ResourceMeter';
 import { SnoompLogo, SnoompLoader } from './components/SnoompLogo';
-import type { SlaTrend } from './components/ExecutiveDashboard';
 import MonitorRow from './components/MonitorRow';
 import IconButton from './components/IconButton';
 import { HttpLatencyProfiler } from './components/HttpLatencyProfiler';
@@ -36,7 +36,6 @@ import {
   MagnifyingGlass,
   CaretDown,
   Power,
-  Printer,
   Globe,
   ArrowSquareOut,
   Database,
@@ -212,9 +211,10 @@ function parseStatusFilter(raw: string | null): StatusFilter {
 function statusBucket(status: string | undefined | null): StatusFilter {
   switch ((status || '').toLowerCase()) {
     case 'up': return 'up';
-    case 'warning': return 'warn';
-    case 'down':
-    case 'critical': return 'down';
+    case 'warning':
+    case 'degraded':
+    case 'critical': return 'warn';
+    case 'down': return 'down';
     default: return null;
   }
 }
@@ -450,8 +450,6 @@ function App() {
   const [dbActiveTab, setDbActiveTab] = useState<'slow_queries' | 'tables' | 'tablespaces'>(
     (searchParams.get('dbTab') as any) || 'slow_queries'
   );
-  const [slaTrend, setSlaTrend] = useState<SlaTrend | null>(null);
-  const [slaTrendLoading, setSlaTrendLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState(searchParams.get('q') || '');
   const [selectedGroupTag, setSelectedGroupTag] = useState<string | null>(searchParams.get('group'));
   const [selectedEnvTag, setSelectedEnvTag] = useState<string | null>(searchParams.get('env'));
@@ -530,11 +528,6 @@ function App() {
     (searchParams.get('groupBy') as any) || (localStorage.getItem('snoomp_group_by') as 'none' | 'tags' | 'type') || (localStorage.getItem('snoomp_group_by_tags') === 'true' ? 'tags' : 'none')
   );
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
-
-  /* Load the trend lazily on first visit to the Executive view. */
-  useEffect(() => {
-    if (view === 'executive' && !slaTrend && !slaTrendLoading) fetchSlaTrend();
-  }, [view, token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (view === 'executive') document.title = 'Executive Dashboard - Snoomp';
@@ -619,6 +612,7 @@ function App() {
       setOrDelete('dbTab', dbActiveTab !== 'slow_queries' ? dbActiveTab : null);
       setOrDelete('view', view !== 'dashboard' ? view : null);
       setOrDelete('monitor', selectedMonitor?.id);
+      if (view !== 'executive') url.searchParams.delete('execPeriod');
       if (view !== 'hcp') HCP_PARAMS.forEach(key => url.searchParams.delete(key));
 
       if (url.toString() !== window.location.href) {
@@ -903,19 +897,6 @@ function App() {
       if (res.status === 401) { handleLogout(); return; }
       if (res.ok) setStats(await res.json());
     } catch { }
-  };
-
-  /* Fetched only when the Executive view is opened — it's an aggregate over the
-     whole heartbeat table and nothing else on the dashboard needs it. */
-  const fetchSlaTrend = async () => {
-    if (!token) return;
-    setSlaTrendLoading(true);
-    try {
-      const res = await fetch(`${API_URL}/api/dashboard/sla-trend?months=6`, { headers: authHeaders() });
-      if (res.status === 401) { handleLogout(); return; }
-      if (res.ok) setSlaTrend(await res.json());
-    } catch { /* leave the previous trend on screen rather than blanking it */ }
-    setSlaTrendLoading(false);
   };
 
   const fetchDbEngineStatus = async (id: string) => {
@@ -1306,16 +1287,21 @@ function App() {
     } catch { }
   };
 
+  const onPagesText = (ids: string[]) => {
+    const names = pagesWith(ids);
+    return names.length ? ` It also goes away from ${plural(names.length, 'status page')}: ${names.join(', ')}.` : '';
+  };
+
   const handleDeleteMonitor = async (id: string) => {
     const name = monitors.find(m => m.id === id)?.name ?? 'this monitor';
     if (!(await confirmAction({
       title: `Delete "${name}"?`,
-      body: 'Snoomp stops the checks. You cannot open the history again.',
+      body: `Snoomp stops the checks. You cannot open the history again.${onPagesText([id])}`,
       action: 'Delete monitor',
     }))) return;
     try {
       const res = await fetch(`${API_URL}/api/targets/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
-      if (res.ok) { setSelectedMonitor(null); fetchStats(); }
+      if (res.ok) { setSelectedMonitor(null); fetchStats(); fetchStatusPages(); }
       else if (res.status === 401) handleLogout();
     } catch { }
   };
@@ -1545,7 +1531,7 @@ function App() {
     const names = monitors.filter(m => idsToDelete.includes(m.id)).map(m => m.name);
     if (!(await confirmAction({
       title: `Delete ${plural(idsToDelete.length, 'monitor')}?`,
-      body: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. You cannot open their history again.`,
+      body: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. You cannot open their history again.${onPagesText(idsToDelete)}`,
       action: `Delete ${plural(idsToDelete.length, 'monitor')}`,
     }))) return;
 
@@ -1596,12 +1582,12 @@ function App() {
     });
 
     const filtered = statusFilter
-      ? tagFiltered.filter(m => statusBucket(m.status) === statusFilter)
+      ? tagFiltered.filter(m => statusBucket(m.enabled ? m.status : null) === statusFilter)
       : tagFiltered;
 
     const counts = { total: tagFiltered.length, up: 0, down: 0, warn: 0 };
     for (const m of tagFiltered) {
-      const bucket = statusBucket(m.status);
+      const bucket = statusBucket(m.enabled ? m.status : null);
       if (bucket) counts[bucket]++;
     }
 
@@ -1633,6 +1619,19 @@ function App() {
   };
 
 
+  const openSystem = useCallback((tag: string) => {
+    setSelectedGroupTag(tag);
+    setSelectedMonitor(null);
+    setView('dashboard');
+  }, []);
+  const downloadExecutive = useCallback((period: string) => getPdf(`/api/reports/executive.pdf?period=${period}`, 'executive'), [getPdf]);
+  /** Same as following a link: Back returns to the page before. */
+  const openHcp = useCallback((endpointId: string) => {
+    window.history.pushState({}, '', `/?view=hcp&hcp=${encodeURIComponent(endpointId)}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, []);
+  /** Names of the status pages that show any of these monitors. */
+  const pagesWith = (ids: string[]) => statusPages.filter(p => p.monitor_ids.some(id => ids.includes(id))).map(p => p.name);
   const openMonitor = useCallback((m: any) => { setSelectedMonitor(m); setView('dashboard'); }, []);
   const sm = selectedMonitor;
   const isHostMetricType = sm && ['snmp', 'ssh', 'push'].includes(sm.type?.toLowerCase());
@@ -2663,17 +2662,14 @@ function App() {
             {view === 'executive' ? (
               <React.Suspense fallback={<ChartSkeleton height={360} />}>
                 <ExecutiveDashboard
-                  targets={monitors}
-                  slaConfig={instanceSettings.sla}
-                  slaTrend={slaTrend}
-                  slaTrendLoading={slaTrendLoading}
-                  onSelectDomain={tag => {
-                    setSelectedGroupTag(tag);
-                    setSelectedMonitor(null);
-                    setView('dashboard');
-                  }}
-                  onPrint={() => getPdf('/api/reports/executive.pdf', 'executive')}
-                  downloadingPdf={downloadingPdf === 'executive'}
+                  monitors={monitors}
+                  token={token}
+                  apiUrl={API_URL}
+                  onOpenSystem={openSystem}
+                  onOpenMonitor={openMonitor}
+                  onOpenHcp={openHcp}
+                  onDownload={downloadExecutive}
+                  downloading={downloadingPdf === 'executive'}
                 />
               </React.Suspense>
             ) : view === 'status-pages' ? (
@@ -2686,14 +2682,6 @@ function App() {
                     </p>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                    <button
-                      className="secondary"
-                      onClick={() => getPdf('/api/reports/fleet.pdf', 'statusPages')}
-                      style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                    >
-                      <Printer size={16} aria-hidden="true" />
-                      {downloadingPdf === 'statusPages' ? 'Building PDF…' : 'Download PDF'}
-                    </button>
                     {role !== 'viewer' && (
                       <button type="button" className="primary" onClick={() => openSpModal()}>
                         <Plus size={16} /> New Status Page
@@ -2728,6 +2716,8 @@ function App() {
                           <div className="sp-card-desc">{page.description}</div>
                         )}
 
+                        <StatusPageState page={page} monitors={monitors} onSelect={openMonitor} />
+
                         {/* Public URL copy row */}
                         <div className="sp-url-row">
                           <input
@@ -2760,6 +2750,14 @@ function App() {
                           </span>
                           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                             {page.is_public && <span className="sp-public-badge">Public</span>}
+                            <IconButton
+                              icon={<FileText size={16} />}
+                              size="sm"
+                              disabled={downloadingPdf === page.id}
+                              onClick={() => getPdf(`/api/reports/fleet.pdf?hours=720&page=${encodeURIComponent(page.id)}`, page.id)}
+                              title="Download PDF of the last 30 days"
+                              aria-label={`Download PDF of ${page.name}`}
+                            />
                             {role !== 'viewer' && (
                               <>
                                 <IconButton
@@ -3017,6 +3015,13 @@ function App() {
                 </div>
 
                 <div className="monitor-detail-body" style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  {pagesWith([sm.id]).length ? (
+                    <p style={{ fontSize: '14px', color: 'var(--muted)' }}>
+                      On {plural(pagesWith([sm.id]).length, 'status page')}: {pagesWith([sm.id]).join(', ')}{' '}
+                      <button type="button" className="link-button" onClick={() => { setSelectedMonitor(null); setView('status-pages'); }}>Open status pages</button>
+                    </p>
+                  ) : null}
+
                   {/* Last 60 checks */}
                   {(() => {
                     const upChecks = heartbeats.filter((hb: any) => hb.status === 'up').length;
@@ -3660,10 +3665,12 @@ curl -X POST -H "Content-Type: application/json" \\
             ) : (
               <FleetDashboard
                 monitors={filteredMonitors}
+                filtered={filteredMonitors.length !== monitors.length}
+                onOpenHcp={openHcp}
                 token={token}
                 apiUrl={API_URL}
                 onSelect={openMonitor}
-                onDownload={() => getPdf('/api/reports/fleet.pdf', 'fleet')}
+                onDownload={hours => getPdf(`/api/reports/fleet.pdf?hours=${hours}${filteredMonitors.length !== monitors.length ? `&ids=${filteredMonitors.map(m => encodeURIComponent(m.id)).join(',')}` : ''}`, 'fleet')}
                 downloading={downloadingPdf === 'fleet'}
               />
             )}
@@ -3709,6 +3716,7 @@ curl -X POST -H "Content-Type: application/json" \\
           onSave={handleSaveMonitor}
           editingMonitor={editingMonitor}
           globalThresholds={instanceSettings.thresholds}
+          globalRetries={instanceSettings.defaults.retries}
           token={token}
           existingTags={allTags}
           onToast={showToast}

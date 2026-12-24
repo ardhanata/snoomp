@@ -17,6 +17,7 @@ interface MonitorHistory extends History {
 interface Problem { target_id: string; status: string; started_at: string; ended_at: string | null }
 interface Reading { value: number; warn: number | null; crit: number | null }
 type Resource = 'disk' | 'mem' | 'cpu';
+export interface HcpEndpoint { id: string; name: string; problems: { state: 'critical' | 'warning'; name: string; text: string }[] }
 interface Fleet {
   hours: number;
   start: string;
@@ -25,14 +26,19 @@ interface Fleet {
   monitors: Record<string, MonitorHistory>;
   problems: Problem[];
   resources: Record<string, Partial<Record<Resource, Reading>>>;
+  hcp: HcpEndpoint[];
 }
 
 interface FleetDashboardProps {
   monitors: any[];
   token: string | null;
   apiUrl: string;
+  /** The sidebar narrows the monitors. HCP has no tags, so its problems show only without a filter. */
+  filtered: boolean;
   onSelect: (monitor: any) => void;
-  onDownload: () => void;
+  onOpenHcp: (endpointId: string) => void;
+  /** Downloads the report of the same period. */
+  onDownload: (hours: string) => void;
   downloading: boolean;
 }
 
@@ -63,14 +69,20 @@ const ms = (value: number | null | undefined) => (value === null || value === un
 const quantile = (sorted: number[], share: number) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)];
 const average = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
 
-/** Mean over the monitors that have data. */
+/**
+ * Share of monitors with a problem, not of checks: one missed check on many monitors at once has a
+ * common cause, and as a share of checks it would look the same as one missed check on one monitor.
+ */
 const combine = (items: MonitorHistory[], count: number): MonitorHistory => {
-  const mean = (key: 'down' | 'warn' | 'ms') => Array.from({ length: count }, (_, i) => {
-    const known = items.map(item => item[key][i]).filter((v): v is number => v !== null);
-    return known.length ? average(known) : null;
+  const slots = Array.from({ length: count }, (_, i) => {
+    const known = items.filter(item => item.down[i] !== null);
+    if (!known.length) return { down: null, warn: null };
+    const down = known.filter(item => (item.down[i] as number) > 0).length;
+    const warn = known.filter(item => item.down[i] === 0 && (item.warn[i] ?? 0) > 0).length;
+    return { down: down / known.length, warn: warn / known.length };
   });
   return {
-    down: mean('down'), warn: mean('warn'), ms: mean('ms'),
+    down: slots.map(s => s.down), warn: slots.map(s => s.warn), ms: Array(count).fill(null),
     checks: items.reduce((sum, h) => sum + h.checks, 0), failed: items.reduce((sum, h) => sum + h.failed, 0),
   };
 };
@@ -105,43 +117,64 @@ const useFleet = (apiUrl: string, token: string | null, hours: string) => {
 };
 
 /* ── What is wrong now ────────────────────────────────────────────────── */
-const Now = ({ byState, total, facts }: { byState: Record<State, any[]>; total: number; facts: React.ReactNode }) => {
+const States = ({ byState }: { byState: Record<State, any[]> }) => {
+  const present = STATE_ORDER.filter(s => byState[s].length);
+  return (
+    <div className="fleet-states-block">
+      <div className="fleet-states" aria-hidden="true">
+        {present.map(s => <span key={s} className={`fill-${s}`} style={{ flexGrow: byState[s].length }} />)}
+      </div>
+      <ul className="strip-legend" aria-label="Monitors by status">
+        {present.map(s => <li key={s}><i className={`fill-${s}`} />{STATE_LABEL[s]} <strong>{byState[s].length}</strong></li>)}
+      </ul>
+    </div>
+  );
+};
+
+const Now = ({ byState, total, hcpProblems, facts }: { byState: Record<State, any[]>; total: number; hcpProblems: number; facts: React.ReactNode }) => {
   const count = (state: State) => byState[state].length;
   const limited = count('critical') + count('warning');
   const active = total - count('paused');
   const [state, text]: [State, string] = count('down') ? ['down', `${count('down')} of ${plural(active, 'monitor')} ${count('down') === 1 ? 'is' : 'are'} down`]
     : limited ? [count('critical') ? 'critical' : 'warning', `${plural(limited, 'monitor')} ${limited === 1 ? 'is' : 'are'} above a limit`]
       : count('slow') ? ['slow', `${plural(count('slow'), 'monitor')} ${count('slow') === 1 ? 'is' : 'are'} slow`]
-        : ['up', `All ${plural(active, 'monitor')} operate correctly`];
+        : hcpProblems ? ['warning', `HCP storage has ${plural(hcpProblems, 'problem')}`]
+          : ['up', `All ${plural(active, 'monitor')} operate correctly`];
   return (
     <div className="fleet-now">
-      <h1><StateIcon state={state} />{active ? text : 'No active monitors'}</h1>
+      <h1><StateIcon state={state} />{active || hcpProblems ? text : 'No active monitors'}</h1>
       <p className="fleet-facts">{facts}</p>
-      <div className="fleet-states" aria-hidden="true">
-        {STATE_ORDER.map(s => (count(s) ? <span key={s} className={`fill-${s}`} style={{ flexGrow: count(s) }} /> : null))}
-      </div>
-      <ul className="strip-legend" aria-label="Monitors by status">
-        {STATE_ORDER.map(s => (count(s) ? <li key={s}><i className={`fill-${s}`} />{STATE_LABEL[s]} <strong>{count(s)}</strong></li> : null))}
-      </ul>
     </div>
   );
 };
 
-const Attention = ({ byState, since, onSelect }: { byState: Record<State, any[]>; since: Record<string, string>; onSelect: (m: any) => void }) => {
+const Attention = ({ byState, since, hcp, onSelect, onOpenHcp }: {
+  byState: Record<State, any[]>; since: Record<string, string>; hcp: HcpEndpoint[]; onSelect: (m: any) => void; onOpenHcp: (id: string) => void;
+}) => {
   const [all, setAll] = useState(false);
-  const items = STATE_ORDER.slice(0, 4).flatMap(state => byState[state].map(m => ({ m, state })));
+  const items = [
+    ...STATE_ORDER.slice(0, 4).flatMap(state => byState[state].map(m => ({
+      key: m.id, state, name: m.name, place: m.host, open: () => onSelect(m),
+      reason: state === 'slow' ? `Response time ${ms(m.response_time_ms)}` : m.error || 'No details',
+      lasted: state !== 'slow' && since[m.id] ? formatDuration(Date.now() - new Date(asUtc(since[m.id])).getTime()) : '',
+    }))),
+    ...hcp.flatMap(endpoint => endpoint.problems.map(p => ({
+      key: `${endpoint.id}/${p.name}`, state: p.state as State, name: p.name, place: `HCP ${endpoint.name}`,
+      open: () => onOpenHcp(endpoint.id), reason: p.text, lasted: '',
+    }))),
+  ].sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state));
   if (!items.length) return null;
   return (
     <section className="fleet-panel" aria-labelledby="fleet-attention">
       <h2 id="fleet-attention">Problems now</h2>
       <ul className="fleet-list">
-        {(all ? items : items.slice(0, LIST_SIZE)).map(({ m, state }) => (
-          <li key={m.id}>
-            <button type="button" className="fleet-problem" onClick={() => onSelect(m)}>
-              <StateIcon state={state} />
-              <span className="fleet-name">{m.name}<small>{STATE_LABEL[state]}, {m.host}</small></span>
-              <span className="fleet-reason">{state === 'slow' ? `Response time ${ms(m.response_time_ms)}` : m.error || 'No details'}</span>
-              <span className="fleet-number">{state !== 'slow' && since[m.id] ? formatDuration(Date.now() - new Date(asUtc(since[m.id])).getTime()) : ''}</span>
+        {(all ? items : items.slice(0, LIST_SIZE)).map(item => (
+          <li key={item.key}>
+            <button type="button" className="fleet-problem" onClick={item.open}>
+              <StateIcon state={item.state} />
+              <span className="fleet-name">{item.name}<small>{STATE_LABEL[item.state]}, {item.place}</small></span>
+              <span className="fleet-reason">{item.reason}</span>
+              <span className="fleet-number">{item.lasted}</span>
             </button>
           </li>
         ))}
@@ -243,6 +276,19 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
     if (!row) return null;
     const down = row.history.down[hover];
     const failing = (row.members ?? []).filter(m => (m.history.down[hover] ?? 0) > 0);
+    const limited = (row.members ?? []).filter(m => m.history.down[hover] === 0 && (m.history.warn[hover] ?? 0) > 0);
+    if (row.members && down !== null) {
+      return (
+        <>
+          {when}
+          <span>{row.name}: {plural(row.members.length, 'monitor')}</span>
+          {failing.length ? <span>{failing.length} with failed checks</span> : <span>No failed checks</span>}
+          {limited.length ? <span>{limited.length} above a limit</span> : null}
+          {[...failing, ...limited].slice(0, 4).map(m => <span key={m.name}>{m.name}</span>)}
+          {failing.length + limited.length > 4 ? <span>and {failing.length + limited.length - 4} more</span> : null}
+        </>
+      );
+    }
     return (
       <>
         {when}
@@ -250,8 +296,6 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
         {down === null ? <span>No data</span> : <span>{down > 0 ? `${(down * 100).toFixed(down < 0.1 ? 1 : 0)}% of checks failed` : 'No failed checks'}</span>}
         {(row.history.warn[hover] ?? 0) > 0 ? <span>{Math.round((row.history.warn[hover] as number) * 100) || '<1'}% above a limit</span> : null}
         {row.monitor && row.history.ms[hover] !== null ? <span>Response time {ms(row.history.ms[hover])}</span> : null}
-        {failing.slice(0, 4).map(m => <span key={m.name}>Down: {m.name}</span>)}
-        {failing.length > 4 ? <span>and {failing.length - 4} more</span> : null}
       </>
     );
   };
@@ -313,18 +357,14 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
         ) : null}
       </div>
       <StripLegend warn="Above a limit" />
+      <p className="fleet-note">Bar height: the share of {groupBy === 'system' ? 'the system' : 'the site'} that had a problem, or the share of checks for one monitor.</p>
     </section>
   );
 };
 
 /* ── Response times ───────────────────────────────────────────────────── */
-/** 1, 2 or 5 times a power of ten, so that the axis has a readable end. */
-const niceTop = (value: number) => {
-  const power = 10 ** Math.floor(Math.log10(Math.max(1, value)));
-  return ([1, 2, 5, 10].find(step => step * power >= value) as number) * power;
-};
 /** Path through the points; a gap where data is missing. */
-const linePath = (values: (number | null)[], top: number, height: number) => {
+export const linePath = (values: (number | null)[], top: number, height: number) => {
   let pen = false;
   return values.map((v, i) => {
     if (v === null) { pen = false; return ''; }
@@ -352,8 +392,11 @@ const ResponseTimes = ({ fleet, monitors, hover, setHover, onSelect }: {
     };
   }, [fleet, monitors, count]);
   const values = high.filter((v): v is number => v !== null);
-  const top = niceTop(Math.max(0, ...values));
-  const band = high.map((v, i) => (v === null || median[i] === null ? '' : `M${i * 10} ${140 - (v / top) * 140}h10V${140 - ((median[i] as number) / top) * 140}h-10z`)).join('');
+  // A ping takes 1 ms and a page 500 ms. Only a scale in powers of ten shows both.
+  const powers = Math.max(1, Math.ceil(Math.log10(Math.max(1, ...values))));
+  const level = (v: number) => Math.log10(Math.max(1, v)) / powers;
+  const y = (v: number) => (140 - level(v) * 140).toFixed(1);
+  const band = high.map((v, i) => (v === null || median[i] === null ? '' : `M${i * 10} ${y(v)}h10V${y(median[i] as number)}h-10z`)).join('');
 
   return (
     <section className="fleet-panel" aria-labelledby="fleet-response">
@@ -369,10 +412,10 @@ const ResponseTimes = ({ fleet, monitors, hover, setHover, onSelect }: {
             const area = e.currentTarget.getBoundingClientRect();
             setHover(Math.min(count - 1, Math.max(0, Math.floor(((e.clientX - area.left) / area.width) * count))));
           }}>
-            {[1, 0.5].map(share => <span key={share} className="fleet-grid" style={{ top: `${(1 - share) * 140}px` }}>{ms(top * share)}</span>)}
+            {Array.from({ length: powers + 1 }, (_, p) => <span key={p} className="fleet-grid" style={{ top: `${(1 - p / powers) * 140}px` }}>{(10 ** p).toLocaleString('en-GB')} ms</span>)}
             <svg viewBox={`0 0 ${count * 10} 140`} preserveAspectRatio="none" role="img" aria-label={`Median response time of all monitors, now ${ms(median[count - 1])}`}>
               <path className="fleet-band" d={band} />
-              <path className="fleet-line" d={linePath(median, top, 140)} vectorEffect="non-scaling-stroke" />
+              <path className="fleet-line" d={linePath(median.map(v => (v === null ? null : level(v))), 1, 140)} vectorEffect="non-scaling-stroke" />
             </svg>
             {hover !== null ? <i className="fleet-cursor" style={{ left: `${((hover + 0.5) / count) * 100}%` }} /> : null}
           </div>
@@ -472,7 +515,7 @@ const Earlier = ({ problems, monitors, onSelect }: { problems: Problem[]; monito
   );
 };
 
-export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token, apiUrl, onSelect, onDownload, downloading }) => {
+export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token, apiUrl, filtered, onSelect, onOpenHcp, onDownload, downloading }) => {
   const asked = useUrlParam('period', '24');
   const period = PERIODS.find(p => p[0] === asked) ?? PERIODS[0];
   const { fleet, error } = useFleet(apiUrl, token, period[0]);
@@ -487,6 +530,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
   const since = useMemo(() => Object.fromEntries((fleet?.problems ?? []).filter(p => !p.ended_at).map(p => [p.target_id, p.started_at])), [fleet]);
   const active = useMemo(() => monitors.filter(m => m.enabled), [monitors]);
 
+  const hcp = filtered ? [] : fleet?.hcp ?? [];
   const known = fleet ? active.map(m => fleet.monitors[m.id]).filter(Boolean) : [];
   const up = availability(known);
   const current = active.filter(m => m.status !== 'down' && m.response_time_ms > 0).map(m => m.response_time_ms).sort((a, b) => a - b);
@@ -497,7 +541,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
     <div className="fleet anim-fade-in">
       <header className="fleet-head">
         <Now
-          byState={byState} total={monitors.length}
+          byState={byState} total={monitors.length} hcpProblems={hcp.reduce((sum, h) => sum + h.problems.length, 0)}
           facts={<>
             {up === null ? null : <span>Availability <strong>{percent(up)}</strong> in {shownPeriod[2]}</span>}
             {current.length ? <span>Median response <strong>{ms(quantile(current, 0.5))}</strong></span> : null}
@@ -507,10 +551,11 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
           <div className="fleet-chips" role="group" aria-label="Period">
             {PERIODS.map(([id, label]) => <button key={id} type="button" className={`filter-chip ${period[0] === id ? 'active' : ''}`} aria-pressed={period[0] === id} onClick={() => { setHover(null); setUrlParams({ period: id === '24' ? null : id }, true); }}>{label}</button>)}
           </div>
-          <button type="button" className="secondary" disabled={downloading} onClick={onDownload}><FileText size={16} aria-hidden="true" /> {downloading ? 'Building PDF…' : 'Download PDF'}</button>
+          <button type="button" className="secondary" disabled={downloading} onClick={() => onDownload(period[0])}><FileText size={16} aria-hidden="true" /> {downloading ? 'Building PDF…' : 'Download PDF'}</button>
         </div>
+        <States byState={byState} />
       </header>
-      <Attention byState={byState} since={since} onSelect={onSelect} />
+      <Attention byState={byState} since={since} hcp={hcp} onSelect={onSelect} onOpenHcp={onOpenHcp} />
       {error ? <p className="fleet-error" role="alert">{fleet ? 'This history is old. The update did not complete' : 'The history did not load'} ({error}). Snoomp tries again each minute.</p> : null}
       {shared ? (
         <>

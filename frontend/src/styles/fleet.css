@@ -37,19 +37,25 @@
   font-size: 12px; font-weight: 400; color: var(--text); text-align: left;
 }
 
+.link-button { min-height: 24px; padding: 0; background: none; border: 0; font: inherit; font-weight: 600; color: var(--accent-text); cursor: pointer; text-align: left; }
+.link-button:hover { text-decoration: underline; }
+.sp-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 14px; color: var(--muted); }
+.sp-state p { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
+
 /* Page */
 .fleet { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
 .fleet-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 32px; padding-bottom: 8px; }
 .fleet-now { flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.fleet-now h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+.fleet-now h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; font-weight: 700; letter-spacing: -0.01em; word-spacing: 0.08em; }
 .fleet-now h1 svg { flex: none; width: 28px; height: 28px; }
-.fleet-facts { display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--muted); min-height: 20px; }
+.fleet-facts { display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--muted); min-height: 20px; word-spacing: 0.06em; }
 .fleet-facts strong { color: var(--text); font-variant-numeric: tabular-nums; }
-.fleet-states { display: flex; gap: 2px; height: 12px; margin-top: 4px; }
+.fleet-states { display: flex; gap: 2px; height: 12px; }
 .fleet-states span { min-width: 8px; }
 .fleet-states span:first-child { border-radius: 4px 0 0 4px; }
 .fleet-states span:last-child { border-radius: 0 4px 4px 0; }
 .fleet-states span:only-child { border-radius: 4px; }
+.fleet-states-block { flex: 1 0 100%; display: flex; flex-direction: column; gap: 12px; }
 .fleet-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .fleet-tools .secondary { display: inline-flex; align-items: center; gap: 8px; }
 .fleet-chips { display: flex; flex-wrap: wrap; gap: 4px; }

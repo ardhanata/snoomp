@@ -74,20 +74,47 @@ def _quota_states(metrics: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, 
 
 def announce(db: Session, hcp: HcpTenant, changes: List[Dict[str, Any]], about: str = "quota") -> None:
     from app.notifications import discord
+    from app.services.links import hcp_url
     from app.services.notification_service import notify_default_channels
 
     if not changes:
         return
+    link = hcp_url(hcp.id)
     for change in changes:
         discord.notify_status_change(
             target_name=change["name"], host=hcp.host, target_type=f"hcp {about}",
             prev_status=change["old"], new_status=change["new"], error=change["detail"],
-            was_critical=change["was_critical"],
+            was_critical=change["was_critical"], url=link,
         )
     # One message for the other channels: a sync can find many changes at once.
     worst = next((s for s in ("critical", "warning") if any(c["new"] == s for c in changes)), "up")
     lines = [f"{c['new'].upper()}: {c['name']}, {c['detail']}" for c in changes]
+    if link:
+        lines.append(f"Open in Snoomp: {link}")
     notify_default_channels(db, worst, f"HCP {about}: {hcp.name}", "\n".join(lines))
+
+
+def overview(db: Session, now: Optional[datetime.datetime] = None) -> List[Dict[str, Any]]:
+    """Every enabled endpoint with its problems, worst first, for the pages that show the whole fleet."""
+    from app.services.hcp_stream_service import latest_nodes
+
+    now = now or datetime.datetime.utcnow()
+    found = []
+    for hcp in db.query(HcpTenant).filter(HcpTenant.enabled.is_(True)).order_by(HcpTenant.name):
+        problems = [
+            {"state": alarm["status"], "name": name, "text": alarm.get("detail") or ""}
+            for name, alarm in ((hcp.metrics_cache or {}).get("quota_alarms") or {}).items()
+        ]
+        if hcp.last_error and (hcp.last_sync_at is None or now - hcp.last_sync_at > STALE_AFTER):
+            problems.append({"state": "warning", "name": hcp.name, "text": "Snoomp cannot read the storage data"})
+        if hcp.is_cluster:
+            problems += [
+                {"state": "critical", "name": f"{hcp.name}, node {node['node_number']}", "text": "The node does not report"}
+                for node in latest_nodes(hcp.id, db, 1, now) if not node["reporting"]
+            ]
+        problems.sort(key=lambda p: (p["state"] != "critical", p["name"]))
+        found.append({"id": hcp.id, "name": hcp.name, "problems": problems})
+    return found
 
 
 def _changes(before: Dict[str, Any], after: Dict[str, Any]) -> List[Dict[str, Any]]:

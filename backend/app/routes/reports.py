@@ -18,6 +18,7 @@ from app.auth.security import require_viewer
 from app.database import get_db
 from app.models.hcp import HcpTenant
 from app.models.incident import Incident
+from app.models.status_page import StatusPage
 from app.models.target import Target
 from app.reports import (
     build_executive_report,
@@ -28,6 +29,7 @@ from app.reports import (
     build_utilization_report,
 )
 from app.routes.dashboard import get_sla_trend, get_target_report
+from app.services import executive, hcp_sync, history
 from app.services.dashboard import compile_initial_data
 from app.services.hcp_service import query_hcp_cluster_mapi, query_hcp_tenant_mapi
 from app.services.utilization_report import get_target_utilization_report
@@ -54,6 +56,9 @@ def _pdf(data: bytes, filename: str) -> Response:
             "Cache-Control": "no-store",
         },
     )
+
+
+_PERIOD_NAMES = {24: "the last 24 hours", 168: "the last 7 days", 720: "the last 30 days"}
 
 
 def _sla_target(db: Session) -> float:
@@ -101,43 +106,67 @@ def monitor_utilization_pdf(target_id: str, hours: int = 168, db: Session = Depe
     return _pdf(pdf, _filename("utilization", target.name or target_id))
 
 
-@router.get("/fleet.pdf", dependencies=[Depends(require_viewer)])
-def fleet_report_pdf(db: Session = Depends(get_db)):
-    """Whole-fleet health report."""
-    monitors: List[Dict[str, Any]] = compile_initial_data(db)
+def _with_availability(monitors: List[Dict[str, Any]], db: Session, hours: int) -> List[Dict[str, Any]]:
+    """Adds the availability of each active monitor, by the same rule as the pages."""
+    found = history.period(db, hours)
+    for m in monitors:
+        m["availability"] = history.availability(found, [m["id"]]) if m.get("enabled") is not False else None
+    return monitors
 
+
+@router.get("/fleet.pdf", dependencies=[Depends(require_viewer)])
+def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session = Depends(get_db)):
+    """Health report of all monitors, of the monitors in `ids`, or of those on one status page."""
+    if hours not in history.PERIODS:
+        raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
+    monitors: List[Dict[str, Any]] = compile_initial_data(db)
+    total, scope = len(monitors), "All monitors"
+    wanted = None
+    if page:
+        status_page = db.query(StatusPage).filter_by(id=page).first()
+        if status_page is None:
+            raise HTTPException(status_code=404, detail="Status page not found")
+        wanted, scope = set(status_page.monitor_ids or []), status_page.name
+    elif ids:
+        wanted = set(ids.split(","))
+    if wanted is not None:
+        monitors = [m for m in monitors if m["id"] in wanted]
+        if not page:
+            scope = f"{len(monitors)} of {total} monitors"
+    _with_availability(monitors, db, hours)
+
+    names = {m["id"]: m["name"] for m in monitors}
+    since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
     incidents = (
         db.query(Incident)
-        .order_by(Incident.started_at.desc())
-        .limit(25)
-        .all()
+        .filter(Incident.target_id.in_(names), Incident.started_at >= since)
+        .order_by(Incident.started_at.desc(), Incident.id.desc()).limit(25).all()
     )
-    names = {t.id: t.name for t in db.query(Target.id, Target.name).all()}
     incident_rows = [{
-        "target_name": names.get(i.target_id, i.target_id),
+        "target_name": names[i.target_id],
         "from_status": i.from_status,
         "to_status": i.to_status,
         "started_at": i.started_at.isoformat() + "Z" if i.started_at else None,
     } for i in incidents]
 
-    pdf = build_fleet_report(monitors, incident_rows, _sla_target(db))
+    pdf = build_fleet_report(
+        monitors, incident_rows, _sla_target(db), scope, period=_PERIOD_NAMES[hours],
+        hcp=hcp_sync.overview(db) if wanted is None else [])
     return _pdf(pdf, _filename("fleet"))
 
 
 @router.get("/executive.pdf", dependencies=[Depends(require_viewer)])
-def executive_report_pdf(months: int = 6, db: Session = Depends(get_db)):
+def executive_report_pdf(months: int = 6, period: str = "30d", db: Session = Depends(get_db)):
     """Executive availability summary."""
-    monitors: List[Dict[str, Any]] = compile_initial_data(db)
     try:
-        trend = get_sla_trend(months=months, db=db)
-    except TypeError:
-        # Signature drift between versions shouldn't take the whole report down;
-        # the summary is still useful without the trend section.
-        trend = None
-    except Exception:
-        trend = None
-
-    pdf = build_executive_report(monitors, trend, _sla_target(db))
+        label = executive.period_of(period).label
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    found = executive.monitor_availability(db, period)
+    monitors: List[Dict[str, Any]] = compile_initial_data(db)
+    for m in monitors:
+        m["availability"] = found.get(m["id"]) if m.get("enabled") is not False else None
+    pdf = build_executive_report(monitors, get_sla_trend(months=months, db=db), _sla_target(db), label)
     return _pdf(pdf, _filename("executive-summary"))
 
 

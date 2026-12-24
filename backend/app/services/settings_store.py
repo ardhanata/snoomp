@@ -66,6 +66,8 @@ DEFAULTS: dict[str, Any] = {
         "monitor_type": "http",
         "environment_tag": "",
         "retention_days": 90,
+        # Address of Snoomp as people open it, for the links in alerts
+        "public_url": "",
     },
     "appearance": {
         # Chart series colours, overridable per instance.

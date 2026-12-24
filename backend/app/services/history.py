@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.heartbeat import Heartbeat
 from app.models.heartbeat_hour import HeartbeatHour
 from app.models.incident import Incident
+from app.models.target import Target
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,50 @@ def period_start(hours: int, now: datetime.datetime) -> Tuple[datetime.datetime,
     current = epoch + datetime.timedelta(seconds=(now - epoch).total_seconds() // seconds * seconds)
     count = hours * 3600 // seconds
     return current - datetime.timedelta(seconds=seconds * (count - 1)), seconds, count
+
+
+def availability(found: Dict[str, Dict[str, Any]], target_ids: Optional[Iterable[str]] = None) -> Optional[float]:
+    """
+    Availability of a group of monitors, in percent. All pages and reports use this rule:
+
+    a check counts against it only if the monitor was down. A warning or a critical limit does not,
+    because the monitor answered. Every monitor has the same weight, whatever its check interval.
+    """
+    shares = [
+        1 - item["failed"] / item["checks"] for target, item in found.items()
+        if item["checks"] and (target_ids is None or target in target_ids)
+    ]
+    return sum(shares) / len(shares) * 100 if shares else None
+
+
+def period(db: Session, hours: int, now: Optional[datetime.datetime] = None) -> Dict[str, Dict[str, Any]]:
+    """`buckets` for one of the PERIODS, up to now."""
+    start, seconds, count = period_start(hours, now or datetime.datetime.utcnow())
+    return buckets(db, start, seconds, count, from_heartbeats=hours == 24)
+
+
+def months(db: Session, count: int, now: Optional[datetime.datetime] = None) -> List[Dict[str, Any]]:
+    """Availability per calendar month in Jakarta, oldest first. None in a month without checks."""
+    first = ((now or datetime.datetime.utcnow()) + WIB).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    starts = [first]
+    for _ in range(count - 1):
+        starts.insert(0, (starts[0] - datetime.timedelta(days=1)).replace(day=1))
+    after = (first + datetime.timedelta(days=32)).replace(day=1)
+    existing = {row.id for row in db.query(Target.id)}
+    result = []
+    for start, end in zip(starts, starts[1:] + [after]):
+        found = buckets(db, start - WIB, int((end - start).total_seconds()), 1)
+        found = {target: item for target, item in found.items() if target in existing}
+        times = [item["ms"][0] for item in found.values() if item["ms"][0] is not None]
+        value = availability(found)
+        result.append({
+            "period": f"{start:%Y-%m}",
+            "label": f"{start:%b}",
+            "uptime_pct": None if value is None else round(value, 3),
+            "checks": sum(item["checks"] for item in found.values()),
+            "avg_response_ms": round(sum(times) / len(times), 1) if times else None,
+        })
+    return result
 
 
 # -- problems --------------------------------------------------------------------------------

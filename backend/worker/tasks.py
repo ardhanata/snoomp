@@ -43,7 +43,9 @@ from app.checkers.mongodb import check_mongodb
 from app.checkers.redis_check import check_redis
 from app.notifications import discord
 from app.redaction import silence_request_urls
+from app.services import incidents, links
 from app.services.push import overdue_error
+from app.services.settings_store import get_section
 
 silence_request_urls()
 
@@ -195,6 +197,8 @@ def trigger_alerts(
     Fan a status transition out to configured notification channels.
     Dispatches via Apprise multi-channel alert engine.
     """
+    link = links.monitor_url(target.id)
+
     # Notification channels dispatch (Apprise engine)
     try:
         from app.models.notification import Notification
@@ -237,6 +241,8 @@ def trigger_alerts(
                     body += f"\n**Error**: `{error}`"
                 if duration_s is not None:
                     body += f"\n**Downtime**: {int(duration_s)}s"
+                if link:
+                    body += f"\n**Open in Snoomp**: {link}"
 
                 monitor_info = {
                     "id": target.id,
@@ -278,6 +284,7 @@ def trigger_alerts(
             error=error,
             duration_s=duration_s,
             was_critical=_was_critical(db, target.id) if db is not None and new_status.lower() == "up" else None,
+            url=link,
         )
     except Exception as e:
         logger.error(f"Discord notification failed for {target.name}: {e}")
@@ -305,6 +312,8 @@ def trigger_alerts(
                 body += f"\n**Error**: `{error}`"
             if duration_s is not None:
                 body += f"\n**Downtime**: {int(duration_s)}s"
+            if link:
+                body += f"\n**Open in Snoomp**: {link}"
             send_apprise_notification(uris, title, body, status=new_status)
     except Exception as e:
         logger.error(f"Legacy Apprise notification failed: {e}")
@@ -388,15 +397,6 @@ def run_check_task(target_id: str):
         except Exception as exc:  # noqa: BLE001 — never drop a check over this
             logger.warning("Threshold evaluation skipped for %s: %s", target_id, exc)
 
-        # Query previous status
-        prev_hb = (
-            db.query(Heartbeat)
-            .filter_by(target_id=target_id)
-            .order_by(Heartbeat.checked_at.desc())
-            .first()
-        )
-        prev_status = prev_hb.status if prev_hb else "up" # Default assuming UP
-        
         # Record heartbeat log
         hb = Heartbeat(
             target_id=target_id,
@@ -440,69 +440,19 @@ def run_check_task(target_id: str):
                 )
                 db.add(metric_row)
                 
-        # Handle incident transitions
-        if prev_status != status:
-            now = datetime.datetime.utcnow()
-            
-            # Transition to a DOWN/Warning status
-            if status in ["down", "degraded", "warning", "critical", "off"]:
-                # Open new incident
-                incident = Incident(
-                    target_id=target_id,
-                    from_status=prev_status,
-                    to_status=status,
-                    started_at=now
-                )
-                db.add(incident)
-                db.commit()
+        # One incident and one alert per problem, after enough failed checks in a row
+        change = incidents.record_transition(
+            db, target, status, incidents.retries_of(target, get_section("defaults", db)))
+        db.commit()
+        if change:
+            trigger_alerts(
+                target, change.previous, status,
+                response_time_ms=response_time_ms,
+                error=None if status == "up" else error,
+                duration_s=change.downtime_seconds,
+                db=db,
+            )
 
-                # Send alert notifications
-                trigger_alerts(
-                    target, prev_status, status,
-                    response_time_ms=response_time_ms,
-                    error=error,
-                    db=db,
-                )
-
-            # Transition to UP (recovered)
-            elif status == "up":
-                # Find the unresolved incident
-                open_inc = (
-                    db.query(Incident)
-                    .filter_by(target_id=target_id)
-                    .filter(Incident.resolved_at.is_(None))
-                    .order_by(Incident.started_at.desc())
-                    .first()
-                )
-                downtime_s = None
-                if open_inc:
-                    open_inc.resolved_at = now
-                    if open_inc.started_at:
-                        downtime_s = (now - open_inc.started_at).total_seconds()
-
-                # Create a recovery transition record
-                recovery = Incident(
-                    target_id=target_id,
-                    from_status=prev_status,
-                    to_status=status,
-                    started_at=now,
-                    resolved_at=now
-                )
-                db.add(recovery)
-                db.commit()
-                
-                # Send recovery notifications
-                trigger_alerts(
-                    target, prev_status, status,
-                    response_time_ms=response_time_ms,
-                    duration_s=downtime_s,
-                    db=db,
-                )
-            else:
-                db.commit()
-        else:
-            db.commit()
-            
         # Broadcast WebSocket update via Redis channel
         update_payload = {
             "target_id": target_id,

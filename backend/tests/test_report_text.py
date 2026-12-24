@@ -28,11 +28,12 @@ def test_utilization_report(has_metrics):
 
 
 def test_fleet_and_executive_reports():
-    monitors = [{"name": NASTY, "host": NASTY, "type": "ssh", "status": "down", "enabled": True, "uptime_24h": 10,
+    monitors = [{"name": NASTY, "host": NASTY, "type": "ssh", "status": "down", "enabled": True, "availability": 10,
                  "response_time_ms": 5, "tags": [NASTY]}]
     incidents = [{"target_name": NASTY, "from_status": NASTY, "to_status": NASTY, "started_at": "2026-12-01T00:00:00Z"}]
-    assert _is_pdf(pdf.build_fleet_report(monitors, incidents, 99.9))
-    assert _is_pdf(pdf.build_executive_report(monitors, None, 99.9))
+    hcp = [{"id": "h", "name": NASTY, "problems": [{"state": "critical", "name": NASTY, "text": NASTY}] * 20}]
+    assert _is_pdf(pdf.build_fleet_report(monitors, incidents, 99.9, NASTY, hcp=hcp))
+    assert _is_pdf(pdf.build_executive_report(monitors, {"hcp": hcp}, 99.9))
 
 
 def test_hcp_reports():

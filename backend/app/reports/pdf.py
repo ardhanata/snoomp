@@ -30,7 +30,7 @@ from __future__ import annotations
 import copy
 import datetime
 from io import BytesIO
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -43,6 +43,7 @@ from reportlab.platypus import (
     Paragraph, Spacer, Table, TableStyle,
 )
 
+from app.models.target import system_of
 from app.reports.brand import Logo
 
 # Color palette constants
@@ -1073,17 +1074,49 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
     return _render(story, "Metric Utilization Report", target_name)
 
 
+#: The monitor answers, but a limit is crossed. Not an outage.
+_LIMIT = ("warning", "warn", "degraded", "critical")
+
+
+def _status_counts(mons: List[Dict[str, Any]]) -> Tuple[int, int, int, int]:
+    """Monitors that are up, above a limit, down, and paused or without data."""
+    states = [(m.get("status") or "").lower() if m.get("enabled") is not False else "off" for m in mons]
+    up, down = states.count("up"), states.count("down")
+    warn = sum(1 for s in states if s in _LIMIT)
+    return up, warn, down, len(mons) - up - warn - down
+
+
+def _mean_availability(mons: List[Dict[str, Any]]) -> Optional[float]:
+    known = [m["availability"] for m in mons if m.get("availability") is not None]
+    return sum(known) / len(known) if known else None
+
+
+def _hcp_section(hcp: Optional[List[Dict[str, Any]]]) -> List:
+    """Problems of the HCP storage. Nothing if Snoomp does not watch any HCP."""
+    if not hcp:
+        return []
+    problems = [p for endpoint in hcp for p in endpoint["problems"]]
+    story = _section("HCP storage", f"{len(problems)} problems" if problems else "")
+    if not problems:
+        return story + [Paragraph("No problems with quotas, nodes or data.", S_BODY), Spacer(1, 12)]
+    rows = [[
+        _cell(p["name"], bold=True), _cell(p["state"].upper(), 7.5, RED if p["state"] == "critical" else AMBER, bold=True),
+        _cell(p["text"], 7.5, MUTED),
+    ] for p in problems[:15]]
+    if len(problems) > 15:
+        rows.append([_cell(f"and {len(problems) - 15} more"), _cell(""), _cell("")])
+    return story + [_table(["Name", "State", "Details"], rows,
+                           [CONTENT_W * 0.38, CONTENT_W * 0.14, CONTENT_W * 0.48]), Spacer(1, 12)]
+
+
 def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str, Any]],
-                       sla_target: float = 99.9, scope: str = "All monitors") -> bytes:
+                       sla_target: float = 99.9, scope: str = "All monitors",
+                       period: str = "the last 24 hours", hcp: Optional[List[Dict[str, Any]]] = None) -> bytes:
     mons = monitors or []
-    up = sum(1 for m in mons if (m.get("status") or "").lower() == "up")
-    down = sum(1 for m in mons if (m.get("status") or "").lower() in ("down", "critical"))
-    warn = sum(1 for m in mons if (m.get("status") or "").lower() in ("warning", "warn"))
-    off = max(0, len(mons) - up - down - warn)
+    up, warn, down, off = _status_counts(mons)
 
     enabled = [m for m in mons if m.get("enabled") is not False]
-    ups = [m.get("uptime_24h") if m.get("uptime_24h") is not None else 100 for m in enabled]
-    avg_uptime = sum(ups) / len(ups) if ups else 100.0
+    avg_uptime = _mean_availability(enabled)
 
     lats = [m.get("response_time_ms") for m in mons if (m.get("response_time_ms") or 0) > 0]
     avg_lat = sum(lats) / len(lats) if lats else None
@@ -1094,77 +1127,80 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
         [f"{len(mons)} monitors", f"Generated {datetime.datetime.now():%d %b %Y, %H:%M}"],
     )
 
-    story += [VerdictBand(avg_uptime, sla_target, "the last 24 hours", CONTENT_W), Spacer(1, 12)]
+    if avg_uptime is not None:
+        story += [VerdictBand(avg_uptime, sla_target, period, CONTENT_W), Spacer(1, 12)]
 
     story += [_kpis([
         ("Monitors", fmt_num(len(mons)), f"{len(enabled)} enabled · {len(mons) - len(enabled)} paused", None),
         ("Operational", fmt_num(up), f"{(up / len(mons) * 100 if mons else 100):.1f}% of fleet", GREEN),
         ("Impaired", fmt_num(down + warn),
-         f"{down} down · {warn} degraded", RED if down else (AMBER if warn else None)),
+         f"{down} down · {warn} above a limit", RED if down else (AMBER if warn else None)),
         ("Avg response", fmt_num(avg_lat, " ms"), f"{len(lats)} reporting", None),
     ]), Spacer(1, 14)]
 
     story += _section("Fleet composition")
     story += [
-        DistBar([(up, GREEN, "Up"), (warn, AMBER, "Degraded"),
+        DistBar([(up, GREEN, "Up"), (warn, AMBER, "Above a limit"),
                  (down, RED, "Down"), (off, OFF, "Paused")], CONTENT_W),
         Spacer(1, 3),
         Paragraph(
-            f"Up {up} · Degraded {warn} · Down {down} · Paused {off}", S_SMALL),
+            f"Up {up} · Above a limit {warn} · Down {down} · Paused {off}", S_SMALL),
         Spacer(1, 12),
     ]
 
     breaching = sorted(
-        [m for m in enabled if (m.get("uptime_24h") if m.get("uptime_24h") is not None else 100) < sla_target],
-        key=lambda m: m.get("uptime_24h") or 0,
+        [m for m in enabled if m.get("availability") is not None and m["availability"] < sla_target],
+        key=lambda m: m.get("availability") or 0,
     )
     if breaching:
         story += _section("Below SLA target", f"{len(breaching)} of {len(enabled)} enabled monitors")
         rows = [[
             _cell(m.get("name") or "—", bold=True),
             _cell(m.get("host") or "—", 7.5, MUTED),
-            _cell(f"{(m.get('uptime_24h') or 0):.2f}%", bold=True,
-                  colour=RED if (m.get("uptime_24h") or 0) < sla_target - 1 else AMBER),
-            _cell(f"−{sla_target - (m.get('uptime_24h') or 0):.2f}", 7.5, MUTED),
+            _cell(f"{(m.get('availability') or 0):.2f}%", bold=True,
+                  colour=RED if (m.get("availability") or 0) < sla_target - 1 else AMBER),
+            _cell(f"−{sla_target - (m.get('availability') or 0):.2f}", 7.5, MUTED),
         ] for m in breaching]
-        story += [_table(["Monitor", "Host", "Uptime 24h", "Shortfall"], rows,
+        story += [_table(["Monitor", "Host", "Availability", "Shortfall"], rows,
                          [CONTENT_W * 0.32, CONTENT_W * 0.38, CONTENT_W * 0.15, CONTENT_W * 0.15],
                          {2: "RIGHT", 3: "RIGHT"}), Spacer(1, 12)]
 
     def rank(m):
         s = (m.get("status") or "").lower()
-        return (0 if s in ("down", "critical") else 1 if s in ("warning", "warn")
-                else 3 if s == "up" else 2, m.get("uptime_24h") or 0)
+        return (0 if s == "down" else 1 if s in _LIMIT
+                else 3 if s == "up" else 2, m.get("availability") or 0)
 
     story += _section("All monitors", "worst first")
     rows = []
     for m in sorted(mons, key=rank):
         s = (m.get("status") or "unknown").lower()
-        col = GREEN if s == "up" else RED if s in ("down", "critical") else AMBER if s in ("warning", "warn") else OFF
+        col = GREEN if s == "up" else RED if s == "down" else AMBER if s in _LIMIT else OFF
         rows.append([
             _cell(m.get("name") or "—", bold=True),
             _cell(m.get("host") or "—", 7.5, MUTED),
             _cell(str(m.get("type") or "").upper(), 7, MUTED),
             _cell(s.upper(), 7.5, col, bold=True),
-            _cell(f"{m['uptime_24h']:.2f}%" if m.get("uptime_24h") is not None else "—"),
+            _cell(f"{m['availability']:.2f}%" if m.get("availability") is not None else "—"),
             _cell(f"{m['response_time_ms']:,.0f} ms" if (m.get("response_time_ms") or 0) > 0 else "—"),
         ])
     story += [_table(
-        ["Monitor", "Host", "Type", "Status", "Uptime 24h", "Response"], rows,
+        ["Monitor", "Host", "Type", "Status", "Availability", "Response"], rows,
         [CONTENT_W * 0.24, CONTENT_W * 0.26, CONTENT_W * 0.09, CONTENT_W * 0.12,
          CONTENT_W * 0.14, CONTENT_W * 0.15],
         {4: "RIGHT", 5: "RIGHT"},
     ), Spacer(1, 12)]
 
+    story += _hcp_section(hcp)
+
     story += _section("Recent incidents", f"{len(incidents)} most recent" if incidents else "")
     if not incidents:
-        story += [Paragraph("No state changes recorded in the retained window.", S_BODY)]
+        story += [Paragraph("No incidents in this period.", S_BODY)]
     else:
         rows = []
         for inc in incidents:
             ts = _parse(inc.get("started_at"))
             to_s = (inc.get("to_status") or "").lower()
-            col = GREEN if to_s == "up" else RED if to_s in ("down", "critical") else AMBER
+            col = GREEN if to_s == "up" else RED if to_s == "down" else AMBER
             rows.append([
                 _cell(inc.get("target_name") or "—", bold=True),
                 # hexval() returns '0xrrggbb'; the inline markup parser wants
@@ -1180,22 +1216,15 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
 
 
 def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[Dict[str, Any]],
-                           sla_target: float = 99.9) -> bytes:
+                           sla_target: float = 99.9, period: str = "the last 30 days") -> bytes:
     mons = monitors or []
-    up = sum(1 for m in mons if (m.get("status") or "").lower() == "up")
-    down = sum(1 for m in mons if (m.get("status") or "").lower() in ("down", "critical"))
-    warn = sum(1 for m in mons if (m.get("status") or "").lower() in ("warning", "warn"))
-    off = max(0, len(mons) - up - down - warn)
-    current = (up / len(mons) * 100) if mons else 100.0
+    up, warn, down, off = _status_counts(mons)
+    active = [m for m in mons if m.get("enabled") is not False]
+    current = _mean_availability(active)
 
-    domains: Dict[str, Dict[str, int]] = {}
-    for m in mons:
-        tags = m.get("tags") or []
-        key = (tags[0] if tags else "core").upper()
-        d = domains.setdefault(key, {"total": 0, "up": 0})
-        d["total"] += 1
-        if (m.get("status") or "").lower() == "up":
-            d["up"] += 1
+    domains: Dict[str, List[Dict[str, Any]]] = {}
+    for m in active:
+        domains.setdefault((system_of(m.get("tags")) or "No system").upper(), []).append(m)
 
     buckets = (sla_trend or {}).get("buckets") or []
     observed = [b for b in buckets if b.get("uptime_pct") is not None]
@@ -1205,14 +1234,15 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
     story: List = []
     story += _masthead(
         "Executive Summary", "Service Availability",
-        f"{len(mons)} monitored endpoints across {len(domains)} service domains",
+        f"{len(mons)} monitored endpoints across {len(domains)} systems",
         [
             f"{(sla_trend or {}).get('covered_months', 0)} of {(sla_trend or {}).get('months', 6)} months recorded",
             f"Generated {datetime.datetime.now():%d %b %Y, %H:%M}",
         ],
     )
 
-    story += [VerdictBand(current, sla_target, "the current period", CONTENT_W), Spacer(1, 12)]
+    if current is not None:
+        story += [VerdictBand(current, sla_target, period, CONTENT_W), Spacer(1, 12)]
 
     story += [_kpis([
         ("Period average", f"{period_avg:.2f}%" if period_avg is not None else "—",
@@ -1220,17 +1250,17 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
          None if period_avg is None else (GREEN if period_avg >= sla_target else AMBER)),
         ("Mean time to recovery", f"{fmt_num(mttr)} min" if mttr is not None else "—",
          f"{((sla_trend or {}).get('mttr') or {}).get('sample_size', 0)} incidents", None),
-        ("Impaired now", fmt_num(down + warn), f"{down} down · {warn} degraded",
+        ("Impaired now", fmt_num(down + warn), f"{down} down · {warn} above a limit",
          RED if down else (AMBER if warn else None)),
-        ("Service domains", fmt_num(len(domains)), f"{len(mons)} endpoints", None),
+        ("Systems", fmt_num(len(domains)), f"{len(mons)} endpoints", None),
     ]), Spacer(1, 14)]
 
     story += _section("Fleet composition")
     story += [
-        DistBar([(up, GREEN, "Operational"), (warn, AMBER, "Degraded"),
+        DistBar([(up, GREEN, "Operational"), (warn, AMBER, "Above a limit"),
                  (down, RED, "Down"), (off, OFF, "Paused")], CONTENT_W),
         Spacer(1, 3),
-        Paragraph(f"Operational {up} · Degraded {warn} · Down {down} · Paused {off}", S_SMALL),
+        Paragraph(f"Operational {up} · Above a limit {warn} · Down {down} · Paused {off}", S_SMALL),
         Spacer(1, 12),
     ]
 
@@ -1259,17 +1289,19 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
                          [CONTENT_W * 0.25, CONTENT_W * 0.25, CONTENT_W * 0.25, CONTENT_W * 0.25],
                          {1: "RIGHT", 2: "RIGHT", 3: "RIGHT"}), Spacer(1, 12)]
 
-    story += _section("Domain breakdown", "lowest availability first")
+    story += _hcp_section((sla_trend or {}).get("hcp"))
+
+    story += _section("Systems", f"lowest availability first, {period}")
     rows = []
-    for name, d in sorted(domains.items(), key=lambda kv: kv[1]["up"] / max(1, kv[1]["total"])):
-        pct = d["up"] / d["total"] * 100 if d["total"] else 100
+    for name, members in sorted(domains.items(), key=lambda kv: (_mean_availability(kv[1]) or 0, kv[0])):
+        pct = _mean_availability(members)
         rows.append([
             _cell(name, bold=True),
-            _cell(str(d["up"])),
-            _cell(str(d["total"]), colour=MUTED),
-            _cell(f"{pct:.2f}%", bold=True, colour=status_colour(pct, sla_target)),
+            _cell(str(sum(1 for m in members if (m.get("status") or "").lower() == "down"))),
+            _cell(str(len(members)), colour=MUTED),
+            _cell(f"{pct:.2f}%" if pct is not None else "No data", bold=True, colour=status_colour(pct, sla_target)),
         ])
-    story += [_table(["Domain", "Healthy", "Total", "Availability"], rows,
+    story += [_table(["System", "Down now", "Monitors", "Availability"], rows,
                      [CONTENT_W * 0.40, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.24],
                      {1: "RIGHT", 2: "RIGHT", 3: "RIGHT"})]
 

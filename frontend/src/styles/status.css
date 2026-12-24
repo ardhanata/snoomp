@@ -12,7 +12,7 @@
 .status-now.is-up { border-color: var(--up); }
 .status-now.is-down { border-color: var(--down); }
 .status-now.is-degraded { border-color: var(--warn); }
-.status-now h1 { display: flex; align-items: center; gap: 16px; font-size: 44px; font-weight: 700; letter-spacing: -0.03em; }
+.status-now h1 { display: flex; align-items: center; gap: 16px; font-size: 44px; font-weight: 700; letter-spacing: -0.02em; word-spacing: 0.08em; }
 .status-now h1 svg { flex: none; width: 40px; height: 40px; }
 .status-now p { font-size: 16px; }
 .status-now .status-updated { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }

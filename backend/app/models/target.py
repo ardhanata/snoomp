@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from typing import Any, List
+from typing import Any, List, Optional
 from sqlalchemy import Column, String, Integer, Boolean, DateTime, JSON
 from sqlalchemy.orm import validates
 from app.database import Base
@@ -26,6 +26,16 @@ def normalize_tags(raw_tags: Any) -> List[str]:
                 seen.add(clean)
                 result.append(clean)
     return result
+
+
+#: Tags that say where a monitor is or which stage it serves, not to which system it belongs.
+_NOT_A_SYSTEM = frozenset({
+    "dc", "drc", "prod", "production", "staging", "stag", "dev", "development", "test", "uat"})
+
+
+def system_of(tags: Any) -> Optional[str]:
+    """The system of a monitor: its first tag that is not a site or an environment. Same rule as the pages."""
+    return next((t for t in normalize_tags(tags) if t not in _NOT_A_SYSTEM), None)
 
 
 class Target(Base):

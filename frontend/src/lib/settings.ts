@@ -43,6 +43,7 @@ export interface DefaultsSettings {
   monitor_type: string;
   environment_tag: string;
   retention_days: number;
+  public_url: string;
 }
 
 export interface AppearanceSettings {
@@ -72,7 +73,7 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
   discord: { enabled: false, webhook_critical: '', webhook_warning: '', oncall_role_id: '' },
   defaults: {
     check_interval: 60, retries: 0, request_timeout: 10,
-    monitor_type: 'http', environment_tag: '', retention_days: 90,
+    monitor_type: 'http', environment_tag: '', retention_days: 90, public_url: '',
   },
   appearance: { chart_1: '#8b5cf6', chart_2: '#06b6d4', chart_3: '#ec4899', tag_colors: {} },
 };
@@ -186,3 +187,7 @@ export function applyAppearance(appearance: AppearanceSettings) {
     root.style.setProperty('--c3', appearance.chart_3);
   }
 }
+
+/** Choices for the number of failed checks in a row before an alert. The server stores one less, as `retries`. */
+export const FAILED_CHECKS = [1, 2, 3, 4, 5, 6, 8, 11];
+export const failedChecks = (count: number) => (count === 1 ? 'the first failed check' : `${count} failed checks in a row`);

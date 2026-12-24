@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -95,6 +96,15 @@ class DefaultsSettings(BaseModel):
     monitor_type: str = "http"
     environment_tag: str = ""
     retention_days: int = Field(default=90, ge=1, le=3650)
+    public_url: str = Field(default="", max_length=200)
+
+    @field_validator("public_url")
+    @classmethod
+    def _address(cls, value: str):
+        value = (value or "").strip().rstrip("/")
+        if value and not re.fullmatch(r"https?://[^\s/?#@]+(/[^\s?#]*)?", value):
+            raise ValueError("The address must start with http:// or https://")
+        return value
 
 
 class AppearanceSettings(BaseModel):

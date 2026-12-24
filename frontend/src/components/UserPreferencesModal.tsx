@@ -14,6 +14,7 @@ import { NotificationDialog, NotificationItem } from './NotificationDialog';
 import {
   DEFAULT_SETTINGS, InstanceSettings, REDACTED,
   fetchSettings, saveSettings, testDiscord, parseDecimal,
+  FAILED_CHECKS, failedChecks,
 } from '../lib/settings';
 
 export interface SlaConfig {
@@ -1134,8 +1135,6 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       v => setDefaults(d => ({ ...d, check_interval: Number(parseDecimal(v) ?? 0) })), { suffix: 'seconds', placeholder: '60' })}
                     {numberField('pref-def-timeout', 'Request timeout', String(defaults.request_timeout),
                       v => setDefaults(d => ({ ...d, request_timeout: Number(parseDecimal(v) ?? 0) })), { suffix: 'seconds', placeholder: '10' })}
-                    {numberField('pref-def-retries', 'Retries before down', String(defaults.retries),
-                      v => setDefaults(d => ({ ...d, retries: Number(parseDecimal(v) ?? 0) })), { placeholder: '0', hint: '0: alert at the first failure' })}
                     <div>
                       <label htmlFor="pref-def-type" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
                         Default monitor type
@@ -1166,6 +1165,42 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     {numberField('pref-def-retention', 'Heartbeat retention', String(defaults.retention_days),
                       v => setDefaults(d => ({ ...d, retention_days: Number(parseDecimal(v) ?? 0) })), { suffix: 'days', placeholder: '90' })}
                   </div>
+                </fieldset>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Links in alerts
+                  </legend>
+                  <label htmlFor="pref-def-url" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                    Address of Snoomp
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <input id="pref-def-url" type="url" autoComplete="off" spellCheck={false} disabled={!canEdit} value={defaults.public_url ?? ''}
+                      placeholder={`Example: ${window.location.origin}`} style={{ ...field, flex: '1 1 240px', width: 'auto' }}
+                      onChange={e => setDefaults(d => ({ ...d, public_url: e.target.value }))} />
+                    {canEdit && defaults.public_url !== window.location.origin ? (
+                      <button type="button" className="secondary" onClick={() => setDefaults(d => ({ ...d, public_url: window.location.origin }))}>Use this address</button>
+                    ) : null}
+                  </div>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
+                    Each alert gets a link to its monitor or HCP endpoint. An empty field gives no link.
+                  </p>
+                </fieldset>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Alert delay
+                  </legend>
+                  <label htmlFor="pref-def-retries" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                    Send an alert after
+                  </label>
+                  <select id="pref-def-retries" disabled={!canEdit} value={defaults.retries} style={{ ...field, maxWidth: '320px' }}
+                    onChange={e => setDefaults(d => ({ ...d, retries: Number(e.target.value) }))}>
+                    {FAILED_CHECKS.map(n => <option key={n} value={n - 1}>{failedChecks(n)}</option>)}
+                  </select>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
+                    This applies to all monitors without their own number. A recovery alert is sent at once.
+                  </p>
                 </fieldset>
 
                 <fieldset style={{ ...card, border: `1px solid ${thresholdError ? 'var(--color-down)' : 'var(--border)'}` }}>

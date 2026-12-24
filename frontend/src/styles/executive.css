@@ -1,0 +1,67 @@
+/* Executive summary. The order is that of the Core System page: status, systems, trends. */
+.exec { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1920px; margin: 0 auto; padding: 24px; }
+.exec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; padding-bottom: 8px; }
+.exec-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+.exec-head p { min-height: 20px; margin-top: 4px; color: var(--muted); }
+.exec-quarter { align-self: center; padding: 0 4px 0 12px; font-size: 12px; color: var(--muted); }
+
+.exec-tag { flex: none; display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.exec-tag.is-normal { color: var(--up); background: rgba(var(--up-rgb), 0.12); }
+.exec-tag.is-warning { color: var(--bg); background: var(--warn); }
+.exec-tag.is-critical { color: var(--bg); background: var(--down); }
+.exec-tag.is-unknown { color: var(--muted); background: var(--surface-hover); }
+
+/* Neutral on purpose: one system with a problem must not paint the whole service red. */
+.exec-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 64px; padding: 12px 20px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 16px; }
+.exec-lead { color: var(--muted); font-weight: 600; }
+.exec-word { font-size: 24px; color: var(--up); }
+.exec-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+.exec-tags .exec-tag { min-height: 32px; padding: 0 12px; font-size: 16px; }
+.exec-count { padding-left: 20px; border-left: 1px solid var(--border); color: var(--muted); }
+.exec-result { margin-left: auto; color: var(--muted); }
+.exec-result strong { color: var(--text); }
+
+.exec-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)); gap: 16px; }
+.exec-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 20px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: 14px; font-weight: 400; color: var(--text); text-align: left; }
+button.exec-card { cursor: pointer; transition: border-color var(--t-fast), background-color var(--t-fast); }
+button.exec-card:hover { background: var(--panel2); border-color: var(--border-hover); }
+.exec-card.is-main { border-top: 4px solid var(--accent); padding-top: 17px; }
+.exec-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.exec-card-name { min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exec-card-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 36px; font-weight: 700; line-height: 40px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.exec-card-figure .is-below { color: var(--warn); }
+.exec-change { font-size: 12px; font-weight: 600; line-height: 16px; letter-spacing: 0; color: var(--muted); }
+.exec-change.is-better { color: var(--up); }
+.exec-change.is-worse { color: var(--down); }
+.exec-budget { display: flex; flex-direction: column; gap: 8px; }
+.exec-budget-bar { position: relative; height: 12px; background: var(--track); border-radius: 4px; overflow: hidden; }
+.exec-budget-bar i { display: block; height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; }
+.exec-budget-bar .is-near { background: var(--warn); }
+.exec-budget-bar .is-over { background: var(--down); }
+/* Where the allowance ended */
+.exec-budget-bar b { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: var(--panel); }
+.exec-budget-text { font-size: 12px; color: var(--muted); }
+.exec-budget-text strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.exec-card .strip { height: 20px; }
+.exec-card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; font-size: 12px; color: var(--muted); }
+
+.exec-trends { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+.exec-trend .fleet-chart, .exec-trend .fleet-chart svg { height: 120px; }
+.exec-ends { display: flex; justify-content: space-between; margin: -4px 0 0 56px; font-size: 12px; color: var(--muted); }
+.exec-line-before { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.exec-line-sla { fill: none; stroke: var(--warn); stroke-width: 1; }
+.strip-legend .exec-key-before { height: 0; border-top: 2px dashed var(--muted); border-radius: 0; }
+.strip-legend .exec-key-sla { height: 1px; background: var(--warn); }
+
+.exec-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.exec-row .fleet-number { gap: 12px; }
+.exec-row:disabled { opacity: 1; cursor: default; }
+.exec-link { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-weight: 600; color: var(--accent-text); }
+.exec-core { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 24px; list-style: none; }
+.exec-core li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-weight: 600; }
+
+@media (max-width: 760px) {
+  .exec { padding: 16px; }
+  .exec-count { padding-left: 0; border-left: 0; }
+  .exec-result { margin-left: 0; }
+}

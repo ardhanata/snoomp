@@ -4,12 +4,16 @@ import { Bell, Plus, X } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
 import NotificationDialog, { NotificationItem } from './NotificationDialog';
+import { FAILED_CHECKS, failedChecks } from '../lib/settings';
+import { formatDuration } from '../utils/time';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, SITE_TAGS, isSiteTag } from '../utils/tags';
 
 interface MonitorModalProps {
   isOpen: boolean;
   /** Fleet-wide thresholds, shown as the placeholder for each blank field. */
   globalThresholds?: Partial<Record<string, number | null>>;
+  /** General number of failed checks before an alert, less one. */
+  globalRetries?: number;
   onClose: () => void;
   onSave: (data: any) => void;
   editingMonitor?: any;
@@ -21,6 +25,7 @@ interface MonitorModalProps {
 const MonitorModal: React.FC<MonitorModalProps> = ({ 
   isOpen, 
   globalThresholds = {},
+  globalRetries = 0,
   onClose, 
   onSave, 
   editingMonitor,
@@ -51,6 +56,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   /* Per-monitor alarm overrides. Kept as strings so "" reads as "inherit the
      fleet value" rather than being coerced to 0. */
   const [thresholds, setThresholds] = useState<Record<string, string>>({});
+  /** '' uses the general number. */
+  const [retries, setRetries] = useState('');
   
   const [appriseUri, setAppriseUri] = useState('');
   const [availableNotifications, setAvailableNotifications] = useState<NotificationItem[]>([]);
@@ -177,6 +184,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         ),
       );
       
+      setRetries(cfg.retries === null || cfg.retries === undefined ? '' : String(cfg.retries));
+
       const alerts = cfg.notifications || [];
       if (alerts.length > 0) {
         const primary = alerts[0];
@@ -205,6 +214,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setDbConnStr('');
       setDbQuery('SELECT 1');
       setThresholds({});
+      setRetries('');
       setAppriseUri('');
     }
 
@@ -447,6 +457,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     if (Object.keys(thresholdOverrides).length > 0) {
       base_config_json.thresholds = thresholdOverrides;
     }
+    if (retries !== '') base_config_json.retries = Number(retries);
     if (type === 'http') {
       base_config_json.scheme = scheme;
       base_config_json.method = method;
@@ -512,6 +523,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       onSave(payload);
     }
   };
+
+  const waitSeconds = Number(retries === '' ? globalRetries : retries) * Number(checkInterval);
 
   // Guard must remain after all hooks to prevent conditional render violations
   if (!isOpen) return null;
@@ -851,6 +864,19 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               )}
             </div>
           )}
+
+          <div className="form-group">
+            <label htmlFor="monitor-retries">Send an alert after</label>
+            <select id="monitor-retries" value={retries} onChange={e => setRetries(e.target.value)}>
+              <option value="">Use Preferences: {failedChecks(globalRetries + 1)}</option>
+              {FAILED_CHECKS.map(n => <option key={n} value={n - 1}>{failedChecks(n)}</option>)}
+            </select>
+            {waitSeconds > 0 ? (
+              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                The alert comes about {formatDuration(waitSeconds * 1000)} after the first failed check.
+              </p>
+            ) : null}
+          </div>
 
           {/* ── Per-monitor alarm thresholds ──
               Blank means inherit the fleet value shown in the placeholder, so

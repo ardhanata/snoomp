@@ -134,3 +134,20 @@ def _record_loop(collector, store, config):
                 last_seen.update(seen_now)
         except Exception as exc:  # noqa: BLE001 — dicoba lagi menit berikutnya
             logger.warning("Core System: pencatatan riwayat gagal: %s: %s", type(exc).__name__, exc)
+
+
+def status_now():
+    """Status of each Core System for other pages, in the words of AppMan. Empty when it is not set up."""
+    body = payload(since=0)
+    data = body.get("data")
+    if not data:
+        return []
+
+    def state(card):
+        if body.get("stale") or not card["total"]:
+            return "unknown"
+        if card["down"] or card["critical"]:
+            return "critical"
+        return "warning" if card["warning"] or card["unknown"] else "normal"
+
+    return [{"name": card["name"], "state": state(card)} for card in data["systems"]]

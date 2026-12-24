@@ -181,6 +181,8 @@ class DiscordAlert:
     uptime_30d: float | None = None
     #: For a recovery: whether the monitor was down at any point since it was last up.
     was_critical: bool | None = None
+    #: Page in Snoomp that shows the problem.
+    url: str | None = None
     occurred_at: str = field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
     )
@@ -253,6 +255,8 @@ class DiscordAlert:
             "timestamp": self.occurred_at,
             "footer": {"text": "Snoomp"},
         }
+        if self.url:
+            embed["url"] = self.url
         if self.error:
             embed["description"] = _clip(f"```{self.error}```", MAX_DESCRIPTION)
         return embed
@@ -527,6 +531,7 @@ def notify_status_change(
     error: str | None = None,
     duration_s: float | None = None,
     was_critical: bool | None = None,
+    url: str | None = None,
 ) -> bool:
     """Build and queue an alert from a status transition. Never raises."""
     try:
@@ -542,6 +547,7 @@ def notify_status_change(
             error=error,
             duration_s=duration_s,
             was_critical=was_critical,
+            url=url,
         ))
     except Exception as exc:
         logger.error("Discord notification failed for %s: %s", target_name, exc)

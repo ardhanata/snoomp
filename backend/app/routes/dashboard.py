@@ -11,11 +11,12 @@ from typing import List, Optional, Dict, Any
 from app.database import get_db
 from app.models.target import Target
 from app.models.heartbeat import Heartbeat
+from app.models.heartbeat_hour import HeartbeatHour
 from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
-from app.services import history, watchdog
+from app.services import executive, hcp_sync, history, incidents, watchdog
 from app.services.dashboard import latest_resources, recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
@@ -173,87 +174,36 @@ def get_target_metrics(target_id: str, hours: int = 24, db: Session = Depends(ge
         })
     return result
 
-def _month_starts(count: int, now: datetime.datetime) -> List[datetime.datetime]:
-    """The first instant of each of the last `count` months, oldest first."""
-    anchor = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    starts = []
-    for _ in range(count):
-        starts.append(anchor)
-        # Step back one month by landing on the previous month's last day.
-        anchor = (anchor - datetime.timedelta(days=1)).replace(day=1)
-    return list(reversed(starts))
-
-
 @router.get("/sla-trend", dependencies=[Depends(require_viewer)])
 def get_sla_trend(months: int = 6, db: Session = Depends(get_db)):
     """
-    Fleet-wide availability per calendar month.
+    Availability of the fleet per calendar month and over the last 30 days, and the problems of HCP.
 
-    Aggregated in SQL rather than client-side on purpose: at a 60s interval,
-    52 monitors over six months is roughly 13 million heartbeats. The old
-    Executive chart sidestepped this by hardcoding five of its six data points.
-
-    Months with no heartbeats return `uptime_pct: null` so the UI can render a
-    gap instead of implying 0% availability for a period that predates the
-    deployment.
+    A month without checks has `uptime_pct: null`, so the page can show a gap and not 0%.
     """
-    months = max(1, min(months, 24))
-    now = datetime.datetime.utcnow()
-    starts = _month_starts(months, now)
-    window_start = starts[0]
+    months = max(1, min(months, 13))
 
-    # date_trunc is Postgres-only; SQLite dev databases need strftime.
-    if db.bind.dialect.name == "postgresql":
-        bucket = func.to_char(func.date_trunc("month", Heartbeat.checked_at), "YYYY-MM")
-    else:
-        bucket = func.strftime("%Y-%m", Heartbeat.checked_at)
+    def load() -> Dict[str, Any]:
+        now = datetime.datetime.utcnow()
+        buckets = history.months(db, months, now)
+        active = {row.id for row in db.query(Target.id).filter(Target.enabled.is_(True))}
+        recent = {t: item for t, item in history.period(db, 720, now).items() if t in active}
+        current = history.availability(recent)
+        first = db.query(func.min(HeartbeatHour.hour)).scalar()
+        return {
+            "months": months,
+            "buckets": buckets,
+            "first_heartbeat_at": first.isoformat() + "Z" if first else None,
+            "covered_months": sum(1 for b in buckets if b["checks"] > 0),
+            "last_30_days": {
+                "availability": None if current is None else round(current, 3),
+                "monitors": {t: round(history.availability({t: item}), 3) for t, item in recent.items()},
+            },
+            "mttr": _fleet_mttr(db, now - datetime.timedelta(days=30)),
+            "hcp": hcp_sync.overview(db, now),
+        }
 
-    rows = (
-        db.query(
-            bucket.label("period"),
-            func.count(Heartbeat.id).label("checks"),
-            func.sum(
-                case((Heartbeat.status.in_(("down", "critical")), 1), else_=0)
-            ).label("down_checks"),
-            func.avg(Heartbeat.response_time_ms).label("avg_ms"),
-        )
-        .filter(Heartbeat.checked_at >= window_start)
-        .group_by(bucket)
-        .all()
-    )
-    by_period = {r.period: r for r in rows}
-
-    earliest = db.query(func.min(Heartbeat.checked_at)).scalar()
-
-    buckets = []
-    for start in starts:
-        period = start.strftime("%Y-%m")
-        row = by_period.get(period)
-        checks = int(row.checks) if row else 0
-        if checks > 0:
-            down = int(row.down_checks or 0)
-            uptime = round(((checks - down) / checks) * 100, 3)
-            avg_ms = round(float(row.avg_ms), 1) if row.avg_ms is not None else None
-        else:
-            uptime, avg_ms = None, None
-
-        buckets.append({
-            "period": period,
-            "label": start.strftime("%b"),
-            "uptime_pct": uptime,
-            "checks": checks,
-            "avg_response_ms": avg_ms,
-        })
-
-    return {
-        "months": months,
-        "buckets": buckets,
-        # Lets the UI say "3 months of data" instead of drawing empty months
-        # as though availability were unknown for a reason.
-        "first_heartbeat_at": earliest.isoformat() + "Z" if earliest else None,
-        "covered_months": sum(1 for b in buckets if b["checks"] > 0),
-        "mttr": _fleet_mttr(db, window_start),
-    }
+    return history.cached(("sla-trend", months), 45, load)
 
 
 def _fleet_mttr(db: Session, since: datetime.datetime) -> Dict[str, Any]:
@@ -269,7 +219,7 @@ def _fleet_mttr(db: Session, since: datetime.datetime) -> Dict[str, Any]:
         .filter(
             Incident.resolved_at.isnot(None),
             Incident.started_at >= since,
-            Incident.to_status.in_(("down", "critical")),
+            Incident.to_status == "down",
         )
         .all()
     )
@@ -287,11 +237,8 @@ def _fleet_mttr(db: Session, since: datetime.datetime) -> Dict[str, Any]:
     }
 
 
-#: Statuses that count as an outage. Note `critical` is included — the previous
-#: client-side calculation counted "up" as `status != 'down'`, so critical
-#: heartbeats inflated uptime while simultaneously opening an outage entry in
-#: the incident log. The two disagreed; this is the consistent definition.
-_DOWN_STATUSES = frozenset({"down", "critical"})
+#: What counts as an outage, by the rule of history.availability.
+_DOWN_STATUSES = frozenset({"down"})
 
 
 def _report_bucket_count(hours: int) -> int:
@@ -449,9 +396,20 @@ def get_fleet(hours: int = 24, db: Session = Depends(get_db)):
             "monitors": history.buckets(db, start, seconds, count, from_heartbeats=hours == 24),
             "problems": history.problems(db, start),
             "resources": latest_resources(db),
+            "hcp": hcp_sync.overview(db, now),
         }
 
     return history.cached(("fleet", hours), 45, load)
+
+
+@router.get("/executive", dependencies=[Depends(require_viewer)])
+def get_executive(period: str = "30d", db: Session = Depends(get_db)):
+    """Every system against its SLA in a period, compared with the period before."""
+    try:
+        executive.period_of(period)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return history.cached(("executive", period), 45, lambda: executive.summary(db, period))
 
 
 @router.get("/incidents", dependencies=[Depends(require_viewer)])
@@ -528,15 +486,6 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
         target, "up", 0.0, details, global_thresholds=get_section("thresholds", db)
     )
         
-    # Query previous status
-    prev_hb = (
-        db.query(Heartbeat)
-        .filter_by(target_id=target_id)
-        .order_by(Heartbeat.checked_at.desc())
-        .first()
-    )
-    prev_status = prev_hb.status if prev_hb else "up"
-    
     # Log Heartbeat
     hb = Heartbeat(
         target_id=target_id,
@@ -560,46 +509,14 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
         )
         db.add(metric_row)
         
-    # Handle Incident Transitions
-    downtime_s = None
-    if prev_status != status:
-        now = datetime.datetime.utcnow()
-        if status in ["down", "degraded", "warning", "critical"]:
-            incident = Incident(
-                target_id=target_id,
-                from_status=prev_status,
-                to_status=status,
-                started_at=now
-            )
-            db.add(incident)
-        elif status == "up":
-            open_inc = (
-                db.query(Incident)
-                .filter_by(target_id=target_id)
-                .filter(Incident.resolved_at.is_(None))
-                .order_by(Incident.started_at.desc())
-                .first()
-            )
-            if open_inc:
-                open_inc.resolved_at = now
-                if open_inc.started_at:
-                    downtime_s = (now - open_inc.started_at).total_seconds()
-            recovery = Incident(
-                target_id=target_id,
-                from_status=prev_status,
-                to_status=status,
-                started_at=now,
-                resolved_at=now
-            )
-            db.add(recovery)
-            
+    change = incidents.record_transition(db, target, status, incidents.retries_of(target, get_section("defaults", db)))
     db.commit()
 
-    if prev_status != status:
+    if change:
         # Delivery can take seconds, so the worker does it and the pushing host is not kept waiting.
         try:
             from worker.tasks import send_transition_alert_task
-            send_transition_alert_task.delay(target_id, prev_status, status, error, downtime_s)
+            send_transition_alert_task.delay(target_id, change.previous, status, error, change.downtime_seconds)
         except Exception:
             logger.exception("Could not queue alert for push target %s", target_id)
     
