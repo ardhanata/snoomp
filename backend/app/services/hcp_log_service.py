@@ -1,0 +1,427 @@
+"""
+HCP access logs: fetch the package HCP prepares and turn it into hourly traffic figures.
+
+Record layout (https://hcplogs.readthedocs.io/en/latest/45_logstructure.html):
+
+    client - user [08/Dec/2015:07:28:44 +0100] "GET /bucket/key HTTP/1.1" 200 575 tenant@hs3 166
+
+The number after the status is the size of the returned content, so uploads are not in these
+figures. The last one is the time HCP needed, in milliseconds.
+"""
+import asyncio
+import bz2
+import datetime
+import functools
+import gzip
+import heapq
+import logging
+import lzma
+import math
+import re
+import tarfile
+import tempfile
+import threading
+import uuid
+import zipfile
+from collections import Counter
+from typing import Any, BinaryIO, Dict, Iterator, Optional, Set, Tuple
+from urllib.parse import unquote
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.models.hcp import HcpTenant
+from app.models.hcp_stream import HcpLogIngestJob, HcpStreamAggregate
+from app.services.hcp_service import generate_hcp_auth_header
+
+logger = logging.getLogger(__name__)
+
+POLL_SECONDS = 10
+GIVE_UP_AFTER = datetime.timedelta(hours=1)
+ACTIVE = ("pending", "preparing", "ready", "downloading", "parsing")
+
+#: Slowest requests kept per ingest, and kinds of error kept per status.
+KEEP = 50
+KEEP_ERRORS = 10
+#: Path of Snoomp's own reachability probe, which must not count as traffic.
+PROBE_PATH = "/rest/.snoomp-probe-check"
+
+BUCKET_LIST = "(bucket list)"
+UNKNOWN_BUCKET = "(unknown bucket)"
+
+_RECORD = re.compile(
+    r'^(?P<ip>\S+) \S+ (?P<user>\S+) \[(?P<time>[^\]]+)\] '
+    r'"(?P<method>\S+) (?P<path>.*?)(?: HTTP/[\d.]+)?" '
+    r'(?P<status>\d{3}) (?P<size>\d+|-) (?P<target>\S+)(?: (?P<ms>\d+))?'
+)
+
+_running: Set[str] = set()
+_start_lock = threading.Lock()
+
+
+# -- one record ------------------------------------------------------------------------------
+@functools.lru_cache(maxsize=4096)
+def _minute(day_and_minute: str, zone: str) -> datetime.datetime:
+    local = datetime.datetime.strptime(f"{day_and_minute} {zone}", "%d/%b/%Y:%H:%M %z")
+    return local.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+
+
+def parse_time(text: str) -> datetime.datetime:
+    """'08/Dec/2015:07:28:44 +0100' as naive UTC."""
+    moment, zone = text.split(" ")
+    return _minute(moment[:17], zone) + datetime.timedelta(seconds=int(moment[18:20]))
+
+
+def _place(target: str, path: str, known: Dict[str, Set[str]]) -> Tuple[str, str]:
+    """
+    Tenant and bucket of a record.
+
+    REST and Swift log '<namespace>.<tenant>'. S3 logs only '<tenant>@hs3'; there the bucket is
+    the first part of the path.
+    """
+    name = target.split("@")[0]
+    if "." in name:
+        bucket, tenant = name.split(".", 1)
+        return tenant, bucket
+    if name in ("", "-"):
+        return "(none)", UNKNOWN_BUCKET
+    bucket = unquote(path.lstrip("/").split("/", 1)[0])
+    if not bucket:
+        return name, BUCKET_LIST
+    # With the bucket in the host name, the path starts with the object instead.
+    if known.get(name) and bucket not in known[name]:
+        return name, UNKNOWN_BUCKET
+    return name, bucket
+
+
+def parse_record(line: str, known: Optional[Dict[str, Set[str]]] = None) -> Optional[Dict[str, Any]]:
+    """One line of the HTTP gateway log, or None if it is not one."""
+    match = _RECORD.match(line)
+    if not match:
+        return None
+    try:
+        when = parse_time(match["time"])
+    except (ValueError, IndexError):
+        return None
+    # The query can hold signatures and tokens.
+    path = match["path"].split("?", 1)[0]
+    tenant, bucket = _place(match["target"], path, known or {})
+    return {
+        "time": when,
+        "client_ip": match["ip"],
+        "user": "" if match["user"] == "-" else match["user"],
+        "method": match["method"].upper(),
+        "path": path,
+        "status_code": int(match["status"]),
+        "bytes_out": int(match["size"]) if match["size"].isdigit() else 0,
+        "duration_ms": int(match["ms"] or 0),
+        "tenant_name": tenant,
+        "namespace_name": bucket,
+    }
+
+
+# -- durations -------------------------------------------------------------------------------
+def _rounded(ms: int) -> int:
+    """Two significant digits: percentiles stay within 5% and the stored counts stay small."""
+    if ms < 100:
+        return ms
+    step = 10 ** (int(math.log10(ms)) - 1)
+    return int(round(ms / step) * step)
+
+
+def percentile(counts: Counter, share: float) -> Optional[int]:
+    total = sum(counts.values())
+    if not total:
+        return None
+    seen = 0
+    for value in sorted(counts):
+        seen += counts[value]
+        if seen >= share * total:
+            return value
+    return max(counts)
+
+
+# -- the package -----------------------------------------------------------------------------
+class Traffic:
+    """Adds up records one by one, so a day of logs does not have to fit in memory."""
+
+    def __init__(self, known: Dict[str, Set[str]]) -> None:
+        self.known = known
+        self.groups: Dict[tuple, Dict[str, Any]] = {}
+        self.errors: Dict[tuple, Dict[str, Any]] = {}
+        self.slowest: list = []
+        self.records = self.unreadable = self.broken_archives = 0
+        self.first: Optional[datetime.datetime] = None
+        self.last: Optional[datetime.datetime] = None
+
+    def add_line(self, line: str) -> None:
+        if not line or line.startswith("#"):
+            return
+        record = parse_record(line, self.known)
+        if record is None:
+            self.unreadable += 1
+            return
+        path = record["path"]
+        if path == PROBE_PATH or path == "/mapi" or path.startswith("/mapi/"):
+            return
+        self.records += 1
+        when = record["time"]
+        self.first = min(self.first or when, when)
+        self.last = max(self.last or when, when)
+
+        hour = when.replace(minute=0, second=0, microsecond=0)
+        place = (record["tenant_name"], record["namespace_name"])
+        group = self.groups.setdefault(
+            (hour, *place, record["client_ip"], record["method"], record["status_code"]),
+            {"requests": 0, "bytes": 0, "ms": 0, "durations": Counter()},
+        )
+        group["requests"] += 1
+        group["bytes"] += record["bytes_out"]
+        group["ms"] += record["duration_ms"]
+        group["durations"][_rounded(record["duration_ms"])] += 1
+
+        if record["status_code"] >= 400:
+            # Not per path: a thousand failing uploads are a thousand paths and one problem.
+            error = self.errors.setdefault(
+                (*place, record["status_code"], record["method"], record["user"]), {"count": 0, "last": when})
+            error["count"] += 1
+            if when >= error["last"]:
+                error["last"], error["path"] = when, path
+
+        item = (record["duration_ms"], self.records, record)
+        if len(self.slowest) < KEEP:
+            heapq.heappush(self.slowest, item)
+        elif item[0] > self.slowest[0][0]:
+            heapq.heapreplace(self.slowest, item)
+
+    def findings(self) -> Dict[str, Any]:
+        errors = sorted(self.errors.items(), key=lambda e: -e[1]["count"])
+        # Per status, so that a few 413 are not lost behind thousands of 403.
+        kept: list = []
+        per_status: Counter = Counter()
+        for (tenant, bucket, status, method, user), error in errors:
+            per_status[status] += 1
+            if per_status[status] <= KEEP_ERRORS:
+                kept.append({
+                    "tenant_name": tenant, "namespace_name": bucket, "status_code": status, "method": method,
+                    "path": error["path"][:500], "user_name": user, "count": error["count"],
+                    "last_seen": error["last"].isoformat() + "Z",
+                })
+        slowest = [
+            {**{k: r[k] for k in ("tenant_name", "namespace_name", "client_ip", "method", "status_code",
+                                  "duration_ms", "bytes_out")},
+             "path": r["path"][:500], "time": r["time"].isoformat() + "Z"}
+            for _, _, r in sorted(self.slowest, key=lambda s: (-s[0], s[1]))
+        ]
+        return {"errors": kept, "slowest": slowest}
+
+
+_OPENERS = ((b"\x1f\x8b", gzip.open), (b"\xfd7zXZ", lzma.open), (b"BZh", bz2.open))
+
+
+def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
+    """Walk through archives inside archives down to the HTTP gateway logs."""
+    lowered = name.lower()
+    # The package also holds the logs of the management API and console, which are not data access.
+    if "mapi_gateway" in lowered or "admin_request" in lowered or depth > 6:
+        return
+    try:
+        if lowered.endswith(".zip"):
+            with zipfile.ZipFile(data) as package:
+                for member in package.infolist():
+                    if not member.is_dir():
+                        with package.open(member) as inner:
+                            _read(f"{name}/{member.filename}", inner, traffic, depth + 1)
+        elif re.search(r"\.(tar(\.\w+)?|tgz|txz)$", lowered):
+            with tarfile.open(fileobj=data, mode="r:*") as archive:
+                for entry in archive:
+                    inner = archive.extractfile(entry) if entry.isfile() else None
+                    if inner:
+                        _read(f"{name}/{entry.name}", inner, traffic, depth + 1)
+        elif "access" in lowered.rsplit("/", 1)[-1] or "request" in lowered:
+            head = data.read(6)
+            data.seek(0)
+            opener = next((o for magic, o in _OPENERS if head.startswith(magic)), None)
+            for line in (opener(data) if opener else data):
+                traffic.add_line(line.decode("utf-8", "replace").strip())
+    except (tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError, OSError, EOFError) as exc:
+        traffic.broken_archives += 1
+        logger.warning("HCP log package: %s could not be read: %s", name, exc)
+
+
+def read_package(package: BinaryIO, known: Dict[str, Set[str]]) -> Traffic:
+    traffic = Traffic(known)
+    _read("package.zip", package, traffic)
+    return traffic
+
+
+def store(db: Session, hcp_id: str, traffic: Traffic) -> None:
+    """Replace the hours the package covers, so reading the same logs twice changes nothing."""
+    if not traffic.records:
+        return
+    first_hour = min(key[0] for key in traffic.groups)
+    last_hour = max(key[0] for key in traffic.groups)
+    db.query(HcpStreamAggregate).filter(
+        HcpStreamAggregate.hcp_id == hcp_id,
+        HcpStreamAggregate.interval_start >= first_hour,
+        HcpStreamAggregate.interval_start <= last_hour,
+    ).delete(synchronize_session=False)
+    for (hour, tenant, bucket, client, method, status), group in traffic.groups.items():
+        end = min(hour + datetime.timedelta(hours=1), traffic.last + datetime.timedelta(seconds=1))
+        db.add(HcpStreamAggregate(
+            hcp_id=hcp_id, tenant_name=tenant, namespace_name=bucket, client_ip=client, http_method=method,
+            status_class=f"{status // 100}xx", status_code=status, requests_count=group["requests"],
+            bytes_out=float(group["bytes"]), duration_ms_avg=group["ms"] / group["requests"],
+            duration_counts={str(ms): n for ms, n in group["durations"].items()},
+            interval_start=hour, interval_end=end,
+        ))
+
+
+# -- the job ---------------------------------------------------------------------------------
+def _known_buckets(hcp: HcpTenant) -> Dict[str, Set[str]]:
+    known: Dict[str, Set[str]] = {}
+    for bucket in (hcp.metrics_cache or {}).get("namespaces") or []:
+        known.setdefault(bucket.get("tenant_name") or hcp.tenant_name, set()).add(bucket.get("name"))
+    return known
+
+
+def _client(hcp: HcpTenant, timeout: Any) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        base_url=f"https://{hcp.host}:{hcp.port}", verify=not hcp.ignore_tls, timeout=timeout,
+        headers={"Authorization": generate_hcp_auth_header(hcp.username, hcp.password)},
+    )
+
+
+def _reason(response: httpx.Response) -> str:
+    return response.headers.get("x-hcp-errormessage") or f"HTTP {response.status_code}"
+
+
+class IngestError(Exception):
+    """The message is shown on the page."""
+
+
+async def _package_status(client: httpx.AsyncClient) -> Dict[str, Any]:
+    response = await client.get("/mapi/logs", headers={"Accept": "application/json"})
+    if not response.is_success:
+        raise IngestError(f"HCP did not return the log status: {_reason(response)}")
+    return response.json()
+
+
+async def _prepare(client: httpx.AsyncClient, now: datetime.datetime) -> None:
+    first = (now - datetime.timedelta(days=1)).strftime("%m/%d/%Y")
+    response = await client.post(
+        "/mapi/logs/prepare",
+        headers={"Accept": "application/json", "Content-Type": "application/xml"},
+        content=f"<logDownloadPrepare><startDate>{first}</startDate>"
+                f"<endDate>{now.strftime('%m/%d/%Y')}</endDate></logDownloadPrepare>",
+    )
+    # 400 means that a package is being prepared already.
+    if not response.is_success and response.status_code != 400:
+        raise IngestError(f"HCP refused to prepare the logs: {_reason(response)}")
+
+
+async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
+    def progress(status: str, message: Optional[str] = None) -> None:
+        job.status, job.error_message = status, message
+        db.commit()
+
+    deadline = datetime.datetime.utcnow() + GIVE_UP_AFTER
+    async with _client(hcp, 15.0) as client:
+        status = await _package_status(client)
+        if not (status.get("readyForStreaming") or status.get("started") or status.get("streamingInProgress")):
+            await _prepare(client, datetime.datetime.now())
+        progress("preparing")
+        while True:
+            status = await _package_status(client)
+            if status.get("readyForStreaming") and not status.get("streamingInProgress"):
+                break
+            if status.get("error"):
+                raise IngestError("HCP reported an error while preparing the logs")
+            if datetime.datetime.utcnow() > deadline:
+                raise IngestError("HCP did not finish preparing the logs within an hour")
+            progress("preparing", "Another download of the logs is active on HCP"
+                     if status.get("streamingInProgress") else None)
+            await asyncio.sleep(POLL_SECONDS)
+
+    with tempfile.TemporaryFile() as package:
+        progress("downloading")
+        async with _client(hcp, httpx.Timeout(15.0, read=300.0)) as client:
+            async with client.stream("POST", "/mapi/logs/download", json={"content": "ACCESS"},
+                                     headers={"Accept": "application/octet-stream, application/zip"}) as response:
+                if not response.is_success:
+                    raise IngestError(f"The logs could not be downloaded: {_reason(response)}")
+                async for chunk in response.aiter_bytes(131072):
+                    package.write(chunk)
+        progress("parsing")
+        package.seek(0)
+        traffic = read_package(package, _known_buckets(hcp))
+
+    store(db, hcp.id, traffic)
+    notes = []
+    if traffic.broken_archives:
+        notes.append(f"{traffic.broken_archives} archive(s) in the package could not be read")
+    if traffic.unreadable:
+        notes.append(f"{traffic.unreadable:,} line(s) are not in the expected format")
+    if not traffic.records:
+        notes.insert(0, "The package holds no data access records")
+    job.records_processed = traffic.records
+    job.findings = traffic.findings()
+    job.completed_at = datetime.datetime.utcnow()
+    progress("completed", "; ".join(notes) or None)
+
+
+def _run(hcp_id: str, job_id: str) -> None:
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        hcp, job = db.get(HcpTenant, hcp_id), db.get(HcpLogIngestJob, job_id)
+        if hcp is None or job is None:
+            return
+        try:
+            asyncio.run(ingest(hcp, job, db))
+        except Exception as exc:  # noqa: BLE001 — shown on the page
+            db.rollback()
+            logger.warning("HCP log ingest for endpoint %s failed: %s", hcp_id, exc)
+            job.status = "failed"
+            job.error_message = str(exc) if isinstance(exc, IngestError) else f"{type(exc).__name__}: {exc}"
+            job.completed_at = datetime.datetime.utcnow()
+            db.commit()
+    except Exception:  # noqa: BLE001 — for example, the endpoint was removed meanwhile
+        logger.exception("HCP log ingest %s ended unexpectedly", job_id)
+    finally:
+        _running.discard(job_id)
+        db.close()
+
+
+def _close_interrupted(db: Session, hcp_id: str) -> None:
+    """A job whose thread is gone was cut off by a restart."""
+    for job in db.query(HcpLogIngestJob).filter(
+        HcpLogIngestJob.hcp_id == hcp_id, HcpLogIngestJob.status.in_(ACTIVE),
+    ):
+        if job.id not in _running:
+            job.status = "failed"
+            job.error_message = "Interrupted by a restart of Snoomp. Start it again."
+            job.completed_at = datetime.datetime.utcnow()
+    db.commit()
+
+
+def latest_job(db: Session, hcp_id: str) -> Optional[HcpLogIngestJob]:
+    _close_interrupted(db, hcp_id)
+    return (db.query(HcpLogIngestJob).filter(HcpLogIngestJob.hcp_id == hcp_id)
+            .order_by(HcpLogIngestJob.started_at.desc()).first())
+
+
+def start(db: Session, hcp: HcpTenant) -> HcpLogIngestJob:
+    """Start reading the logs in the background, or return the job that already does."""
+    with _start_lock:
+        job = latest_job(db, hcp.id)
+        if job is not None and job.status in ACTIVE:
+            return job
+        job = HcpLogIngestJob(id=str(uuid.uuid4()), hcp_id=hcp.id, status="preparing")
+        # Before the commit: a reader that sees the job must not take it for an interrupted one.
+        _running.add(job.id)
+        db.add(job)
+        db.commit()
+    threading.Thread(target=_run, args=(hcp.id, job.id), name="hcp-log-ingest", daemon=True).start()
+    return job

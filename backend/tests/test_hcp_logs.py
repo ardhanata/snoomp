@@ -1,0 +1,232 @@
+"""Access logs of HCP: reading the package, and what the page shows from it."""
+import datetime
+import gzip
+import io
+import tarfile
+import time
+import zipfile
+from collections import Counter
+
+import httpx
+import pytest
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import app.models.hcp_stream  # noqa: F401 — registers its tables
+from app.database import Base
+from app.models.hcp import HcpTenant
+from app.models.hcp_stream import HcpLogIngestJob, HcpNodeMetric, HcpStreamAggregate, HcpSyntheticProbeResult
+from app.services import hcp_log_service as logs
+from app.services import retention
+from app.services.hcp_stream_service import (
+    get_stream_investigation_insights, get_stream_overview, get_traffic_by_bucket,
+)
+
+MB = 1024 ** 2
+WIB = datetime.timezone(datetime.timedelta(hours=7))
+
+
+@pytest.fixture
+def env(monkeypatch):
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, autoflush=False)
+    monkeypatch.setattr("app.database.SessionLocal", Session)
+    monkeypatch.setattr("app.database.engine", engine)
+    db = Session()
+    db.add(HcpTenant(id="h", name="hcp", host="admin.hcp", username="u", password="p", is_cluster=True, metrics_cache={
+        "namespaces": [{"tenant_name": "ben", "name": n} for n in ("dokumen", "backup")]}))
+    db.commit()
+    return db
+
+
+def line(hours_ago=2.0, ip="10.1.1.5", user="app", request="GET /dokumen/a HTTP/1.1", status=200, size=MB,
+         target="ben@hs3", ms=100):
+    when = datetime.datetime.now(WIB) - datetime.timedelta(hours=hours_ago)
+    return f'{ip} - {user} [{when:%d/%b/%Y:%H:%M:%S %z}] "{request}" {status} {size} {target} {ms}'
+
+
+def tar(files, mode="w:xz"):
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode=mode) as archive:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    return data.getvalue()
+
+
+def package(lines, **extra):
+    access = tar({"http_gateway_request/1.log.0": gzip.compress("\n".join(lines).encode()),
+                  "mapi_gateway_request/1.log.0": line(request="GET /mapi/tenants HTTP/1.1", target="-").encode(),
+                  "admin_request/1.log.0": line(request="GET /console HTTP/1.1", target="-").encode()})
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("logs/101.tar.xz", tar({"101/access.tar.xz": access}))
+        for name, content in extra.items():
+            archive.writestr(name.replace("__", "."), content)
+    data.seek(0)
+    return data
+
+
+def ingest(db, lines):
+    traffic = logs.read_package(package(lines), logs._known_buckets(db.get(HcpTenant, "h")))
+    logs.store(db, "h", traffic)
+    db.add(HcpLogIngestJob(hcp_id="h", status="completed", records_processed=traffic.records,
+                           findings=traffic.findings()))
+    db.commit()
+    return traffic
+
+
+# The records are the examples of the hcplogs documentation.
+@pytest.mark.parametrize("record,tenant,bucket,path", [
+    ('192.168.0.110 - filesUser [08/Dec/2015:07:29:05 +0100] "GET /rest/files/testfile/1.1" 200 1024 files.aw21 9',
+     "aw21", "files", "/rest/files/testfile/1.1"),
+    ('192.168.0.220 - swiftuser [07/Dec/2015:21:14:38 +0100] "GET /swift/v1/swifttest/test1?limit=10000 HTTP/1.1" '
+     '200 530000 test1.swifttest 5750', "swifttest", "test1", "/swift/v1/swifttest/test1"),
+    ('192.168.0.43 - s3user [08/Dec/2015:07:28:44 +0100] "GET /73-created-01?prefix=&max-keys=1000 HTTP/1.1" '
+     '200 575 xyz@hs3 166', "xyz", "73-created-01", "/73-created-01"),
+])
+def test_documented_records(record, tenant, bucket, path):
+    parsed = logs.parse_record(record)
+    assert (parsed["tenant_name"], parsed["namespace_name"], parsed["path"]) == (tenant, bucket, path)
+
+
+def test_record_fields():
+    parsed = logs.parse_record(
+        '10.0.0.1 - - [08/Dec/2015:07:28:44 +0700] "PUT /b/my file?X-Amz-Signature=secret HTTP/1.1" 413 - xyz@hs3 166')
+    assert parsed["time"] == datetime.datetime(2015, 12, 8, 0, 28, 44)
+    assert (parsed["method"], parsed["path"], parsed["user"]) == ("PUT", "/b/my file", "")
+    assert (parsed["status_code"], parsed["bytes_out"], parsed["duration_ms"]) == (413, 0, 166)
+    assert logs.parse_record("not a record") is None
+
+
+@pytest.mark.parametrize("path,bucket", [
+    ("/", logs.BUCKET_LIST), ("/dokumen/x", "dokumen"), ("/2026/12/x.pdf", logs.UNKNOWN_BUCKET)])
+def test_bucket_of_an_s3_request(path, bucket):
+    assert logs._place("ben@hs3", path, {"ben": {"dokumen"}}) == ("ben", bucket)
+
+
+def test_percentiles():
+    assert logs.percentile(Counter({10: 90, 5000: 10}), 0.5) == 10
+    assert logs.percentile(Counter({10: 90, 5000: 10}), 0.95) == 5000
+    assert logs.percentile(Counter(), 0.95) is None
+    assert [logs._rounded(ms) for ms in (0, 7, 99, 123, 5750)] == [0, 7, 99, 120, 5800]
+
+
+def test_traffic_counts_data_access_once(env):
+    lines = ([line(20)] * 80 + [line(2, "10.1.1.6", request="GET /backup/b HTTP/1.1", ms=5000)] * 10
+             + [line(request="HEAD /rest/.snoomp-probe-check HTTP/1.1", status=403)] * 7)
+    for _ in range(2):   # the same package twice
+        assert ingest(env, lines).records == 90
+    day = get_stream_overview(env.get(HcpTenant, "h"), env, 24)["traffic"]
+    assert (day["total_requests"], day["mb_out"]) == (90, 90.0)
+    assert (day["p50_latency_ms"], day["p95_latency_ms"]) == (100, 5000)
+    assert get_stream_overview(env.get(HcpTenant, "h"), env, 6)["traffic"]["total_requests"] == 10
+    streams = get_traffic_by_bucket("h", env, 24)["streams"]
+    assert [(s["tenant_name"], s["namespace_name"], s["total_requests"]) for s in streams] == [
+        ("ben", "dokumen", 80), ("ben", "backup", 10)]
+
+
+def test_findings(env):
+    ingest(env, [line(request=f"PUT /backup/{i} HTTP/1.1", status=403, size=0, user="siti") for i in range(60)]
+           + [line(request="PUT /backup/besar HTTP/1.1", status=413, size=0)]
+           + [line(ms=100, size=MB)] * 3 + [line(ms=4000, size=8 * MB, request="GET /dokumen/lama HTTP/1.1")])
+    found = get_stream_investigation_insights(env.get(HcpTenant, "h"), env, 24)
+    assert {"status_code": 413, "path": "/backup/besar", "user_name": "app", "count": 1}.items() <= next(
+        e for e in found["errors"] if e["status_code"] == 413).items()
+    refused = [e for e in found["errors"] if e["status_code"] == 403]
+    assert [(e["user_name"], e["namespace_name"], e["count"]) for e in refused] == [("siti", "backup", 60)]
+    slowest = found["slowest"][0]
+    assert (slowest["path"], slowest["duration_ms"], slowest["mb_per_sec"]) == ("/dokumen/lama", 4000, 2.0)
+    assert found["top_clients"][0]["errors"] == 61
+
+
+def test_damaged_and_unknown_content_is_reported():
+    traffic = logs.read_package(package([line(), "something else"], rusak__tar__xz=b"no archive"), {})
+    assert (traffic.records, traffic.unreadable, traffic.broken_archives) == (1, 1, 1)
+
+
+@pytest.fixture
+def hcp_server(monkeypatch):
+    server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200}
+
+    def handle(request):
+        server["calls"].append(request.url.path)
+        if request.url.path == "/mapi/logs":
+            return httpx.Response(200, json={"readyForStreaming": server["ready"]})
+        if request.url.path == "/mapi/logs/prepare":
+            server["ready"] = True
+            return httpx.Response(200)
+        return httpx.Response(server["download"], content=server["package"], headers={"x-hcp-errormessage": "busy"})
+
+    monkeypatch.setattr(logs, "_client", lambda hcp, timeout: httpx.AsyncClient(
+        base_url="https://h", transport=httpx.MockTransport(handle)))
+    return server
+
+
+def _finish(db):
+    for _ in range(200):
+        db.expire_all()
+        job = logs.latest_job(db, "h")
+        if job.status not in logs.ACTIVE:
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the ingest did not finish")
+
+
+def test_ingest_runs_in_the_background(env, hcp_server):
+    logs.start(env, env.get(HcpTenant, "h"))
+    job = _finish(env)
+    assert (job.status, job.records_processed, job.error_message) == ("completed", 5, None)
+    assert "/mapi/logs/prepare" in hcp_server["calls"]
+
+
+def test_failed_download_is_explained(env, hcp_server):
+    hcp_server["download"] = 500
+    logs.start(env, env.get(HcpTenant, "h"))
+    job = _finish(env)
+    assert (job.status, job.error_message) == ("failed", "The logs could not be downloaded: busy")
+
+
+def test_only_one_ingest_at_a_time_and_restart(env, monkeypatch):
+    monkeypatch.setattr(logs, "_run", lambda *a: None)
+    first = logs.start(env, env.get(HcpTenant, "h"))
+    assert logs.start(env, env.get(HcpTenant, "h")).id == first.id
+    logs._running.clear()   # what a restart does
+    assert logs.latest_job(env, "h").status == "failed"
+    assert logs.start(env, env.get(HcpTenant, "h")).id != first.id
+    logs._running.clear()
+
+
+def test_upgrade_removes_the_wrong_figures_once(env):
+    from app.database import _ensure_hcp_log_columns
+
+    env.execute(text("DROP TABLE hcp_stream_aggregates"))
+    env.execute(text("CREATE TABLE hcp_stream_aggregates (id VARCHAR, hcp_id VARCHAR)"))
+    env.execute(text("INSERT INTO hcp_stream_aggregates VALUES ('old', 'h')"))
+    env.commit()
+    count = text("SELECT count(*) FROM hcp_stream_aggregates")
+    _ensure_hcp_log_columns()
+    assert env.execute(count).scalar() == 0
+    assert "duration_counts" in {c["name"] for c in inspect(env.get_bind()).get_columns("hcp_stream_aggregates")}
+    env.execute(text("INSERT INTO hcp_stream_aggregates (id, hcp_id) VALUES ('new', 'h')"))
+    env.commit()
+    _ensure_hcp_log_columns()
+    assert env.execute(count).scalar() == 1
+
+
+def test_probes_and_node_readings_are_kept_14_days(env, monkeypatch):
+    monkeypatch.setattr(retention, "SessionLocal", sessionmaker(bind=env.get_bind()))
+    now = datetime.datetime.utcnow()
+    for days in (1, 13, 15, 40):
+        at = now - datetime.timedelta(days=days)
+        env.add(HcpNodeMetric(hcp_id="h", node_number=101, timestamp=at))
+        env.add(HcpSyntheticProbeResult(hcp_id="h", tenant_name="t", namespace_name="n", status_code=403, timestamp=at))
+    env.add(HcpStreamAggregate(hcp_id="h", tenant_name="t", namespace_name="n", status_class="2xx", status_code=200,
+                               interval_start=now - datetime.timedelta(days=40), interval_end=now))
+    env.commit()
+    assert retention.purge_hcp_history(now) == 4
+    assert (env.query(HcpNodeMetric).count(), env.query(HcpSyntheticProbeResult).count()) == (2, 2)
+    assert env.query(HcpStreamAggregate).count() == 1

@@ -26,8 +26,10 @@ import {
 } from '@phosphor-icons/react';
 import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
-import { HcpDataStreamDashboard } from './HcpDataStreamDashboard';
 import { copyToClipboard } from '../utils/clipboard';
+import { asUtc, formatAge } from '../utils/time';
+
+const HcpDataStreamDashboard = React.lazy(() => import('./HcpDataStreamDashboard'));
 
 /** Warning starts at the soft quota, critical at 95%. Both are over the limit. */
 const isOverLimit = (status?: string) => status === 'warning' || status === 'critical';
@@ -36,17 +38,6 @@ const overLimit = (summary?: { warning_count?: number; critical_count?: number }
 
 // Two scheduled syncs missed, the same limit as in hcp_sync.py.
 const STALE_AFTER_MS = 75 * 60_000;
-
-/** The API sends UTC without a zone. */
-const asUtc = (iso: string) => (/Z|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
-
-const formatAge = (ms: number) => {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
-};
 
 const formatBytes = (bytes: number) => {
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -612,12 +603,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           </div>
 
           {dashboardMode === 'stream' && activeTenant ? (
-            <HcpDataStreamDashboard
-              token={token}
-              apiUrl={apiUrl}
-              selectedHcpId={activeTenant.id}
-              hcpEndpointName={activeTenant.name}
-            />
+            <React.Suspense fallback={<p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Loading…</p>}>
+              <HcpDataStreamDashboard key={activeTenant.id} token={token} apiUrl={apiUrl} selectedHcpId={activeTenant.id} />
+            </React.Suspense>
           ) : (
             <>
               {/* ── Error Banner (If tenant check failed) ── */}

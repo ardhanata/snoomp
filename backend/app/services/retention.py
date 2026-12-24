@@ -31,6 +31,31 @@ BATCH_SIZE = 5_000
 MAX_BATCHES_PER_RUN = 40
 
 
+#: HCP node readings and probes. The page shows seven days at most; the 223 buckets of one cluster
+#: add 64,000 rows a day.
+HCP_RETENTION = datetime.timedelta(days=14)
+
+
+def purge_hcp_history(now: datetime.datetime | None = None) -> int:
+    """Delete HCP node readings and probe results after 14 days. Never raises."""
+    from app.models.hcp_stream import HcpNodeMetric, HcpSyntheticProbeResult
+
+    cutoff = (now or datetime.datetime.utcnow()) - HCP_RETENTION
+    removed = 0
+    db = SessionLocal()
+    try:
+        for model in (HcpNodeMetric, HcpSyntheticProbeResult):
+            removed += _prune_model(db, model, cutoff, model.timestamp)
+        if removed:
+            logger.info("Removed %d HCP node readings and probe results older than %s", removed, cutoff.isoformat())
+    except Exception as exc:  # noqa: BLE001 — housekeeping must never be fatal
+        db.rollback()
+        logger.error("HCP history purge failed: %s: %s", type(exc).__name__, exc)
+    finally:
+        db.close()
+    return removed
+
+
 def _cutoff_for(model, days: int) -> datetime.datetime:
     """
     Cutoff matching the column's awareness.
@@ -47,15 +72,16 @@ def _cutoff_for(model, days: int) -> datetime.datetime:
     return datetime.datetime.utcnow() - datetime.timedelta(days=days)
 
 
-def _prune_model(db, model, cutoff: datetime.datetime) -> int:
+def _prune_model(db, model, cutoff: datetime.datetime, column=None) -> int:
     """Delete rows older than `cutoff` in batches. Returns the row count."""
+    column = model.checked_at if column is None else column
     removed = 0
     for _ in range(MAX_BATCHES_PER_RUN):
         # Select the ids first: SQLite does not support DELETE ... LIMIT, and
         # doing it this way behaves identically on both supported backends.
         ids = db.execute(
             select(model.id)
-            .where(model.checked_at < cutoff)
+            .where(column < cutoff)
             .limit(BATCH_SIZE)
         ).scalars().all()
 

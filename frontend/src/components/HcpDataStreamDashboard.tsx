@@ -1,1309 +1,586 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Pulse,
-  Cpu,
-  HardDrives,
-  Stack,
   ArrowsClockwise,
-  Warning,
-  MagnifyingGlass,
   ArrowsDownUp,
-  Lightning,
-  Clock,
-  ShieldWarning,
-  CloudArrowDown,
+  ChartBar,
   CheckCircle,
-  ChartBar
+  CloudArrowDown,
+  HardDrives,
+  MagnifyingGlass,
+  Pulse,
+  Stack,
+  Warning,
 } from '@phosphor-icons/react';
+import { ageOf, formatMoment } from '../utils/time';
 
 interface HcpDataStreamDashboardProps {
   token: string | null;
   apiUrl: string;
+  /** Give the component this id as its key too, so no data of another endpoint stays on screen. */
   selectedHcpId: string;
-  hcpEndpointName?: string;
 }
 
-export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
-  token,
-  apiUrl,
-  selectedHcpId,
-  hcpEndpointName
-}) => {
-  // Navigation View State
-  const [activeTab, setActiveTab] = useState<'overview' | 'streams' | 'nodes' | 'investigation'>('overview');
-  const [timeRangeHours, setTimeRangeHours] = useState<number>(24);
+type Tab = 'overview' | 'traffic' | 'nodes' | 'investigation';
+type SortField = 'requests' | 'latency' | 'sent' | 'errors';
+type Get = ReturnType<typeof useHcpData>;
 
-  // Data states
-  const [loading, setLoading] = useState<boolean>(true);
-  const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [overviewData, setOverviewData] = useState<any | null>(null);
-  const [nodesData, setNodesData] = useState<any | null>(null);
-  const [tenantStreams, setTenantStreams] = useState<any[]>([]);
-  const [probesData, setProbesData] = useState<any | null>(null);
-  const [investigationData, setInvestigationData] = useState<any | null>(null);
+const REFRESH_MS = 60_000;
+const RANGES: [number, string][] = [[1, '1h'], [6, '6h'], [24, '24h'], [48, '48h'], [168, '7d']];
+const INGEST_ACTIVE = ['pending', 'preparing', 'ready', 'downloading', 'parsing'];
+const INGEST_STEP: Record<string, string> = {
+  pending: 'Starting',
+  preparing: 'HCP is preparing the log package. This can take several minutes',
+  ready: 'The package is ready',
+  downloading: 'Downloading the log package',
+  parsing: 'Reading the log records',
+};
 
-  // Action states
-  const [pollingNodes, setPollingNodes] = useState<boolean>(false);
-  const [runningProbes, setRunningProbes] = useState<boolean>(false);
-  const [preparingLogs, setPreparingLogs] = useState<boolean>(false);
-  const [logJobStatus, setLogJobStatus] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+const PANEL: React.CSSProperties = { padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' };
+const ROW: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' };
+const TITLE: React.CSSProperties = { margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' };
+const NOTE: React.CSSProperties = { margin: 0, fontSize: '12px', color: 'var(--text-muted)' };
+const TABLE: React.CSSProperties = { width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px', fontVariantNumeric: 'tabular-nums' };
+const TH: React.CSSProperties = { padding: '8px 12px', fontWeight: 600 };
+const TD: React.CSSProperties = { padding: '8px 12px' };
+const LINE: React.CSSProperties = { borderBottom: '1px solid var(--border)' };
+const ICON_BUTTON: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', padding: 0 };
+const PATH: React.CSSProperties = { ...TD, fontFamily: 'var(--font-mono)', maxWidth: '360px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
-  // Filters & Sorting for Streams
-  const [streamSearch, setStreamSearch] = useState<string>('');
-  const [statusMixFilter, setStatusMixFilter] = useState<'all' | 'errors' | 'clean'>('all');
-  const [sortField, setSortField] = useState<'requests' | 'latency' | 'bandwidth' | 'errors'>('requests');
-  const [sortAsc, setSortAsc] = useState<boolean>(false);
+const TONES = {
+  up: { background: 'rgba(var(--up-rgb), 0.15)', color: 'var(--color-up)' },
+  warn: { background: 'rgba(var(--warn-rgb), 0.15)', color: 'var(--color-warning)' },
+  down: { background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--color-down)' },
+};
 
-  const authHeaders = useMemo((): Record<string, string> => {
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
-  }, [token]);
+const Badge = ({ tone, children }: { tone: keyof typeof TONES; children: React.ReactNode }) => (
+  <span style={{ ...TONES[tone], fontSize: '12px', fontWeight: 600, padding: '4px 8px', borderRadius: '4px', whiteSpace: 'nowrap' }}>{children}</span>
+);
 
-  // Load all telemetry for the selected HCP endpoint
-  const fetchTelemetry = useCallback(async (isManual: boolean = false) => {
-    if (!selectedHcpId) return;
-    if (isManual) setRefreshing(true);
-    else setLoading(true);
+const Empty = ({ children }: { children: React.ReactNode }) => (
+  <p style={{ ...NOTE, padding: '24px 16px', textAlign: 'center' }}>{children}</p>
+);
 
-    try {
-      const [ovRes, ndRes, stRes, pbRes, invRes] = await Promise.all([
-        fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/overview?hours=${timeRangeHours}`, { headers: authHeaders }),
-        fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/nodes?hours=${timeRangeHours}`, { headers: authHeaders }),
-        fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/tenants?hours=${timeRangeHours}`, { headers: authHeaders }),
-        fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/probes?limit=60`, { headers: authHeaders }),
-        fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/investigation?hours=${Math.max(48, timeRangeHours)}`, { headers: authHeaders })
-      ]);
-
-      if (ovRes.ok) setOverviewData(await ovRes.json());
-      if (ndRes.ok) setNodesData(await ndRes.json());
-      if (stRes.ok) {
-        const d = await stRes.json();
-        setTenantStreams(d.streams || []);
-      }
-      if (pbRes.ok) setProbesData(await pbRes.json());
-      if (invRes.ok) setInvestigationData(await invRes.json());
-    } catch (err) {
-      console.error('Failed to load HCP stream telemetry:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [apiUrl, selectedHcpId, timeRangeHours, authHeaders]);
+/** Loads one view and refreshes it every minute while the page is visible. */
+function useHcpData(url: string, token: string | null) {
+  const [state, setState] = useState<{ url: string; data: any; error: string | null }>({ url: '', data: null, error: null });
+  const [round, setRound] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
-    fetchTelemetry();
-  }, [fetchTelemetry]);
-
-  // Manual trigger: Poll Nodes Now
-  const handlePollNodesNow = async () => {
-    if (!selectedHcpId) return;
-    setPollingNodes(true);
-    setStatusMessage('Polling MAPI /mapi/nodes/statistics...');
-    try {
-      const res = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/nodes/poll`, {
-        method: 'POST',
-        headers: authHeaders
-      });
-      if (res.ok) {
-        const polled = await res.json();
-        setStatusMessage(`Successfully polled ${polled.nodes?.length || 4} nodes.`);
-        // Refresh nodes telemetry view
-        const ndRes = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/nodes?hours=${timeRangeHours}`, { headers: authHeaders });
-        if (ndRes.ok) setNodesData(await ndRes.json());
-      } else {
-        const err = await res.json();
-        setStatusMessage(`Node poll failed: ${err.detail || 'Unknown error'}`);
+    const abort = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal: abort.signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        setState({ url, data, error: null });
+      } catch (err: any) {
+        if (abort.signal.aborted) return;
+        // Figures of another view or period would be wrong here; older ones of this view are not.
+        setState(prev => ({ url, data: prev.url === url ? prev.data : null, error: err.message }));
+      } finally {
+        if (!abort.signal.aborted) setRefreshing(false);
       }
-    } catch (e: any) {
-      setStatusMessage(`Node poll failed: ${e.message}`);
-    } finally {
-      setPollingNodes(false);
-      setTimeout(() => setStatusMessage(null), 4000);
-    }
-  };
+    };
+    load();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, REFRESH_MS);
+    return () => {
+      abort.abort();
+      clearInterval(timer);
+    };
+  }, [url, token, round]);
 
-  // Manual trigger: Run Synthetic Probes Now
-  const handleRunProbesNow = async () => {
-    if (!selectedHcpId) return;
-    setRunningProbes(true);
-    setStatusMessage('Dispatching synthetic probes to monitored namespaces...');
-    try {
-      const res = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/probes/run`, {
-        method: 'POST',
-        headers: authHeaders
-      });
-      if (res.ok) {
-        const result = await res.json();
-        setStatusMessage(`Executed probes on ${result.namespaces_probed || 0} namespaces (${result.successful_probes || 0} passed).`);
-        // Refresh probes & overview
-        const pbRes = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/probes?limit=60`, { headers: authHeaders });
-        if (pbRes.ok) setProbesData(await pbRes.json());
-        const ovRes = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/overview?hours=${timeRangeHours}`, { headers: authHeaders });
-        if (ovRes.ok) setOverviewData(await ovRes.json());
-      } else {
-        const err = await res.json();
-        setStatusMessage(`Probes failed: ${err.detail || 'Unknown error'}`);
-      }
-    } catch (e: any) {
-      setStatusMessage(`Probes failed: ${e.message}`);
-    } finally {
-      setRunningProbes(false);
-      setTimeout(() => setStatusMessage(null), 5000);
-    }
-  };
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    setRound(r => r + 1);
+  }, []);
+  const current = state.url === url;
+  return { data: current ? state.data : null, error: current ? state.error : null, loading: !current, refreshing, refresh };
+}
 
-  // Manual trigger: Prepare & Download Access Logs
-  const handlePrepareLogs = async () => {
-    if (!selectedHcpId) return;
-    const run = pollRun.current;
-    setPreparingLogs(true);
-    setLogJobStatus('Checking HCP log archive status via /mapi/logs...');
-    try {
-      const res = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/logs/prepare`, {
-        method: 'POST',
-        headers: authHeaders
-      });
-      if (res.ok) {
-        const job = await res.json();
-        if (job.status === 'ready') {
-          setLogJobStatus('Log package is ready on HCP. Downloading and processing access logs...');
-        } else {
-          setLogJobStatus(`Job #${job.id.slice(0, 8)}: ${job.error_message || 'Packaging logs on HCP cluster...'}`);
-        }
-        pollLogJobStatus(job.id, run);
-      } else {
-        const err = await res.json();
-        setLogJobStatus(`Log preparation notice: ${err.detail || 'Cluster in progress'}`);
-        setPreparingLogs(false);
-      }
-    } catch (e: any) {
-      setLogJobStatus(`Log prepare failed: ${e.message}`);
-      setPreparingLogs(false);
-    }
-  };
+const View = ({ get, children }: { get: Get; children: (data: any) => React.ReactNode }) => (
+  <>
+    {get.error ? (
+      <div role="alert" style={{ ...PANEL, borderColor: 'rgba(var(--warn-rgb), 0.4)', color: 'var(--color-warning)', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <Warning size={16} aria-hidden="true" />
+        <span>{get.data ? 'These figures could not be refreshed' : 'The figures could not be loaded'} ({get.error}).</span>
+      </div>
+    ) : null}
+    {get.data ? children(get.data) : get.loading ? <Empty>Loading…</Empty> : null}
+  </>
+);
 
-  // Changes when the endpoint changes or the page closes, which ends any polling still running.
-  const pollRun = useRef(0);
-  const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(() => () => {
-    pollRun.current += 1;
-    if (pollTimer.current) clearTimeout(pollTimer.current);
-    setPreparingLogs(false);
-    setLogJobStatus(null);
-  }, [selectedHcpId]);
+/** Log figures only cover the hours that were read, which can be less than the period chosen. */
+const Coverage = ({ coverage }: { coverage: any }) => (
+  <p style={NOTE}>
+    {coverage?.from
+      ? `From the access logs of ${formatMoment(coverage.from)} to ${formatMoment(coverage.to)}. Uploads are counted as requests, but HCP does not log their size.`
+      : 'No access logs were read for this period. Read them under Probes & access logs.'}
+  </p>
+);
 
-  const pollLogJobStatus = async (jobId: string, run: number) => {
-    if (run !== pollRun.current) return;
-    try {
-      const res = await fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/logs/jobs/${jobId}`, {
-        headers: authHeaders
-      });
-      if (run !== pollRun.current) return;
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        setLogJobStatus(`Could not read the job status: ${err.detail || `HTTP ${res.status}`}`);
-        setPreparingLogs(false);
-      } else {
-        const job = await res.json();
-        if (job.status === 'completed') {
-          setLogJobStatus(`Logs processed: ${(job.records_processed ?? job.records_parsed ?? 0).toLocaleString()} records ingested.`);
-          setPreparingLogs(false);
-          fetchTelemetry(true);
-        } else if (job.status === 'failed') {
-          setLogJobStatus(`Ingest notice: ${job.error_message || 'Download error'}`);
-          setPreparingLogs(false);
-        } else {
-          setLogJobStatus(`Status: ${job.error_message || `HCP log package is ${job.status}...`}`);
-          pollTimer.current = setTimeout(() => pollLogJobStatus(jobId, run), 4000);
-        }
-      }
-    } catch {
-      if (run !== pollRun.current) return;
-      setLogJobStatus('Could not reach the server to read the job status.');
-      setPreparingLogs(false);
-    }
-  };
+const StatusMix = ({ of }: { of: any }) => (
+  <div>
+    <div style={{ display: 'flex', gap: '8px', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>
+      <span style={{ color: 'var(--color-up)' }}>{of.share_2xx_percent}%</span>
+      <span style={{ color: of.share_4xx_percent > 0 ? 'var(--color-warning)' : 'var(--text-muted)' }}>{of.share_4xx_percent}%</span>
+      <span style={{ color: of.share_5xx_percent > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>{of.share_5xx_percent}%</span>
+    </div>
+    <div style={{ height: '4px', borderRadius: '4px', background: 'var(--border)', overflow: 'hidden', display: 'flex' }}>
+      <div style={{ width: `${of.share_2xx_percent}%`, background: 'var(--color-up)' }} />
+      <div style={{ width: `${of.share_3xx_percent}%`, background: 'var(--text-muted)' }} />
+      <div style={{ width: `${of.share_4xx_percent}%`, background: 'var(--color-warning)' }} />
+      <div style={{ width: `${of.share_5xx_percent}%`, background: 'var(--color-down)' }} />
+    </div>
+  </div>
+);
 
-  // Filtered and sorted Tenant Streams
-  const filteredStreams = useMemo(() => {
-    return tenantStreams
-      .filter((s: any) => {
-        const matchSearch =
-          (s.tenant_name || '').toLowerCase().includes(streamSearch.toLowerCase()) ||
-          (s.namespace_name || '').toLowerCase().includes(streamSearch.toLowerCase());
-        if (!matchSearch) return false;
+const Kpi = ({ label, value, tone, note }: { label: string; value: string | null; tone?: string; note: React.ReactNode }) => (
+  <div style={PANEL}>
+    <div style={{ ...NOTE, marginBottom: '8px' }}>{label}</div>
+    <div style={{ fontSize: value === null ? '16px' : '24px', lineHeight: '32px', fontWeight: 700, color: value === null ? 'var(--text-muted)' : tone || 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
+      {value ?? 'No data'}
+    </div>
+    <div style={{ ...NOTE, marginTop: '4px' }}>{note}</div>
+  </div>
+);
 
-        if (statusMixFilter === 'errors') {
-          return (s.share_5xx_percent > 0 || s.share_4xx_percent > 5);
-        }
-        if (statusMixFilter === 'clean') {
-          return s.share_5xx_percent === 0;
-        }
-        return true;
-      })
-      .sort((a: any, b: any) => {
-        let valA = 0;
-        let valB = 0;
-        if (sortField === 'requests') {
-          valA = a.total_requests;
-          valB = b.total_requests;
-        } else if (sortField === 'latency') {
-          valA = a.p95_latency_ms;
-          valB = b.p95_latency_ms;
-        } else if (sortField === 'bandwidth') {
-          valA = (a.mb_in || 0) + (a.mb_out || 0);
-          valB = (b.mb_in || 0) + (b.mb_out || 0);
-        } else if (sortField === 'errors') {
-          valA = (a.share_5xx_percent || 0) * 10 + (a.share_4xx_percent || 0);
-          valB = (b.share_5xx_percent || 0) * 10 + (b.share_4xx_percent || 0);
-        }
-        return sortAsc ? valA - valB : valB - valA;
-      });
-  }, [tenantStreams, streamSearch, statusMixFilter, sortField, sortAsc]);
+const FLAG: Record<string, [keyof typeof TONES, string]> = {
+  no_access: ['warn', 'No access'],
+  unreadable: ['down', 'Not read'],
+  quota: ['warn', 'Quota'],
+};
 
-  const flaggedTenants = overviewData?.flagged_tenants || [];
+const Overview = ({ data }: { data: any }) => {
+  const { traffic, coverage, probe, nodes, flagged_tenants: flagged } = data;
+  const noLogs = 'No access logs read for this period';
+  const silent = nodes.known - nodes.reporting;
+  return (
+    <>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(184px, 1fr))', gap: '16px' }}>
+        <Kpi
+          label="HCP answers"
+          value={probe.answered_percent === null ? null : `${probe.answered_percent}%`}
+          tone={probe.answered_percent >= 99 ? 'var(--color-up)' : 'var(--color-warning)'}
+          note={probe.total ? `${probe.answered.toLocaleString()} of ${probe.total.toLocaleString()} probes, ${probe.avg_latency_ms ?? '-'} ms on average` : 'No probes in this period'}
+        />
+        <Kpi
+          label="Nodes reporting"
+          value={nodes.known ? `${nodes.reporting} of ${nodes.known}` : null}
+          tone={silent ? 'var(--color-down)' : 'var(--color-up)'}
+          note={nodes.reporting ? `Now ${nodes.frontend_mb_per_sec} MB/s front-end, ${nodes.connections} connections` : 'No current reading'}
+        />
+        <Kpi label="Requests" value={traffic ? `${traffic.requests_per_sec} /s` : null} note={traffic ? `${traffic.total_requests.toLocaleString()} in the logs` : noLogs} />
+        <Kpi label="Response time (p95)" value={traffic ? `${traffic.p95_latency_ms} ms` : null} note={traffic ? `Half take ${traffic.p50_latency_ms} ms or less` : noLogs} />
+        <div style={PANEL}>
+          <div style={{ ...NOTE, marginBottom: '8px' }}>Status codes (2xx, 4xx, 5xx)</div>
+          {traffic ? <StatusMix of={traffic} /> : <div style={{ fontSize: '16px', lineHeight: '32px', fontWeight: 700, color: 'var(--text-muted)' }}>No data</div>}
+          <div style={{ ...NOTE, marginTop: '8px' }}>{traffic ? `${traffic.mb_out.toLocaleString()} MB sent` : noLogs}</div>
+        </div>
+      </div>
+      {traffic ? <Coverage coverage={coverage} /> : null}
+
+      <section style={PANEL}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: flagged.length ? '12px' : 0 }}>
+          {flagged.length ? <Warning size={20} color="var(--color-warning)" aria-hidden="true" /> : <CheckCircle size={20} color="var(--color-up)" aria-hidden="true" />}
+          <h3 style={TITLE}>{flagged.length ? `Tenants to look at (${flagged.length})` : 'No tenant needs attention at the last sync'}</h3>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
+          {flagged.map((t: any) => (
+            <div key={`${t.name}/${t.kind}`} style={{ ...ROW, flexWrap: 'nowrap', padding: '8px 12px', borderRadius: '8px', background: 'var(--surface-sunken)', border: '1px solid var(--border)' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={TITLE}>{t.name}</div>
+                <div style={{ ...NOTE, overflowWrap: 'anywhere' }}>{t.reason}</div>
+              </div>
+              <Badge tone={FLAG[t.kind][0]}>{FLAG[t.kind][1]}</Badge>
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+};
+
+const SORT_VALUE: Record<SortField, (s: any) => number> = {
+  requests: s => s.total_requests,
+  latency: s => s.p95_latency_ms ?? 0,
+  sent: s => s.mb_out,
+  errors: s => s.share_5xx_percent + s.share_4xx_percent,
+};
+
+const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucket: string) => void }) => {
+  const [search, setSearch] = useState('');
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [sort, setSort] = useState<SortField>('requests');
+  const [ascending, setAscending] = useState(false);
+
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const value = SORT_VALUE[sort];
+    return data.streams
+      .filter((s: any) => (!errorsOnly || SORT_VALUE.errors(s) > 0)
+        && (!term || `${s.tenant_name}/${s.namespace_name}`.toLowerCase().includes(term)))
+      .sort((a: any, b: any) => (ascending ? value(a) - value(b) : value(b) - value(a)));
+  }, [data.streams, search, errorsOnly, sort, ascending]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-      {/* ── Subnav & Control Header ── */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px',
-          padding: '16px 20px',
-          borderRadius: '12px',
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border-color)'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              background: 'rgba(var(--accent-rgb), 0.12)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--accent-text)'
-            }}
-          >
-            <Pulse size={20} aria-hidden="true" />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Data Stream Telemetry {hcpEndpointName ? `(${hcpEndpointName})` : ''}
-              </span>
-              <span
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  padding: '4px 8px',
-                  borderRadius: '4px',
-                  background: 'rgba(var(--accent-rgb), 0.15)',
-                  color: 'var(--accent-text)',
-                  border: '1px solid rgba(var(--accent-rgb), 0.3)'
-                }}
-              >
-                READ-ONLY MONITORING
-              </span>
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Read-only MAPI node statistics, non-mutating HTTP HEAD reachability checks, and access log telemetry. Zero write or configuration operations are performed on the platform.
-            </div>
-          </div>
+    <>
+      <div style={ROW}>
+        <div style={{ position: 'relative', width: '280px' }}>
+          <MagnifyingGlass size={16} aria-hidden="true" style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
+          <input type="text" aria-label="Search tenant or bucket" placeholder="Search tenant or bucket…" value={search} onChange={e => setSearch(e.target.value)} style={{ width: '100%', minHeight: '40px', padding: '8px 12px 8px 36px', fontSize: '14px' }} />
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {/* Time range selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(var(--overlay-rgb), 0.03)', padding: '4px 4px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-            {[1, 6, 24, 48, 168].map(h => (
-              <button
-                key={h}
-                type="button"
-                onClick={() => setTimeRangeHours(h)}
-                className={`filter-chip ${timeRangeHours === h ? 'active' : ''}`}
-                style={{
-                  fontSize: '12px',
-                  padding: '4px 8px',
-                  borderRadius: '8px',
-                  fontWeight: timeRangeHours === h ? 600 : 400
-                }}
-              >
-                {h === 1 ? '1h' : h === 6 ? '6h' : h === 24 ? '24h' : h === 48 ? '48h' : '7d'}
-              </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <button type="button" className={`filter-chip ${errorsOnly ? 'active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>With errors</button>
+          <select aria-label="Sort by" value={sort} onChange={e => setSort(e.target.value as SortField)} style={{ width: '200px', padding: '8px 12px', fontSize: '12px' }}>
+            <option value="requests">Sort by requests</option>
+            <option value="latency">Sort by response time</option>
+            <option value="sent">Sort by data sent</option>
+            <option value="errors">Sort by error rate</option>
+          </select>
+          <button type="button" className="secondary" aria-label={ascending ? 'Sort descending' : 'Sort ascending'} onClick={() => setAscending(v => !v)} style={ICON_BUTTON}>
+            <ArrowsDownUp size={16} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+      <Coverage coverage={data.coverage} />
+      <div style={{ ...PANEL, padding: 0, overflowX: 'auto' }}>
+        <table style={{ ...TABLE, fontSize: '14px' }}>
+          <thead>
+            <tr style={{ ...LINE, color: 'var(--text-muted)', fontSize: '12px' }}>
+              <th style={TH}>Bucket</th>
+              <th style={TH}>Requests</th>
+              <th style={{ ...TH, width: '200px' }}>Status codes (2xx, 4xx, 5xx)</th>
+              <th style={TH}>Response time (p50, p95)</th>
+              <th style={TH}>Sent</th>
+              <th style={{ ...TH, textAlign: 'right' }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s: any) => (
+              <tr key={`${s.tenant_name}/${s.namespace_name}`} style={LINE}>
+                <td style={TD}>
+                  <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.namespace_name}</div>
+                  <div style={NOTE}>{s.tenant_name}</div>
+                </td>
+                <td style={TD}>
+                  <div>{s.total_requests.toLocaleString()}</div>
+                  <div style={NOTE}>{s.requests_per_sec} /s</div>
+                </td>
+                <td style={TD}><StatusMix of={s} /></td>
+                <td style={TD}>{s.p50_latency_ms} ms, {s.p95_latency_ms} ms</td>
+                <td style={TD}>{s.mb_out.toLocaleString()} MB</td>
+                <td style={{ ...TD, textAlign: 'right' }}>
+                  {s.namespace_name.startsWith('(') ? null : (
+                    <button type="button" className="secondary" onClick={() => onProbe(s.tenant_name, s.namespace_name)} style={{ fontSize: '12px', padding: '4px 8px' }}>Probe</button>
+                  )}
+                </td>
+              </tr>
             ))}
-          </div>
+          </tbody>
+        </table>
+        {rows.length ? null : <Empty>{data.streams.length ? 'No bucket matches the filter.' : 'No traffic to show for this period.'}</Empty>}
+      </div>
+    </>
+  );
+};
 
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => fetchTelemetry(true)}
-            disabled={refreshing || loading}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 12px' }}
-            title="Refresh stream metrics"
-          >
-            <ArrowsClockwise size={16} className={refreshing ? 'spin' : ''} aria-hidden="true" />
-            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+const Meter = ({ label, value, peak, high, highColor }: { label: string; value: number; peak: number | null; high: boolean; highColor: string }) => (
+  <div style={{ marginBottom: '12px' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px', fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ color: 'var(--text-muted)' }}>{label}</span>
+      <span>
+        <strong style={{ color: high ? highColor : 'var(--text-primary)' }}>{value.toFixed(1)}%</strong>
+        {peak === null ? null : <span style={{ color: 'var(--text-muted)' }}> peak {peak.toFixed(1)}%</span>}
+      </span>
+    </div>
+    <div style={{ height: '8px', borderRadius: '4px', background: 'var(--border)', overflow: 'hidden' }}>
+      <div style={{ width: `${Math.min(100, value)}%`, height: '100%', background: high ? highColor : 'var(--accent)' }} />
+    </div>
+  </div>
+);
+
+const Nodes = ({ data }: { data: any }) => (data.nodes.length ? (
+  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '16px' }}>
+    {data.nodes.map((n: any) => (
+      <div key={n.node_number} style={{ ...PANEL, borderColor: n.reporting ? 'var(--border)' : 'rgba(var(--down-rgb), 0.4)' }}>
+        <div style={{ ...ROW, marginBottom: '4px' }}>
+          <h3 style={TITLE}>Node {n.node_number}</h3>
+          <Badge tone={n.reporting ? 'up' : 'down'}>{n.reporting ? 'Reporting' : 'Not reporting'}</Badge>
+        </div>
+        <p style={{ ...NOTE, marginBottom: '16px' }}>
+          <span style={{ fontFamily: 'var(--font-mono)' }}>{n.frontend_ip || 'No front-end address'}</span>, read {ageOf(n.timestamp)}
+        </p>
+        <Meter label="CPU" value={n.cpu_total} peak={n.cpu_peak} high={n.cpu_total > 75} highColor="var(--color-down)" />
+        <Meter label="I/O wait" value={n.io_wait} peak={n.io_wait_peak} high={n.io_wait > 20} highColor="var(--color-warning)" />
+        <div style={{ ...ROW, fontSize: '12px', fontVariantNumeric: 'tabular-nums' }}>
+          <span><span style={{ color: 'var(--text-muted)' }}>Connections</span> <strong>{n.total_connections}</strong></span>
+          <span><span style={{ color: 'var(--text-muted)' }}>Front-end</span> <strong>{n.frontend_mb_per_sec} MB/s</strong></span>
+        </div>
+      </div>
+    ))}
+  </div>
+) : <div style={PANEL}><Empty>No node has been read in the last 7 days. Use Read nodes now to try.</Empty></div>);
+
+const Probes = ({ data }: { data: any }) => (
+  <>
+    <p style={{ ...NOTE, marginBottom: '8px' }}>
+      {data.total
+        ? `HCP answered for ${data.answered} of ${data.total} buckets at their last probe. Buckets without an answer come first, then the slowest.`
+        : 'No bucket was probed in the last hour.'}
+    </p>
+    {data.total ? (
+      <div style={{ overflowX: 'auto', maxHeight: '400px', overflowY: 'auto' }}>
+        <table style={TABLE}>
+          <thead>
+            <tr style={{ ...LINE, color: 'var(--text-muted)' }}>
+              <th style={TH}>Bucket</th><th style={TH}>Result</th><th style={TH}>Time</th><th style={TH}>Probed</th><th style={TH}>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.probes.map((p: any) => (
+              <tr key={p.id} style={LINE}>
+                <td style={{ ...TD, fontWeight: 600, color: 'var(--text-primary)' }}>{p.tenant_name} / {p.namespace_name}</td>
+                <td style={TD}><Badge tone={p.success ? 'up' : 'down'}>{p.success ? 'Answered' : 'Failed'}</Badge></td>
+                <td style={TD}>{Math.round(p.latency_ms).toLocaleString()} ms</td>
+                <td style={TD}>{formatMoment(p.timestamp)}</td>
+                <td style={{ ...TD, color: 'var(--text-muted)' }}>{p.success ? `HTTP ${p.status_code}` : p.error_message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : null}
+  </>
+);
+
+const Investigation = ({ data }: { data: any }) => (
+  <>
+    <Coverage coverage={data.coverage} />
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
+      <section style={{ ...PANEL, minWidth: 0, overflowX: 'auto' }}>
+        <h3 style={{ ...TITLE, marginBottom: '8px' }}>Busiest clients</h3>
+        {data.top_clients.length ? (
+          <table style={TABLE}>
+            <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>Address</th><th style={TH}>Requests</th><th style={TH}>Errors</th><th style={TH}>Sent</th></tr></thead>
+            <tbody>
+              {data.top_clients.map((c: any) => (
+                <tr key={c.client_ip} style={LINE}>
+                  <td style={{ ...TD, fontFamily: 'var(--font-mono)' }}>{c.client_ip}</td>
+                  <td style={TD}>{c.requests.toLocaleString()}</td>
+                  <td style={{ ...TD, color: c.errors ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.errors.toLocaleString()} ({c.error_rate_percent}%)</td>
+                  <td style={TD}>{c.mb_out.toLocaleString()} MB</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <Empty>No clients in this period.</Empty>}
+      </section>
+
+      <section style={{ ...PANEL, minWidth: 0, overflowX: 'auto' }}>
+        <h3 style={{ ...TITLE, marginBottom: '8px' }}>Most frequent errors</h3>
+        {data.errors.length ? (
+          <table style={TABLE}>
+            <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>Status</th><th style={TH}>Bucket and user</th><th style={TH}>Count</th><th style={TH}>Latest example</th></tr></thead>
+            <tbody>
+              {data.errors.map((e: any) => (
+                <tr key={`${e.status_code}/${e.method}/${e.tenant_name}/${e.namespace_name}/${e.user_name}`} style={LINE}>
+                  <td style={TD}><Badge tone={e.status_code >= 500 ? 'down' : 'warn'}>{e.status_code}</Badge></td>
+                  <td style={TD}>
+                    <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{e.tenant_name} / {e.namespace_name}</div>
+                    <div style={NOTE}>{e.user_name || 'Anonymous'}</div>
+                  </td>
+                  <td style={TD}>{e.count.toLocaleString()}</td>
+                  <td style={{ ...PATH, maxWidth: '200px' }} title={e.path}>{e.method} {e.path}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : <Empty>No errors in this period.</Empty>}
+      </section>
+    </div>
+
+    <section style={{ ...PANEL, overflowX: 'auto' }}>
+      <h3 style={{ ...TITLE, marginBottom: '8px' }}>Slowest requests</h3>
+      {data.slowest.length ? (
+        <table style={TABLE}>
+          <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>When</th><th style={TH}>Client</th><th style={TH}>Bucket</th><th style={TH}>Request</th><th style={TH}>Time</th><th style={TH}>Sent</th><th style={TH}>Speed</th></tr></thead>
+          <tbody>
+            {data.slowest.map((r: any, i: number) => (
+              <tr key={`${r.time}${r.path}${i}`} style={LINE}>
+                <td style={TD}>{formatMoment(r.time)}</td>
+                <td style={{ ...TD, fontFamily: 'var(--font-mono)' }}>{r.client_ip}</td>
+                <td style={TD}>{r.tenant_name} / {r.namespace_name}</td>
+                <td style={PATH} title={r.path}>{r.method} {r.path}</td>
+                <td style={TD}>{(r.duration_ms / 1000).toLocaleString()} s</td>
+                <td style={TD}>{r.mb_out.toLocaleString()} MB</td>
+                <td style={TD}>{r.mb_per_sec === null ? '-' : `${r.mb_per_sec} MB/s`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <Empty>No requests in this period.</Empty>}
+    </section>
+  </>
+);
+
+/** Reading the logs runs on the server, so it goes on when this page is closed. */
+const LogIngest = ({ base, token, onDone }: { base: string; token: string | null; onDone: () => void }) => {
+  const [job, setJob] = useState<any>(null);
+  const [error, setError] = useState<string | null>(null);
+  const active = Boolean(job && INGEST_ACTIVE.includes(job.status));
+
+  const call = useCallback(async (path: string, method: string, signal?: AbortSignal) => {
+    const res = await fetch(`${base}/logs/${path}`, { method, headers: token ? { Authorization: `Bearer ${token}` } : {}, signal });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+    return body;
+  }, [base, token]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    const load = () => call('latest', 'GET', abort.signal)
+      .then(({ job: latest }) => {
+        setJob(latest);
+        setError(null);
+        if (active && latest?.status === 'completed') onDone();
+      })
+      .catch(err => { if (!abort.signal.aborted) setError(err.message); });
+    load();
+    const timer = active ? setInterval(load, 4000) : null;
+    return () => {
+      abort.abort();
+      if (timer) clearInterval(timer);
+    };
+  }, [call, active, onDone]);
+
+  const start = () => call('ingest', 'POST').then(started => { setJob(started); setError(null); }, err => setError(err.message));
+
+  let text = 'Reads the logs of yesterday and today from HCP. Nothing is read automatically.';
+  if (error) text = `The state of the last run could not be read: ${error}`;
+  else if (active) text = `${INGEST_STEP[job.status]}. ${job.error_message ? `${job.error_message}. ` : ''}You can leave this page.`;
+  else if (job?.status === 'failed') text = `The last run failed ${ageOf(job.completed_at)}: ${job.error_message}`;
+  else if (job) text = `Last read ${ageOf(job.completed_at)}: ${job.records_processed.toLocaleString()} requests.${job.error_message ? ` ${job.error_message}.` : ''}`;
+
+  return (
+    <section style={{ ...PANEL, ...ROW }}>
+      <div style={{ flex: 1, minWidth: '280px' }}>
+        <h3 style={TITLE}>Access logs</h3>
+        <p role="status" style={{ ...NOTE, color: error || job?.status === 'failed' ? 'var(--color-warning)' : 'var(--text-muted)' }}>{text}</p>
+      </div>
+      <button type="button" className="secondary" onClick={start} disabled={active} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+        <CloudArrowDown size={16} aria-hidden="true" />
+        <span>{active ? 'Reading logs…' : 'Read access logs'}</span>
+      </button>
+    </section>
+  );
+};
+
+const TABS: [Tab, string, React.ElementType, string][] = [
+  ['overview', 'Overview', ChartBar, 'overview'],
+  ['traffic', 'Traffic by bucket', Stack, 'tenants'],
+  ['nodes', 'Nodes', HardDrives, 'nodes'],
+  ['investigation', 'Probes & access logs', Pulse, 'investigation'],
+];
+
+export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ token, apiUrl, selectedHcpId }) => {
+  const [tab, setTab] = useState<Tab>('overview');
+  const [hours, setHours] = useState(24);
+  const [busy, setBusy] = useState<'nodes' | 'probes' | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const base = `${apiUrl}/api/hcp/${encodeURIComponent(selectedHcpId)}/stream`;
+  const view = useHcpData(`${base}/${TABS.find(t => t[0] === tab)![3]}?hours=${hours}`, token);
+  const { refresh } = view;
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), 8000);
+    return () => clearTimeout(timer);
+  }, [message]);
+
+  const run = async (kind: 'nodes' | 'probes', path: string, describe: (body: any) => string) => {
+    setBusy(kind);
+    setMessage(null);
+    try {
+      const res = await fetch(`${base}/${path}`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+      setMessage(describe(body));
+      refresh();
+    } catch (err: any) {
+      setMessage(`That did not work: ${err.message}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const readNodes = () => run('nodes', 'nodes/poll', r => `Read ${r.nodes.length} nodes.`);
+  const probeAll = () => run('probes', 'probes/run', r => `Probed ${r.total_probed} buckets: HCP answered for ${r.successful_probes}.`);
+  const probeOne = (tenant: string, bucket: string) => run(
+    'probes', `probes/run?tenant_name=${encodeURIComponent(tenant)}&namespace_name=${encodeURIComponent(bucket)}`,
+    ({ single_probe: p }) => `${tenant} / ${bucket}: ${p.success ? `answered in ${Math.round(p.latency_ms)} ms` : p.error_message}.`,
+  );
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={ROW}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {TABS.map(([id, label, Icon]) => (
+            <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={`filter-chip ${tab === id ? 'active' : ''}`} style={{ gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: 600 }}>
+              <Icon size={16} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          {RANGES.map(([h, label]) => (
+            <button key={h} type="button" aria-pressed={hours === h} onClick={() => setHours(h)} className={`filter-chip ${hours === h ? 'active' : ''}`}>{label}</button>
+          ))}
+          <button type="button" className="secondary" onClick={refresh} disabled={view.refreshing} aria-label="Refresh" title="Refreshes by itself every minute" style={ICON_BUTTON}>
+            <ArrowsClockwise size={16} className={view.refreshing ? 'spin' : ''} aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* ── Status Toast Banner (if any active action) ── */}
-      {statusMessage && (
-        <div
-          style={{
-            padding: '8px 16px',
-            borderRadius: '8px',
-            background: 'rgba(var(--accent-rgb), 0.1)',
-            border: '1px solid rgba(var(--accent-rgb), 0.3)',
-            color: 'var(--text-primary)',
-            fontSize: '14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
-          <Pulse size={16} className="spin" color="var(--accent-text)" />
-          <span>{statusMessage}</span>
-        </div>
-      )}
+      {message ? <div role="status" style={{ ...PANEL, padding: '8px 16px', fontSize: '14px' }}>{message}</div> : null}
 
-      {/* ── 4 Main Tabs ── */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--border-color)', paddingBottom: '4px' }}>
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          className={`filter-chip ${activeTab === 'overview' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'overview' ? 600 : 500 }}
-        >
-          <ChartBar size={16} />
-          <span>1. Platform Overview</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('streams')}
-          className={`filter-chip ${activeTab === 'streams' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'streams' ? 600 : 500 }}
-        >
-          <Stack size={16} />
-          <span>2. Tenant &amp; Namespace Streams ({tenantStreams.length})</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('nodes')}
-          className={`filter-chip ${activeTab === 'nodes' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'nodes' ? 600 : 500 }}
-        >
-          <HardDrives size={16} />
-          <span>3. Node Health (Nodes 101-104)</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('investigation')}
-          className={`filter-chip ${activeTab === 'investigation' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'investigation' ? 600 : 500 }}
-        >
-          <Lightning size={16} />
-          <span>4. Probes &amp; Investigation</span>
-        </button>
-      </div>
-
-      {/* ═══════════════════════════════════════════════════════════════════════
-          VIEW 1: PLATFORM OVERVIEW
-      ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Top KPI Metric Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
-            {/* KPI 1: Requests Rate */}
-            <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Pulse size={16} color="var(--accent-text)" />
-                <span>Request Rate</span>
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                {overviewData?.traffic?.requests_per_sec !== undefined
-                  ? `${overviewData.traffic.requests_per_sec} req/s`
-                  : overviewData?.total_requests_per_sec !== undefined
-                  ? `${overviewData.total_requests_per_sec} req/s`
-                  : '0.00 req/s'}
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Window: last {timeRangeHours} hours
-              </div>
-            </div>
-
-            {/* KPI 2: Status Mix Breakdown */}
-            <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Lightning size={16} color="var(--color-up)" />
-                <span>Status Mix (2xx / 4xx / 5xx)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', fontVariantNumeric: 'tabular-nums' }}>
-                <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--color-up)' }}>
-                  {overviewData?.traffic?.share_2xx_percent ?? overviewData?.rate_2xx_percent ?? 100}%
-                </span>
-                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>/</span>
-                <span style={{ fontSize: '16px', fontWeight: 600, color: (overviewData?.traffic?.share_4xx_percent ?? overviewData?.rate_4xx_percent ?? 0) > 0 ? 'var(--color-warning)' : 'var(--text-muted)' }}>
-                  {overviewData?.traffic?.share_4xx_percent ?? overviewData?.rate_4xx_percent ?? 0}%
-                </span>
-                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>/</span>
-                <span style={{ fontSize: '16px', fontWeight: 600, color: (overviewData?.traffic?.share_5xx_percent ?? overviewData?.rate_5xx_percent ?? 0) > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>
-                  {overviewData?.traffic?.share_5xx_percent ?? overviewData?.rate_5xx_percent ?? 0}%
-                </span>
-              </div>
-              {/* Mini Status Bar */}
-              <div style={{ width: '100%', height: '4px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.1)', overflow: 'hidden', display: 'flex', marginTop: '8px' }}>
-                <div style={{ width: `${overviewData?.traffic?.share_2xx_percent ?? overviewData?.rate_2xx_percent ?? 100}%`, background: 'var(--color-up)' }} />
-                <div style={{ width: `${overviewData?.traffic?.share_4xx_percent ?? overviewData?.rate_4xx_percent ?? 0}%`, background: 'var(--color-warning)' }} />
-                <div style={{ width: `${overviewData?.traffic?.share_5xx_percent ?? overviewData?.rate_5xx_percent ?? 0}%`, background: 'var(--color-down)' }} />
-              </div>
-            </div>
-
-            {/* KPI 3: Latency & Bandwidth */}
-            <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Clock size={16} color="var(--color-warning)" />
-                <span>p95 Latency &amp; Bandwidth</span>
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                {overviewData?.traffic?.duration_ms_p95 !== undefined
-                  ? `${overviewData.traffic.duration_ms_p95} ms`
-                  : overviewData?.p95_latency_ms !== undefined
-                  ? `${overviewData.p95_latency_ms} ms`
-                  : 'N/A'}
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
-                Throughput: {overviewData?.cluster_nodes?.frontend_mb_per_sec ?? overviewData?.total_bandwidth_mb_sec ?? 0.0} MB/s
-              </div>
-            </div>
-
-            {/* KPI 4: Synthetic Probes Pass Rate */}
-            <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <ShieldWarning size={16} color="var(--accent-text)" />
-                <span>Synthetic Reachability</span>
-              </div>
-              <div style={{ fontSize: '24px', fontWeight: 700, color: (overviewData?.probe?.pass_rate_percent ?? overviewData?.probe_pass_rate_percent ?? 100) >= 95 ? 'var(--color-up)' : 'var(--color-warning)', fontVariantNumeric: 'tabular-nums' }}>
-                {overviewData?.probe?.pass_rate_percent !== undefined
-                  ? `${overviewData.probe.pass_rate_percent}%`
-                  : overviewData?.probe_pass_rate_percent !== undefined
-                  ? `${overviewData.probe_pass_rate_percent}%`
-                  : '100%'}
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {probesData?.total_probes ? `${probesData.total_probes} read-only HEAD checks` : 'No recent probe runs'}
-              </div>
-            </div>
+      {tab === 'overview' ? <View get={view}>{data => <Overview data={data} />}</View> : null}
+      {tab === 'traffic' ? <View get={view}>{data => <Traffic data={data} onProbe={probeOne} />}</View> : null}
+      {tab === 'nodes' ? (
+        <>
+          <div style={ROW}>
+            <p style={NOTE}>Read every minute. Peaks are for the period chosen above.</p>
+            <button type="button" className="secondary" onClick={readNodes} disabled={busy !== null} style={{ fontSize: '12px' }}>{busy === 'nodes' ? 'Reading nodes…' : 'Read nodes now'}</button>
           </div>
-
-          {/* Alert Panel: Flagged Tenants (FR-5) */}
-          <div
-            style={{
-              padding: '16px 20px',
-              borderRadius: '12px',
-              background: flaggedTenants.length > 0 ? 'rgba(var(--down-rgb), 0.06)' : 'rgba(var(--up-rgb), 0.05)',
-              border: flaggedTenants.length > 0 ? '1px solid rgba(var(--down-rgb), 0.25)' : '1px solid rgba(var(--up-rgb), 0.2)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                {flaggedTenants.length > 0 ? (
-                  <Warning size={20} color="var(--color-down)" />
-                ) : (
-                  <CheckCircle size={20} color="var(--color-up)" />
-                )}
-                <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  {flaggedTenants.length > 0
-                    ? `Action Required: ${flaggedTenants.length} Tenant(s) Flagged (HTTP 403 / 5xx)`
-                    : 'System Status: All Monitored Tenants & MAPI Endpoints Healthy'}
-                </span>
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Rule FR-5: MAPI Permission &amp; Readability Sentinel
-              </div>
-            </div>
-
-            {flaggedTenants.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Tenants where system-level credentials receive HTTP 403 (administrationAllowed=false) or 5xx server responses:
-                </p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
-                  {flaggedTenants.map((ft: any, idx: number) => {
-                    const statusCode = ft.status_code || (ft.reason && ft.reason.includes('403') ? 403 : 503);
-                    const tenantTitle = ft.tenant_name || ft.name || 'Tenant';
-                    return (
-                      <div
-                        key={idx}
-                        style={{
-                          padding: '8px 16px',
-                          borderRadius: '8px',
-                          background: 'var(--surface-sunken)',
-                          border: '1px solid rgba(var(--down-rgb), 0.3)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between'
-                        }}
-                      >
-                        <div>
-                          <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {tenantTitle}
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            {ft.reason}
-                          </div>
-                        </div>
-                        <span
-                          style={{
-                            fontSize: '12px',
-                            fontWeight: 700,
-                            padding: '4px 8px',
-                            borderRadius: '4px',
-                            background: statusCode === 403 ? 'rgba(var(--warn-rgb), 0.2)' : 'rgba(var(--down-rgb), 0.2)',
-                            color: statusCode === 403 ? 'var(--color-warning)' : 'var(--color-down)'
-                          }}
-                        >
-                          HTTP {statusCode}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
-                No permission blocks detected. System credentials can access all configured tenant statistics.
-              </p>
-            )}
-          </div>
-
-          {/* Quick Action Bar for MAPI Poll & Probes */}
-          <div
-            style={{
-              padding: '16px 20px',
-              borderRadius: '12px',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Read-Only Observability &amp; Pipeline Triggers
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Poll live MAPI node health or execute non-mutating HTTP HEAD reachability checks across monitored namespaces
-              </div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <button
-                type="button"
-                className="secondary"
-                onClick={handlePollNodesNow}
-                disabled={pollingNodes}
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
-              >
-                <Cpu size={16} className={pollingNodes ? 'spin' : ''} />
-                <span>{pollingNodes ? 'Polling MAPI...' : 'Poll Nodes (Read-Only)'}</span>
-              </button>
-
-              <button
-                type="button"
-                className="primary"
-                onClick={handleRunProbesNow}
-                disabled={runningProbes}
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
-              >
-                <Lightning size={16} className={runningProbes ? 'spin' : ''} />
-                <span>{runningProbes ? 'Checking...' : 'Check Reachability (HEAD)'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════
-          VIEW 2: TENANT & NAMESPACE DATA STREAMS
-      ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'streams' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Filter Bar */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px'
-            }}
-          >
-            {/* Search Input */}
-            <div style={{ position: 'relative', width: '280px' }}>
-              <MagnifyingGlass size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-              <input
-                type="text"
-                placeholder="Search tenant or namespace..."
-                value={streamSearch}
-                onChange={e => setStreamSearch(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '8px 12px 8px 32px',
-                  borderRadius: '8px',
-                  background: 'rgba(var(--overlay-rgb), 0.03)',
-                  border: '1px solid var(--border-color)',
-                  color: 'var(--text-primary)',
-                  fontSize: '14px'
-                }}
-              />
-            </div>
-
-            {/* Status Mix Filter & Sort */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(var(--overlay-rgb), 0.03)', padding: '4px 4px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                <button
-                  type="button"
-                  onClick={() => setStatusMixFilter('all')}
-                  className={`filter-chip ${statusMixFilter === 'all' ? 'active' : ''}`}
-                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '8px' }}
-                >
-                  All Streams
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusMixFilter('errors')}
-                  className={`filter-chip ${statusMixFilter === 'errors' ? 'active' : ''}`}
-                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '8px' }}
-                >
-                  Has Errors (4xx/5xx)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStatusMixFilter('clean')}
-                  className={`filter-chip ${statusMixFilter === 'clean' ? 'active' : ''}`}
-                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '8px' }}
-                >
-                  Clean (0% 5xx)
-                </button>
-              </div>
-
-              {/* Sort By Dropdown */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <select
-                  value={sortField}
-                  onChange={e => setSortField(e.target.value as any)}
-                  style={{
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    background: 'rgba(var(--overlay-rgb), 0.03)',
-                    border: '1px solid var(--border-color)',
-                    color: 'var(--text-primary)',
-                    fontSize: '12px'
-                  }}
-                >
-                  <option value="requests">Sort by: Requests</option>
-                  <option value="latency">Sort by: p95 Latency</option>
-                  <option value="bandwidth">Sort by: Bandwidth</option>
-                  <option value="errors">Sort by: Error Rate</option>
-                </select>
-
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => setSortAsc(!sortAsc)}
-                  style={{ padding: '8px 8px' }}
-                  title="Toggle Ascending/Descending"
-                >
-                  <ArrowsDownUp size={16} />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Streams Table */}
-          <div style={{ overflowX: 'auto', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Tenant / Namespace</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Request Rate</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600, width: '220px' }}>Status Mix (2xx / 4xx / 5xx)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>p50 / p95 Latency</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Bandwidth (In / Out)</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredStreams.length > 0 ? (
-                  filteredStreams.map((s: any, idx: number) => {
-                    const has5xx = (s.share_5xx_percent || 0) > 0;
-                    const has4xx = (s.share_4xx_percent || 0) > 5;
-                    return (
-                      <tr
-                        key={idx}
-                        style={{
-                          borderBottom: '1px solid rgba(var(--overlay-rgb), 0.05)',
-                          background: has5xx ? 'rgba(var(--down-rgb), 0.03)' : 'transparent'
-                        }}
-                      >
-                        <td style={{ padding: '12px 16px' }}>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {s.namespace_name}
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            Tenant: {s.tenant_name}
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '12px 16px', fontVariantNumeric: 'tabular-nums' }}>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {s.requests_per_sec} req/s
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            {(s.total_requests ?? 0).toLocaleString()} total
-                          </div>
-                        </td>
-
-                        {/* Status Mix Bar */}
-                        <td style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px', fontVariantNumeric: 'tabular-nums' }}>
-                            <span style={{ color: 'var(--color-up)' }}>{s.share_2xx_percent}%</span>
-                            <span style={{ color: has4xx ? 'var(--color-warning)' : 'var(--text-muted)' }}>{s.share_4xx_percent}%</span>
-                            <span style={{ color: has5xx ? 'var(--color-down)' : 'var(--text-muted)', fontWeight: has5xx ? 700 : 400 }}>{s.share_5xx_percent}%</span>
-                          </div>
-                          <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.1)', overflow: 'hidden', display: 'flex' }}>
-                            <div style={{ width: `${s.share_2xx_percent}%`, background: 'var(--color-up)' }} />
-                            <div style={{ width: `${s.share_4xx_percent}%`, background: 'var(--color-warning)' }} />
-                            <div style={{ width: `${s.share_5xx_percent}%`, background: 'var(--color-down)' }} />
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '12px 16px', fontVariantNumeric: 'tabular-nums' }}>
-                          <div style={{ color: 'var(--text-primary)' }}>
-                            {s.p50_latency_ms} ms <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>(p50)</span>
-                          </div>
-                          <div style={{ fontSize: '12px', color: s.p95_latency_ms > 200 ? 'var(--color-warning)' : 'var(--text-muted)' }}>
-                            {s.p95_latency_ms} ms <span style={{ color: 'var(--text-muted)' }}>(p95)</span>
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '12px 16px', fontVariantNumeric: 'tabular-nums' }}>
-                          <div style={{ color: 'var(--text-primary)' }}>
-                            In: {s.mb_in} MB
-                          </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                            Out: {s.mb_out} MB
-                          </div>
-                        </td>
-
-                        <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => {
-                              // Trigger probe specifically for this namespace
-                              fetch(`${apiUrl}/api/hcp/${selectedHcpId}/stream/probes/run?tenant_name=${encodeURIComponent(s.tenant_name)}&namespace_name=${encodeURIComponent(s.namespace_name)}`, {
-                                method: 'POST',
-                                headers: authHeaders
-                              }).then(() => fetchTelemetry(true));
-                            }}
-                            style={{ fontSize: '12px', padding: '4px 8px' }}
-                            title="Run non-mutating HTTP HEAD reachability probe on this namespace"
-                          >
-                            Check HEAD
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td colSpan={6} style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      {loading ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                          <Pulse size={16} className="spin" />
-                          <span>Loading namespace data streams...</span>
-                        </div>
-                      ) : (
-                        <div>
-                          <Stack size={24} style={{ opacity: 0.4, marginBottom: '8px' }} />
-                          <div>No access log stream aggregates available for the selected period.</div>
-                          <div style={{ fontSize: '12px', marginTop: '4px' }}>
-                            Prepare an access log package via tab 4 or wait for scheduled log ingestion.
-                          </div>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════
-          VIEW 3: NODE HEALTH (NODES 101–104)
-      ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'nodes' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Cluster Summary Header */}
-          <div
-            style={{
-              padding: '16px 20px',
-              borderRadius: '12px',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '16px'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                HCP Node Telemetry &amp; Load Balancing (Nodes 101-104)
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Direct read-only MAPI poll from /mapi/nodes/statistics: CPU, I/O wait, active HTTP/S sockets, and front-end network traffic
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="primary"
-              onClick={handlePollNodesNow}
-              disabled={pollingNodes}
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
-            >
-              <ArrowsClockwise size={16} className={pollingNodes ? 'spin' : ''} />
-              <span>{pollingNodes ? 'Polling MAPI...' : 'Poll Nodes (Read-Only)'}</span>
-            </button>
-          </div>
-
-          {/* Node Cards Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-            {(nodesData?.nodes || []).map((node: any, idx: number) => {
-              const cpuTotal = node.cpu_total || (node.cpu_user || 0) + (node.cpu_system || 0);
-              const isHighCpu = cpuTotal > 75;
-              const isHighIo = (node.io_wait || 0) > 20;
-
-              return (
-                <div
-                  key={idx}
-                  style={{
-                    padding: '16px',
-                    background: 'var(--panel)',
-                    borderRadius: 'var(--radius-md)',
-                    border: (isHighCpu || isHighIo) ? '1px solid rgba(var(--down-rgb), 0.4)' : '1px solid var(--border)'
-                  }}
-                >
-                  {/* Card Header */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <HardDrives size={20} color="var(--accent-text)" />
-                      <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                        Node {node.node_number}
-                      </span>
-                    </div>
-                    <span
-                      style={{
-                        fontSize: '12px',
-                        padding: '4px 8px',
-                        borderRadius: '4px',
-                        background: 'rgba(var(--up-rgb), 0.15)',
-                        color: 'var(--color-up)',
-                        fontWeight: 600
-                      }}
-                    >
-                      ONLINE
-                    </span>
-                  </div>
-
-                  {/* Address */}
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px', fontFamily: 'monospace' }}>
-                    {node.node_address || `10.200.0.${node.node_number}`}
-                  </div>
-
-                  {/* CPU Metric with Progress Bar */}
-                  <div style={{ marginBottom: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>CPU Utilization</span>
-                      <span style={{ fontWeight: 600, color: isHighCpu ? 'var(--color-down)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                        {cpuTotal.toFixed(1)}% (usr: {(node.cpu_user || 0).toFixed(1)}%, sys: {(node.cpu_system || 0).toFixed(1)}%)
-                      </span>
-                    </div>
-                    <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.08)', overflow: 'hidden' }}>
-                      <div
-                        style={{
-                          width: `${Math.min(100, cpuTotal)}%`,
-                          height: '100%',
-                          background: isHighCpu ? 'var(--color-down)' : 'var(--accent)'
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* I/O Wait Metric with Progress Bar */}
-                  <div style={{ marginBottom: '12px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>I/O Wait</span>
-                      <span style={{ fontWeight: 600, color: isHighIo ? 'var(--color-warning)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                        {(node.io_wait || 0).toFixed(1)}%
-                      </span>
-                    </div>
-                    <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.08)', overflow: 'hidden' }}>
-                      <div
-                        style={{
-                          width: `${Math.min(100, (node.io_wait || 0) * 2)}%`,
-                          height: '100%',
-                          background: isHighIo ? 'var(--color-warning)' : 'rgba(var(--accent-rgb), 0.7)'
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Connection & Network Throughput */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '12px', borderTop: '1px solid rgba(var(--overlay-rgb), 0.06)' }}>
-                    <div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Connections</div>
-                      <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                        {node.total_connections ?? (node.open_http_connections || 0) + (node.open_https_connections || 0)}
-                      </div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Frontend MB/s</div>
-                      <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                        {node.frontend_mb_per_sec !== undefined ? `${node.frontend_mb_per_sec} MB/s` : '0.00 MB/s'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {(!nodesData?.nodes || nodesData.nodes.length === 0) && (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              <HardDrives size={32} style={{ opacity: 0.4, marginBottom: '8px' }} />
-              <div>No live node statistics recorded yet.</div>
-              <button
-                type="button"
-                className="primary"
-                onClick={handlePollNodesNow}
-                style={{ marginTop: '12px' }}
-              >
-                Poll Nodes Now
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════════
-          VIEW 4: SYNTHETIC PROBES & ACCESS LOG INVESTIGATION
-      ═══════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'investigation' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {/* Synthetic Probes Section */}
-          <div
-            style={{
-              padding: '20px',
-              borderRadius: '12px',
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border-color)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px'
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <ShieldWarning size={20} color="var(--accent-text)" />
-                  <span>Read-Only Synthetic Probes (HTTP HEAD Only)</span>
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Continuous non-mutating HEAD requests to verify namespace reachability and measure network latency without writing, modifying, or deleting any data on the platform
-                </div>
-              </div>
-
-              <button
-                type="button"
-                className="primary"
-                onClick={handleRunProbesNow}
-                disabled={runningProbes}
-                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
-              >
-                <Lightning size={16} className={runningProbes ? 'spin' : ''} />
-                <span>{runningProbes ? 'Checking...' : 'Check Reachability (HEAD)'}</span>
-              </button>
-            </div>
-
-            {/* Recent Probe History Table */}
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                    <th style={{ padding: '8px 12px' }}>Timestamp</th>
-                    <th style={{ padding: '8px 12px' }}>Tenant / Namespace</th>
-                    <th style={{ padding: '8px 12px' }}>Operation</th>
-                    <th style={{ padding: '8px 12px' }}>Status</th>
-                    <th style={{ padding: '8px 12px' }}>Latency</th>
-                    <th style={{ padding: '8px 12px' }}>Diagnostics</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(probesData?.probes || []).slice(0, 8).map((p: any, idx: number) => {
-                    const isOk = p.success || p.status_code === 200;
-                    return (
-                      <tr key={idx} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
-                        <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
-                          {p?.timestamp ? new Date(p.timestamp).toLocaleString(undefined, {
-                            month: 'short',
-                            day: '2-digit',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit',
-                            hour12: false
-                          }) : '-'}
-                        </td>
-                        <td style={{ padding: '8px 12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                          {p.tenant_name} / {p.namespace_name}
-                        </td>
-                        <td style={{ padding: '8px 12px' }}>
-                          <span style={{ padding: '4px 8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.06)', fontFamily: 'monospace' }}>
-                            {p.operation}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 12px' }}>
-                          <span
-                            style={{
-                              padding: '4px 8px',
-                              borderRadius: '4px',
-                              background: isOk ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--down-rgb), 0.15)',
-                              color: isOk ? 'var(--color-up)' : 'var(--color-down)',
-                              fontWeight: 700
-                            }}
-                          >
-                            HTTP {p.status_code}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 12px', fontVariantNumeric: 'tabular-nums' }}>
-                          {p.latency_ms} ms
-                        </td>
-                        <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '12px' }}>
-                          {p.error_message || (p.status_code === 403 ? 'Restricted by tenant configuration (FR-5)' : 'Endpoint OK')}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {(!probesData?.probes || probesData.probes.length === 0) && (
-                    <tr>
-                      <td colSpan={6} style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                        No synthetic probe runs recorded. Click &quot;Run Probes Now&quot; to test.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Access Log Packaging Trigger Banner (FR-7) */}
-          <div
-            style={{
-              padding: '16px 20px',
-              borderRadius: '12px',
-              background: 'rgba(var(--accent-rgb), 0.05)',
-              border: '1px solid rgba(var(--accent-rgb), 0.2)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '12px'
-            }}
-          >
-            <div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CloudArrowDown size={16} color="var(--accent-text)" />
-                <span>Asynchronous Access Log Ingest Pipeline</span>
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                {logJobStatus || 'Packages recent HCP node access logs via POST /mapi/logs/prepare and parses 4xx/413 error paths'}
-              </div>
-            </div>
-
-            <button
-              type="button"
-              className="secondary"
-              onClick={handlePrepareLogs}
-              disabled={preparingLogs}
-              style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
-            >
-              <CloudArrowDown size={16} className={preparingLogs ? 'spin' : ''} />
-              <span>{preparingLogs ? 'Processing...' : 'Prepare Access Logs'}</span>
-            </button>
-          </div>
-
-          {/* Investigation Grid: Top Clients & 4xx Errors */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
-            {/* Top Clients by Volume & Errors */}
-            <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Pulse size={16} color="var(--accent-text)" />
-                <span>Top Clients by Requests &amp; Errors</span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {(investigationData?.top_clients || []).slice(0, 6).map((c: any, idx: number) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      background: 'rgba(var(--overlay-rgb), 0.03)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: '12px'
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
-                        {c.client_ip}
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {(c.requests ?? c.total_requests ?? 0).toLocaleString()} requests
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ color: (c.errors ?? c.error_requests ?? 0) > 0 ? 'var(--color-down)' : 'var(--color-up)', fontWeight: 600 }}>
-                        {c.errors ?? c.error_requests ?? 0} errors
-                      </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {c.error_rate_percent ?? 0}% error rate
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {(!investigationData?.top_clients || investigationData.top_clients.length === 0) && (
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
-                    No client IP records available. Ingest logs to populate.
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* 4xx & 413 Error Breakdown by Path (FR-7) */}
-            <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Warning size={16} color="var(--color-warning)" />
-                <span>4xx &amp; 413 Error Breakdown by Path</span>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {(investigationData?.errors_4xx_breakdown || []).slice(0, 6).map((err: any, idx: number) => (
-                  <div
-                    key={idx}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      background: 'rgba(var(--warn-rgb), 0.05)',
-                      border: '1px solid rgba(var(--warn-rgb), 0.2)',
-                      fontSize: '12px'
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
-                        {err.path}
-                      </span>
-                      <span style={{ fontWeight: 700, color: 'var(--color-warning)' }}>
-                        {err.count}x
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      User: {err.user_name || 'anonymous'} • Reason: {err.reason}
-                    </div>
-                  </div>
-                ))}
-                {(!investigationData?.errors_4xx_breakdown || investigationData.errors_4xx_breakdown.length === 0) && (
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '16px' }}>
-                    No 4xx/413 error clusters detected in recent logs.
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Slowest Transfers with Throughput MB/s (FR-8) */}
-          <div style={{ padding: '16px', overflowX: 'auto', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Clock size={16} color="var(--accent-text)" />
-              <span>Slowest Transfers with Throughput (FR-8: Computed MB/s)</span>
-            </div>
-
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px' }}>
-              <thead>
-                <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-                  <th style={{ padding: '8px 12px' }}>Client IP</th>
-                  <th style={{ padding: '8px 12px' }}>Tenant / Namespace</th>
-                  <th style={{ padding: '8px 12px' }}>Target Path</th>
-                  <th style={{ padding: '8px 12px' }}>Duration</th>
-                  <th style={{ padding: '8px 12px' }}>Transferred</th>
-                  <th style={{ padding: '8px 12px' }}>Throughput (MB/s)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(investigationData?.slowest_transfers || []).slice(0, 6).map((t: any, idx: number) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
-                    <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>{t.client_ip}</td>
-                    <td style={{ padding: '8px 12px', fontWeight: 600 }}>{t.tenant_name}/{t.namespace_name}</td>
-                    <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontFamily: 'monospace', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {t.path}
-                    </td>
-                    <td style={{ padding: '8px 12px', fontVariantNumeric: 'tabular-nums' }}>{t.duration_sec ?? 0}s</td>
-                    <td style={{ padding: '8px 12px', fontVariantNumeric: 'tabular-nums' }}>
-                      {((t.bytes_transferred ?? (t.mb_transferred ? t.mb_transferred * 1024 * 1024 : 0)) / (1024 * 1024)).toFixed(2)} MB
-                    </td>
-                    <td style={{ padding: '8px 12px', fontWeight: 600, color: (t.mb_per_sec ?? t.effective_mb_per_sec ?? 0) < 1.0 ? 'var(--color-warning)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                      {(t.mb_per_sec ?? t.effective_mb_per_sec ?? 0).toFixed(2)} MB/s
-                    </td>
-                  </tr>
-                ))}
-                {(!investigationData?.slowest_transfers || investigationData.slowest_transfers.length === 0) && (
-                  <tr>
-                    <td colSpan={6} style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                      No slow transfer records captured.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+          <View get={view}>{data => <Nodes data={data} />}</View>
+        </>
+      ) : null}
+      {tab === 'investigation' ? (
+        <>
+          <ProbeSection base={base} token={token} busy={busy !== null} running={busy === 'probes'} onProbe={probeAll} />
+          <LogIngest base={base} token={token} onDone={refresh} />
+          <View get={view}>{data => <Investigation data={data} />}</View>
+        </>
+      ) : null}
     </div>
+  );
+};
+
+const ProbeSection = ({ base, token, busy, running, onProbe }: { base: string; token: string | null; busy: boolean; running: boolean; onProbe: () => Promise<void> }) => {
+  const probes = useHcpData(`${base}/probes`, token);
+  return (
+    <section style={PANEL}>
+      <div style={{ ...ROW, marginBottom: '8px' }}>
+        <div style={{ flex: 1, minWidth: '280px' }}>
+          <h3 style={TITLE}>Does HCP answer?</h3>
+          <p style={NOTE}>Every 5 minutes Snoomp sends one HEAD request per bucket, without credentials. An answer shows that HCP serves requests, not that the bucket or its data is healthy.</p>
+        </div>
+        <button type="button" className="secondary" disabled={busy} onClick={() => onProbe().then(probes.refresh)} style={{ fontSize: '12px' }}>{running ? 'Probing…' : 'Probe all now'}</button>
+      </div>
+      <View get={probes}>{data => <Probes data={data} />}</View>
+    </section>
   );
 };
 

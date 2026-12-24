@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **HCP probes send no credentials.** The management account was refused about 62,000 times a day. The probe now only checks whether HCP answers, and how fast.
+- **HCP probe results and node readings are kept for 14 days.** They were never deleted. After the upgrade older rows are removed, up to 200,000 per table each hour.
+- **HCP access logs are read in the background**, also when the page is closed, and only editors can start it. **Figures from logs read before this upgrade are deleted at start-up**, because they were wrong; read the logs again under Probes & access logs.
 - **New brand identity.** The double o in the logo is now an infinity. It appears in the header, on the sign-in page, on public status pages, in PDF reports and as the favicon, and it switches between the full logo, the interface version and the infinity alone by available width. Dark and light theme colours follow the logo; `#2563eb` stays the accent.
 - **4 px grid.** Every distance and element size in the web interface is a multiple of 4 px, and line heights are too. Text sizes are 12, 14, 16, 20, 28 and 44 px, so the former 9 to 11 px text is easier to read.
 - **Colours written into components** now come from the theme tokens, so tints, badges and code blocks fit the light theme.
@@ -38,6 +41,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **HCP Data Streams & Node Health showed invented and wrong figures.**
+  - Nodes: the address on the card was made up (`10.200.0.<node>`), the label always said ONLINE, and the overview left out nodes beyond the eighth reading. Cards show the real front-end address, when the node was read, whether it still reports, and its peaks in the chosen period.
+  - Reachability: a refusal (HTTP 403) counted as a failure and only the last 100 probes were used, which gave about 2% for a cluster that answered 99.8%. Any answer below 500 now counts, over all probes. A probe without an answer no longer shows an invented HTTP 500 with "Endpoint OK".
+  - Without data the page says so. It showed 100% success.
+  - Access logs: reading the same logs twice doubled the figures, management API calls counted as traffic, a whole day was put in one hour, S3 requests lost their bucket name, and 413 errors were hidden among 403. Percentiles come from the requests instead of averages of averages.
+  - Times were 7 hours behind, and the page never refreshed itself. It now loads only the open tab, every minute.
+- **Tenants to look at** gives the reason (quota, no access, could not be read) instead of a made-up HTTP status.
 - **SNMP CPU cores** were always shown as 1, because replies were read in the format of an older pysnmp. Hosts with more than 64 cores are counted too.
 - **Worker log:** the `Task was destroyed but it is pending!` lines after every SNMP check are gone.
 - **PDF reports** failed when a monitor name, host or error text contained markup such as `<b>`.

@@ -1,14 +1,14 @@
 import datetime
 import uuid
 from typing import Any, Dict, Optional
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Float, ForeignKey, Text
+from sqlalchemy import JSON, Column, String, Integer, Boolean, DateTime, Float, ForeignKey, Text
 from app.database import Base
 
 
 class HcpNodeMetric(Base):
     """
     Time-series node performance statistics collected from /mapi/nodes/statistics.
-    Tracks CPU, I/O wait, connection saturation, and network bandwidth per node (101-104).
+    Tracks CPU, I/O wait, connections, and network bandwidth per node.
     """
     __tablename__ = "hcp_node_metrics"
 
@@ -54,14 +54,13 @@ class HcpNodeMetric(Base):
             "frontend_bytes_read": round(self.frontend_bytes_read, 2),
             "frontend_bytes_written": round(self.frontend_bytes_written, 2),
             "frontend_mb_per_sec": round((self.frontend_bytes_read + self.frontend_bytes_written) / (1024 * 1024), 2),
-            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
+            "timestamp": self.timestamp.isoformat() + "Z" if self.timestamp else None,
         }
 
 
 class HcpSyntheticProbeResult(Base):
     """
-    Synthetic probe transaction records (PUT, GET, HEAD, DELETE) per namespace.
-    Measures real-time round-trip latency and HTTP status code availability.
+    Whether HCP answered a HEAD request to a namespace, and how fast. status_code is 0 if it did not.
     """
     __tablename__ = "hcp_synthetic_probe_results"
 
@@ -89,16 +88,15 @@ class HcpSyntheticProbeResult(Base):
             "operation": self.operation,
             "status_code": self.status_code,
             "latency_ms": round(self.latency_ms, 2),
-            "success": self.success,
+            "success": 0 < self.status_code < 500,
             "error_message": self.error_message,
-            "timestamp": self.timestamp.isoformat() if self.timestamp else None,
+            "timestamp": self.timestamp.isoformat() + "Z" if self.timestamp else None,
         }
 
 
 class HcpStreamAggregate(Base):
     """
-    Aggregated request traffic, status code distribution (2xx, 4xx, 5xx),
-    and latency percentiles derived from access logs or probe telemetry.
+    Requests of one hour from the access logs, per bucket, client, method and status.
     """
     __tablename__ = "hcp_stream_aggregates"
 
@@ -116,31 +114,14 @@ class HcpStreamAggregate(Base):
     bytes_out = Column(Float, default=0.0, nullable=False)
 
     duration_ms_avg = Column(Float, default=0.0, nullable=False)
-    duration_ms_p50 = Column(Float, default=0.0, nullable=False)
-    duration_ms_p95 = Column(Float, default=0.0, nullable=False)
+    duration_ms_p50 = Column(Float, default=0.0, nullable=False)  # not used, see duration_counts
+    duration_ms_p95 = Column(Float, default=0.0, nullable=False)  # not used, see duration_counts
+    #: Requests per duration: {"120": 5} is five requests of about 120 ms. Percentiles of several
+    #: rows cannot be combined, counts can.
+    duration_counts = Column(JSON, nullable=True)
 
     interval_start = Column(DateTime, nullable=False, index=True)
     interval_end = Column(DateTime, nullable=False)
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "id": self.id,
-            "hcp_id": self.hcp_id,
-            "tenant_name": self.tenant_name,
-            "namespace_name": self.namespace_name,
-            "client_ip": self.client_ip,
-            "http_method": self.http_method,
-            "status_class": self.status_class,
-            "status_code": self.status_code,
-            "requests_count": self.requests_count,
-            "bytes_in": self.bytes_in,
-            "bytes_out": self.bytes_out,
-            "duration_ms_avg": round(self.duration_ms_avg, 2),
-            "duration_ms_p50": round(self.duration_ms_p50, 2),
-            "duration_ms_p95": round(self.duration_ms_p95, 2),
-            "interval_start": self.interval_start.isoformat() if self.interval_start else None,
-            "interval_end": self.interval_end.isoformat() if self.interval_end else None,
-        }
 
 
 class HcpLogIngestJob(Base):
@@ -154,6 +135,8 @@ class HcpLogIngestJob(Base):
     status = Column(String, default="pending", nullable=False)  # pending, preparing, downloading, parsing, completed, failed
     records_processed = Column(Integer, default=0, nullable=False)
     error_message = Column(Text, nullable=True)
+    #: Kinds of error and slowest requests of this ingest.
+    findings = Column(JSON, nullable=True)
 
     started_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     completed_at = Column(DateTime, nullable=True)
@@ -165,6 +148,6 @@ class HcpLogIngestJob(Base):
             "status": self.status,
             "records_processed": self.records_processed,
             "error_message": self.error_message,
-            "started_at": self.started_at.isoformat() if self.started_at else None,
-            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
+            "started_at": self.started_at.isoformat() + "Z" if self.started_at else None,
+            "completed_at": self.completed_at.isoformat() + "Z" if self.completed_at else None,
         }

@@ -152,6 +152,34 @@ def _ensure_hcp_columns():
         db.close()
 
 
+def _ensure_hcp_log_columns():
+    """
+    Add the columns the corrected access log figures need.
+
+    Rows from before them are removed: they put a day of requests in one hour, counted every ingest
+    again and included management API calls. The logs can be read from HCP again.
+    """
+    from sqlalchemy import inspect
+
+    db = SessionLocal()
+    try:
+        columns = {
+            table: {c["name"] for c in inspect(engine).get_columns(table)}
+            for table in ("hcp_stream_aggregates", "hcp_log_ingest_jobs")
+        }
+        if "duration_counts" not in columns["hcp_stream_aggregates"]:
+            db.execute(text("DELETE FROM hcp_stream_aggregates"))
+            db.execute(text("ALTER TABLE hcp_stream_aggregates ADD COLUMN duration_counts JSON"))
+        if "findings" not in columns["hcp_log_ingest_jobs"]:
+            db.execute(text("ALTER TABLE hcp_log_ingest_jobs ADD COLUMN findings JSON"))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("HCP access log columns could not be added: %s", e)
+    finally:
+        db.close()
+
+
 def init_db():
     # Import models to ensure they are registered on Base
     from app.models.user import User
@@ -175,6 +203,7 @@ def init_db():
     _ensure_indexes()
     _ensure_user_columns()
     _ensure_hcp_columns()
+    _ensure_hcp_log_columns()
     _repair_push_statuses()
     _migrate_lowercase_tags()
 

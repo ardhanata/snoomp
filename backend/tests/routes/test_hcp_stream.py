@@ -1,5 +1,7 @@
+import datetime
+
+import httpx
 import pytest
-from unittest.mock import patch, AsyncMock
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -12,10 +14,9 @@ from app.models.hcp import HcpTenant
 from app.models.hcp_stream import (
     HcpNodeMetric,
     HcpSyntheticProbeResult,
-    HcpStreamAggregate,
-    HcpLogIngestJob,
 )
-from app.services.hcp_stream_service import parse_hcp_access_log_line
+from app.services import hcp_stream_service
+from app.services.hcp_stream_service import _flagged_tenants
 from app.auth.security import create_access_token, get_password_hash
 
 TEST_DB_URL = "sqlite:///:memory:"
@@ -92,59 +93,119 @@ def test_hcp():
     return hcp_id
 
 
-def test_parse_hcp_access_log_line():
-    sample_line = (
-        '2026-10-16T12:00:00.123+0700 10.242.143.50 testuser GET /rest/bucket/key 200 4096 128 32 finance ns-finance 101'
-    )
-    parsed = parse_hcp_access_log_line(sample_line)
-    assert parsed is not None
-    assert parsed["client_ip"] == "10.242.143.50"
-    assert parsed["user"] == "testuser"
-    assert parsed["method"] == "GET"
-    assert parsed["path"] == "/rest/bucket/key"
-    assert parsed["status_code"] == 200
-    assert parsed["status_class"] == "2xx"
-    assert parsed["duration_ms"] == 32.0
-    assert parsed["tenant_name"] == "finance"
-    assert parsed["namespace_name"] == "ns-finance"
-    assert parsed["node_number"] == 101
+NOW = datetime.datetime.utcnow()
 
 
-def test_get_stream_overview(client, auth_headers, test_hcp):
-    resp = client.get(f"/api/hcp/{test_hcp}/stream/overview", headers=auth_headers)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "traffic" in data
-    assert "probe" in data
-    assert "cluster_nodes" in data
-    assert "flagged_tenants" in data
-    # restricted-tenant should be flagged for HTTP 403
-    flagged_names = [f["name"] for f in data["flagged_tenants"]]
-    assert "restricted-tenant" in flagged_names
+def _db_with(*rows):
+    db = TestingSessionLocal()
+    db.add_all(rows)
+    db.commit()
+    db.close()
 
 
-def test_get_stream_nodes(client, auth_headers, test_hcp):
-    resp = client.get(f"/api/hcp/{test_hcp}/stream/nodes", headers=auth_headers)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "nodes" in data
-    assert "cluster_avg_cpu_percent" in data
+def _get(client, headers, hcp_id, view):
+    response = client.get(f"/api/hcp/{hcp_id}/stream/{view}", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
-def test_get_stream_tenants_and_probes(client, auth_headers, test_hcp):
-    resp_tenants = client.get(f"/api/hcp/{test_hcp}/stream/tenants", headers=auth_headers)
-    assert resp_tenants.status_code == 200
-    assert "streams" in resp_tenants.json()
-
-    resp_probes = client.get(f"/api/hcp/{test_hcp}/stream/probes", headers=auth_headers)
-    assert resp_probes.status_code == 200
-    assert "probes" in resp_probes.json()
+def _node(hcp_id, number, minutes_ago, cpu=10.0):
+    return HcpNodeMetric(hcp_id=hcp_id, node_number=number, frontend_ip=f"10.242.50.{number}", cpu_total=cpu,
+                         frontend_bytes_read=1024.0 ** 2, timestamp=NOW - datetime.timedelta(minutes=minutes_ago))
 
 
-def test_investigation_endpoint(client, auth_headers, test_hcp):
-    resp = client.get(f"/api/hcp/{test_hcp}/stream/investigation", headers=auth_headers)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "top_clients" in data
-    assert "client_errors_4xx" in data
-    assert "slow_transfers" in data
+def _probe(hcp_id, bucket, status, minutes_ago=1, latency=10.0):
+    return HcpSyntheticProbeResult(hcp_id=hcp_id, tenant_name="finance", namespace_name=bucket, status_code=status,
+                                   latency_ms=latency, success=False,
+                                   timestamp=NOW - datetime.timedelta(minutes=minutes_ago))
+
+
+def test_no_data_is_not_shown_as_healthy(client, auth_headers, test_hcp):
+    data = _get(client, auth_headers, test_hcp, "overview")
+    assert data["traffic"] is None
+    assert data["probe"]["answered_percent"] is None
+    assert data["nodes"] == {"known": 0, "reporting": 0, "connections": None, "frontend_mb_per_sec": None}
+
+
+def test_flagged_tenants_say_why():
+    ok = {"namespaces_accessible": True, "quota_status": "ok"}
+    flagged = _flagged_tenants({
+        "tenants": [
+            {"name": "fine", **ok}, {"name": "closed", "namespaces_accessible": False, "status": "warning"},
+            {"name": "slow", "fetch_failed": True, "error": "timeout", "namespaces_accessible": False},
+            {"name": "full", "namespaces_accessible": True, "quota_status": "critical", "used_percent": 96.0},
+            {"name": "bucketfull", **ok, "status": "warning"}, {"name": "partly", **ok, "status": "warning"},
+        ],
+        "namespaces": [
+            {"tenant_name": "bucketfull", "status": "warning"},
+            {"tenant_name": "partly", "status": "warning", "error": "timeout"},
+        ],
+    })
+    assert [(f["name"], f["kind"], f["reason"]) for f in flagged] == [
+        ("closed", "no_access", "HCP does not let this account list its buckets"),
+        ("slow", "unreadable", "timeout"),
+        ("full", "quota", "96.0% of the tenant quota used"),
+        ("bucketfull", "quota", "1 bucket(s) over the soft quota"),
+        ("partly", "unreadable", "The figures of 1 bucket(s) could not be read"),
+    ]
+
+
+def test_all_nodes_with_their_address_and_state(client, auth_headers, test_hcp):
+    _db_with(*(_node(test_hcp, n, 1) for n in range(101, 111)), _node(test_hcp, 101, 60, cpu=80.0),
+             _node(test_hcp, 111, 30), _node(test_hcp, 112, 60 * 24 * 8))
+    nodes = {n["node_number"]: n for n in _get(client, auth_headers, test_hcp, "nodes")["nodes"]}
+    assert sorted(nodes) == list(range(101, 112))   # 112 has been silent for 8 days
+    assert nodes[101]["frontend_ip"] == "10.242.50.101"
+    assert (nodes[101]["cpu_total"], nodes[101]["cpu_peak"]) == (10.0, 80.0)
+    assert nodes[101]["timestamp"].endswith("Z")
+    assert [n for n, d in nodes.items() if not d["reporting"]] == [111]
+    overview = _get(client, auth_headers, test_hcp, "overview")["nodes"]
+    assert (overview["known"], overview["reporting"]) == (11, 10)
+    assert overview["frontend_mb_per_sec"] == 10.0   # the silent node does not count
+
+
+def test_reachability_counts_every_probe_and_any_answer(client, auth_headers, test_hcp):
+    _db_with(*(_probe(test_hcp, f"b{i}", 403) for i in range(150)), _probe(test_hcp, "gone", 0, latency=4000.0),
+             _probe(test_hcp, "broken", 503), _probe(test_hcp, "b0", 0, minutes_ago=6))
+    probe = _get(client, auth_headers, test_hcp, "overview")["probe"]
+    assert (probe["total"], probe["answered"], probe["avg_latency_ms"]) == (153, 150, 10.0)
+    latest = _get(client, auth_headers, test_hcp, "probes")
+    assert (latest["total"], latest["answered"]) == (152, 150)
+    assert [p["namespace_name"] for p in latest["probes"][:2]] == ["gone", "broken"]
+
+
+@pytest.mark.parametrize("answer,success,status,message", [
+    (httpx.Response(403), True, 403, None), (httpx.Response(302), True, 302, None),
+    (httpx.Response(503), False, 503, "HCP answered with server error 503"),
+    (httpx.ReadTimeout(""), False, 0, "No answer within 4 s"),
+    (httpx.ConnectError("refused"), False, 0, "No connection: refused"),
+])
+def test_probe_sends_no_credentials(client, auth_headers, test_hcp, monkeypatch, answer, success, status, message):
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(hcp_stream_service.httpx, "AsyncClient",
+                        lambda verify, timeout: real(transport=httpx.MockTransport(handle)))
+    response = client.post(f"/api/hcp/{test_hcp}/stream/probes/run", headers=auth_headers).json()
+    assert (response["total_probed"], response["successful_probes"]) == (2, 2 if success else 0)
+    assert {(r["success"], r["status_code"], r["error_message"]) for r in response["results"]} == {
+        (success, status, message)}
+    assert len(seen) == 2 and not any("authorization" in r.headers for r in seen)
+
+
+def test_viewers_cannot_start_work(client, test_hcp):
+    db = TestingSessionLocal()
+    if not db.query(User).filter_by(username="stream_viewer").first():
+        db.add(User(username="stream_viewer", email="v@example.com", hashed_password="x", role="viewer"))
+        db.commit()
+    db.close()
+    headers = {"Authorization": f"Bearer {create_access_token({'sub': 'stream_viewer'})}"}
+    assert client.get(f"/api/hcp/{test_hcp}/stream/logs/latest", headers=headers).json() == {"job": None}
+    for path in ("logs/ingest", "nodes/poll", "probes/run"):
+        assert client.post(f"/api/hcp/{test_hcp}/stream/{path}", headers=headers).status_code == 403
