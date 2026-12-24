@@ -52,7 +52,7 @@ async def poll_hcp_nodes_now(hcp: HcpTenant = Depends(_get_hcp), db: Session = D
     try:
         return await fetch_hcp_node_statistics(hcp, db)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed polling node statistics: {e or type(e).__name__}")
+        raise HTTPException(status_code=502, detail=f"HCP did not send the node data: {e or type(e).__name__}")
 
 
 @router.get("/services", dependencies=[Depends(require_viewer)])

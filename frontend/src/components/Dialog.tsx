@@ -63,7 +63,7 @@ export default function Dialog({ isOpen, onClose, children, className, style, 'a
   const requestClose = async () => {
     if (guardInput && edited.current && !(await confirmAction({
       title: 'Discard what you entered?',
-      body: 'The changes in this window have not been saved.',
+      body: 'The changes are not saved.',
       action: 'Discard changes',
     }))) return;
     onClose();

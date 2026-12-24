@@ -97,14 +97,11 @@ export default class ErrorBoundary extends React.Component<Props, State> {
           <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>Snoomp stopped rendering</h1>
 
           <p style={{ margin: '8px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
-            The interface hit an error it could not recover from. Monitoring is unaffected: checks keep
-            running on the server, and no data was lost.
+            The page has an error. The checks on the server continue.
           </p>
 
           <p style={{ margin: '12px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
-            Reload first. If it happens again straight away, the deployed frontend is likely out of date.
-            Replace <code style={{ fontFamily: 'var(--font-mono, monospace)' }}>frontend/dist</code> next to
-            the server executable and restart it.
+            Load the page again. If the error stays, replace <code style={{ fontFamily: 'var(--font-mono, monospace)' }}>frontend/dist</code> on the server and restart Snoomp.
           </p>
 
           <pre
@@ -136,7 +133,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
           </div>
 
           <span role="status" aria-live="polite" className="sr-only">
-            {copied ? 'Error details copied to clipboard' : ''}
+            {copied ? 'Error details copied' : ''}
           </span>
         </div>
       </div>

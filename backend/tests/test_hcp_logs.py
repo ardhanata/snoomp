@@ -202,7 +202,7 @@ def test_a_package_from_elsewhere_is_left_alone(env, hcp_server):
     hcp_server["ready"] = True
     logs.start(env, env.get(HcpTenant, "h"))
     job = _finish(env)
-    assert job.status == "failed" and "that Snoomp did not prepare" in job.error_message
+    assert job.status == "failed" and "not from Snoomp" in job.error_message
     assert set(hcp_server["calls"]) == {"/mapi/logs"}
 
 
@@ -228,7 +228,7 @@ def test_figures_are_kept_if_the_package_cannot_be_removed(env, hcp_server):
     logs.start(env, env.get(HcpTenant, "h"))
     job = _finish(env)
     assert (job.status, job.records_processed) == ("completed", 5)
-    assert job.error_message == "HCP did not remove the log package: busy (HTTP 500)"
+    assert job.error_message == "HCP did not remove the prepared logs: busy (HTTP 500)"
     assert job.findings["package"]   # so that the next ingest removes it
 
 
@@ -243,7 +243,7 @@ def test_failed_download_is_explained(env, hcp_server):
     hcp_server["download"] = 500
     logs.start(env, env.get(HcpTenant, "h"))
     job = _finish(env)
-    assert (job.status, job.error_message) == ("failed", "The logs could not be downloaded: busy (HTTP 500)")
+    assert (job.status, job.error_message) == ("failed", "The download did not start: busy (HTTP 500)")
 
 
 @pytest.mark.parametrize("path", ["/mapi/logs", "/mapi/logs/prepare", "/mapi/logs/download"])
@@ -261,17 +261,17 @@ def test_refused_and_ignored_requests_end_soon(env, hcp_server, monkeypatch):
     monkeypatch.setattr(logs, "IDLE_PATIENCE", datetime.timedelta(seconds=0.05))
     hcp_server["prepares"] = False
     logs.start(env, env.get(HcpTenant, "h"))
-    assert _finish(env).error_message == "HCP accepted the request but is not preparing any logs"
+    assert _finish(env).error_message == "HCP did not start the log preparation"
     hcp_server["refuse"] = True
     logs.start(env, env.get(HcpTenant, "h"))
-    assert _finish(env).error_message == "HCP refused to prepare the logs: Invalid request (HTTP 400)"
+    assert _finish(env).error_message == "HCP did not prepare the logs: Invalid request (HTTP 400)"
 
 
 def test_unreachable_hcp_is_explained(env, hcp_server, monkeypatch):
     monkeypatch.setattr(logs, "CONNECT_PATIENCE", datetime.timedelta(0))
     hcp_server["drop"] = {"/mapi/logs": 99}
     logs.start(env, env.get(HcpTenant, "h"))
-    assert _finish(env).error_message == "HCP (h:443) did not answer in time while asking for the state of the logs"
+    assert _finish(env).error_message == "HCP (h:443) did not answer (log status)"
 
 
 def test_only_one_ingest_at_a_time_and_restart(env, monkeypatch):
@@ -301,16 +301,104 @@ def test_upgrade_removes_the_wrong_figures_once(env):
     assert env.execute(count).scalar() == 1
 
 
-def test_probes_and_node_readings_are_kept_14_days(env, monkeypatch):
+def _at(hour):
+    return datetime.datetime.now(WIB).replace(hour=hour, minute=0, second=0, microsecond=0)
+
+
+def _job(env, status, hour, error=None):
+    env.add(HcpLogIngestJob(hcp_id="h", status=status, error_message=error,
+                            started_at=_at(hour).astimezone(datetime.timezone.utc).replace(tzinfo=None)))
+    env.commit()
+
+
+@pytest.mark.parametrize("jobs,starts", [
+    ([], 1), ([("completed", 1)], 1), ([("failed", 2)], 1), ([("completed", 2)], 0),
+    ([("failed", 2), ("completed", 3)], 0),
+])
+def test_daily_read_starts_until_one_succeeded(env, monkeypatch, jobs, starts):
+    env.add(HcpTenant(id="t", name="one tenant", host="x", username="u", password="p", is_cluster=False))
+    env.add(HcpTenant(id="off", name="off", host="x", username="u", password="p", is_cluster=True, enabled=False))
+    for job in jobs:
+        _job(env, *job)
+    started = []
+    monkeypatch.setattr(logs, "start", lambda db, hcp: started.append(hcp.id))
+    logs.read_daily(_at(4))
+    assert started == ["h"] * starts
+
+
+@pytest.mark.parametrize("jobs,expected", [
+    ([("completed", 3)], None),
+    ([("failed", 2, "a"), ("failed", 4, "HCP did not answer (log status)")], "HCP did not answer (log status)"),
+    ([], "The read did not start"),
+])
+def test_one_warning_if_every_daily_read_failed(env, monkeypatch, jobs, expected):
+    sent, other = [], []
+    monkeypatch.setattr("app.notifications.discord.notify_status_change", lambda **k: sent.append(k))
+    monkeypatch.setattr("app.services.notification_service.notify_default_channels", lambda *a: other.append(a[1:]))
+    for job in jobs:
+        _job(env, *job)
+    logs.check_daily(_at(6))
+    if expected is None:
+        assert not sent and not other
+    else:
+        assert [s["error"] for s in sent] == [f"Snoomp did not read the access logs today. {expected}"]
+        assert sent[0]["new_status"] == "warning" and other[0][1] == "HCP access logs: hcp"
+
+
+def test_days_are_those_of_hcp_and_not_of_the_container(env, hcp_server, monkeypatch):
+    """At 02:00 WIB it is still yesterday in UTC."""
+    class Night(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.datetime(2026, 12, 25, 2, 0, tzinfo=WIB).astimezone(tz)
+
+    asked = []
+    monkeypatch.setattr(logs.datetime, "datetime", Night)
+    monkeypatch.setattr(logs, "_prepare_body", lambda a, b: asked.append((a.isoformat(), b.isoformat())) or "x")
+    logs.start(env, env.get(HcpTenant, "h"))
+    _finish(env)
+    assert asked == [("2026-12-24", "2026-12-25")]
+
+
+def test_scheduled_hours():
+    from apscheduler.triggers.cron import CronTrigger
+
+    trigger = CronTrigger(hour=",".join(map(str, logs.DAILY_HOURS)), minute=0, timezone=logs.WIB)
+    at, found = datetime.datetime(2026, 12, 24, 12, tzinfo=datetime.timezone.utc), []
+    for _ in range(4):
+        at = trigger.get_next_fire_time(None, at) + datetime.timedelta(seconds=1)
+        found.append(at.astimezone(datetime.timezone.utc).strftime("%d %H:%M"))
+    assert found == ["24 19:00", "24 20:00", "24 21:00", "25 19:00"]
+
+
+def test_history_is_kept_14_and_90_days(env, monkeypatch):
     monkeypatch.setattr(retention, "SessionLocal", sessionmaker(bind=env.get_bind()))
     now = datetime.datetime.utcnow()
     for days in (1, 13, 15, 40):
         at = now - datetime.timedelta(days=days)
         env.add(HcpNodeMetric(hcp_id="h", node_number=101, timestamp=at))
         env.add(HcpSyntheticProbeResult(hcp_id="h", tenant_name="t", namespace_name="n", status_code=403, timestamp=at))
-    env.add(HcpStreamAggregate(hcp_id="h", tenant_name="t", namespace_name="n", status_class="2xx", status_code=200,
-                               interval_start=now - datetime.timedelta(days=40), interval_end=now))
+    for days in (40, 89, 91):
+        at = now - datetime.timedelta(days=days)
+        env.add(HcpStreamAggregate(hcp_id="h", tenant_name="t", namespace_name="n", status_class="2xx",
+                                   status_code=200, interval_start=at, interval_end=at))
+        env.add(HcpLogIngestJob(hcp_id="h", status="completed", started_at=at))
     env.commit()
-    assert retention.purge_hcp_history(now) == 4
+    assert retention.purge_hcp_history(now) == 6
     assert (env.query(HcpNodeMetric).count(), env.query(HcpSyntheticProbeResult).count()) == (2, 2)
-    assert env.query(HcpStreamAggregate).count() == 1
+    assert (env.query(HcpStreamAggregate).count(), env.query(HcpLogIngestJob).count()) == (2, 2)
+
+
+def test_node_rates_are_stored_in_bytes(env, monkeypatch):
+    """HCP reports them in KB per second."""
+    import asyncio
+
+    from app.services import hcp_stream_service as stream
+
+    answer = {"nodes": {"node": [{"nodeNumber": 101, "frontEndBytesRead": 2048.0, "frontEndBytesWritten": 1024.0}]}}
+    real = httpx.AsyncClient
+    monkeypatch.setattr(stream.httpx, "AsyncClient", lambda **_: real(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json=answer))))
+    asyncio.run(stream.fetch_hcp_node_statistics(env.get(HcpTenant, "h"), env))
+    row = env.query(HcpNodeMetric).one()
+    assert (row.frontend_bytes_read, row.frontend_bytes_written) == (2 * MB, MB)

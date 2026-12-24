@@ -76,7 +76,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         onUpdateDetected(data);
       }
     } catch (err: any) {
-      setError(err?.message || 'Failed to check for updates');
+      setError(err?.message || 'The update check did not complete');
     } finally {
       setLoading(false);
     }
@@ -149,7 +149,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               Software Updates
             </h2>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              Snoomp Enterprise Health Platform
+              Software version
             </div>
           </div>
         </div>
@@ -183,7 +183,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             color: 'var(--text-muted)'
           }}>
             <CircleNotch size={28} className="spin" style={{ color: 'var(--accent-text)' }} />
-            <div style={{ fontSize: '14px', fontWeight: 500 }}>Checking for updates via GitHub...</div>
+            <div style={{ fontSize: '14px', fontWeight: 500 }}>Checking for updates…</div>
           </div>
         ) : error && !updateInfo ? (
           <div style={{
@@ -197,7 +197,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           }}>
             <Warning size={20} style={{ color: 'var(--down)', flexShrink: 0, marginTop: '4px' }} />
             <div>
-              <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--down)' }}>Unable to verify updates</div>
+              <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--down)' }}>The update check did not complete</div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{error}</div>
               {currentAppVersion && (
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
@@ -284,7 +284,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     Snoomp is up to date
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    You are running the latest version (v{updateInfo.current_version}).
+                    You have the latest version (v{updateInfo.current_version}).
                   </div>
                 </div>
               </div>

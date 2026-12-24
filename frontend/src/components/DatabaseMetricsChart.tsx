@@ -134,7 +134,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
   if (data.length === 0) {
     return (
       <div style={{ color: 'var(--text-muted)', fontSize: '12px', padding: '24px 0', textAlign: 'center' }}>
-        No metric history for this timeframe.
+        No data for this period.
       </div>
     );
   }

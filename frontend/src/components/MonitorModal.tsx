@@ -418,7 +418,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       clearTimeout(timeoutTimer);
       setTestStatus('failed');
       if (err.name === 'AbortError') {
-        setTestMessage('Connection test timed out after 20s. Verify credentials and network response.');
+        setTestMessage('No answer in 20 seconds. Examine the address and the password.');
       } else {
         setTestMessage(err.message || 'Network error');
       }
@@ -487,13 +487,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       })).then((results) => {
         const successes = results.filter(r => r.ok).length;
         const failures = results.length - successes;
-        const msg = `Import finished: ${plural(successes, 'monitor')} created, ${failures} failed.`;
+        const msg = `Import complete: ${plural(successes, 'monitor')} created, ${failures} not created.`;
         if (onToast) onToast(msg); else alert(msg);
         handleClearCsv();
         onClose();
         if (successes > 0) onSave(null);
       }).catch(() => {
-        const msg = 'An error occurred during bulk import.';
+        const msg = 'The import did not complete.';
         if (onToast) onToast(msg); else alert(msg);
       });
     } else {
@@ -631,17 +631,17 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 }}>
                   <span>ℹ️ {csvLoadedInfo}</span>
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 'normal' }}>
-                    Single-target inputs disabled during bulk import
+                    The fields for one monitor are not available.
                   </span>
                 </div>
               ) : (
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  <span style={{ fontWeight: '600' }}>Expected format (no headers):</span>
+                  <span style={{ fontWeight: '600' }}>Format (no header line):</span>
                   <code style={{ display: 'block', background: 'var(--surface-sunken)', padding: '4px 8px', borderRadius: '4px', marginTop: '4px', fontFamily: 'var(--font-mono)', color: 'var(--accent-text)' }}>
                     {getCsvFormatText()}
                   </code>
                   <span style={{ display: 'block', marginTop: '4px', color: 'var(--text-muted)' }}>
-                    Monitors will automatically receive the tags written below.
+                    The monitors get the tags below.
                   </span>
                 </div>
               )}
@@ -722,7 +722,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   checked={ignoreTls} 
                   onChange={(e) => setIgnoreTls(e.target.checked)} 
                 />
-                <label htmlFor="ignoreTls" style={{ margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>Ignore TLS/SSL Certificate errors</label>
+                <label htmlFor="ignoreTls" style={{ margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>Ignore certificate errors</label>
               </div>
             </div>
           )}
@@ -764,7 +764,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     type="password" 
                     autoComplete="new-password"
                     disabled={csvMonitors.length > 0}
-                    placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "Optional if using SSH Key"} 
+                    placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "Not necessary with an SSH key"} 
                     value={csvMonitors.length > 0 ? "" : sshPassword} 
                     onChange={(e) => setSshPassword(e.target.value)} 
                   />
@@ -892,8 +892,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
                 <div style={{ padding: '0 12px 12px' }}>
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 12px' }}>
-                    Leave blank to use the fleet value from Preferences. Set a value here to override
-                    it for this monitor only.
+                    An empty field uses the value from Preferences.
                   </p>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' }}>
                     {fields.map(([key, label, unit]) => {
@@ -924,9 +923,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   </div>
                   {!reportsResources && (
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
-                      {['db', 'mongodb', 'redis'].includes(type)
-                        ? 'Database monitors report cache hit ratio and operation counts rather than host utilisation, so only latency ceilings apply here.'
-                        : `${type.toUpperCase()} monitors do not report CPU, memory or disk, so only latency ceilings apply.`}
+                      Only the response time limits apply to this type of monitor.
                     </p>
                   )}
                 </div>
@@ -941,7 +938,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 id="monitor-tags"
                 type="text" 
                 autoComplete="off"
-                placeholder="e.g. SOA, prod, Server" 
+                placeholder="Example: SOA, prod, Server" 
                 value={tagsStr} 
                 onChange={(e) => setTagsStr(e.target.value)} 
               />
@@ -1018,7 +1015,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               {((existingTags && existingTags.length > 0) ? normalizeTags(existingTags.filter(t => !isReservedTag(t))) : ['soa', 'mis', 'db', 'http', 'server']).length > 0 && (
                 <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                    Suggested System / Application Group Tags:
+                    System or application tags:
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {((existingTags && existingTags.length > 0) ? normalizeTags(existingTags.filter(t => !isReservedTag(t))) : ['soa', 'mis', 'db', 'http', 'server']).map(tag => {
@@ -1107,7 +1104,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 borderRadius: '8px',
                 border: '1px dashed var(--border)'
               }}>
-                Not available, please setup. Click "Setup Notification" to connect Discord, Telegram, Slack, Webhook, or Email.
+                No channels. Click "Setup Notification" to add one.
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1203,7 +1200,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   textDecoration: 'underline'
                 }}
               >
-                {showAdvancedApprise ? 'Hide custom Apprise URI' : '+ Add custom one-off Apprise URI'}
+                {showAdvancedApprise ? 'Hide Apprise address' : '+ Add Apprise address'}
               </button>
               {showAdvancedApprise && (
                 <div style={{ marginTop: '8px' }}>
@@ -1213,13 +1210,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     inputMode="url"
                     spellCheck={false}
                     autoComplete="off"
-                    placeholder="e.g. mailto://user:pass@host or slack://token/channel"
+                    placeholder="Example: mailto://user:pass@host or slack://token/channel"
                     value={appriseUri}
                     onChange={(e) => setAppriseUri(e.target.value)}
                     style={{ fontSize: '12px', border: '1px solid rgba(var(--accent-rgb), 0.3)' }}
                   />
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                    Optional raw Apprise destination for this target only.
+                    Snoomp also sends the alerts of this monitor to this address.
                   </span>
                 </div>
               )}
@@ -1234,7 +1231,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               checked={enabled} 
               onChange={(e) => setEnabled(e.target.checked)} 
             />
-            <label htmlFor="monitorEnabled" style={{ margin: 0, cursor: 'pointer' }}>Monitor target is active and running</label>
+            <label htmlFor="monitorEnabled" style={{ margin: 0, cursor: 'pointer' }}>Monitor is active</label>
           </div>
 
           {testStatus !== 'idle' && (
@@ -1248,7 +1245,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               border: `1px solid ${testStatus === 'testing' ? 'var(--accent)' : testStatus === 'success' ? 'var(--up)' : 'var(--down)'}`,
               color: testStatus === 'testing' ? 'var(--accent-text)' : testStatus === 'success' ? 'var(--up)' : 'var(--down)'
             }}>
-              {testStatus === 'testing' && 'Testing connection… Please wait.'}
+              {testStatus === 'testing' && 'Testing connection…'}
               {testStatus === 'success' && `Connection Test Successful! ${testMessage}`}
               {testStatus === 'failed' && `Connection Test Failed: ${testMessage}`}
             </div>
@@ -1260,7 +1257,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               className="accent-btn" 
               onClick={handleTestConnection} 
               disabled={testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0}
-              title={csvMonitors.length > 0 ? "Test Connection is disabled during CSV bulk import mode" : ""}
+              title={csvMonitors.length > 0 ? "Not available during a CSV import" : ""}
               style={{
                 background: 'rgba(var(--accent-rgb), 0.2)',
                 border: '1px solid var(--accent)',

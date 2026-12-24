@@ -52,7 +52,7 @@ const formatBytes = (bytes: number) => {
 
 /** What HCP reports about one bucket beyond the columns of the table. */
 const BucketDetails = ({ ns }: { ns: any }) => {
-  if (ns.error) return <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-warning)' }}>HCP did not return the figures of this bucket: {ns.error}</p>;
+  if (ns.error) return <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-warning)' }}>HCP did not send the data of this bucket: {ns.error}</p>;
   const used = ns.storage_used_bytes || 0;
   const quota = ns.hard_quota_bytes;
   const softLimit = quota ? quota * (ns.soft_quota_pct ?? 85) / 100 : null;
@@ -62,7 +62,7 @@ const BucketDetails = ({ ns }: { ns: any }) => {
     ['Soft quota', quota ? `${ns.soft_quota_pct ?? 85}% (${formatBytes(softLimit || 0)})` : 'No bucket quota'],
     ['Ingested volume', ns.ingested_volume_formatted || 'n/a'],
     ['Average object size', ns.object_count ? formatBytes((ns.ingested_volume_bytes ?? used) / ns.object_count) : 'No objects'],
-    ['Waiting to be shredded', ns.shred_count === undefined ? 'n/a' : ns.shred_count ? `${ns.shred_count.toLocaleString()} objects, ${formatBytes(ns.shred_size || 0)}` : 'None'],
+    ['To be shredded', ns.shred_count === undefined ? 'n/a' : ns.shred_count ? `${ns.shred_count.toLocaleString()} objects, ${formatBytes(ns.shred_size || 0)}` : 'None'],
     ['Hash scheme', ns.hash_scheme || 'n/a'],
     ['Search indexing', ns.indexing_enabled === undefined ? 'n/a' : ns.indexing_enabled ? 'On' : 'Off'],
   ];
@@ -215,7 +215,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         const updated = await res.json();
         setTenants(prev => prev.map(t => (t.id === updated.id ? updated : t)));
         if (updated.last_error) {
-          triggerToast(`Sync failed: ${updated.last_error}`);
+          triggerToast(`Sync error: ${updated.last_error}`);
           return;
         }
         const tenantCount = updated.metrics?.tenants?.length;
@@ -226,7 +226,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       }
     } catch (err) {
       console.error('Failed to sync HCP tenant:', err);
-      triggerToast('Failed to sync HCP tenant. Check network connection.');
+      triggerToast('The sync did not complete. Try again.');
     } finally {
       setRefreshing(false);
     }
@@ -236,7 +236,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     if (!activeTenant) return;
     if (!(await confirmAction({
       title: `Remove "${activeTenant.name}"?`,
-      body: 'Snoomp stops watching it and deletes its figures, probes and access log data. Nothing on HCP itself changes.',
+      body: 'Snoomp deletes its data of this endpoint. HCP does not change.',
       action: 'Remove endpoint',
     }))) {
       return;
@@ -370,25 +370,22 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       {/* ── Top Header Bar ── */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '16px', marginBottom: '24px' }}>
         <div>
-          <div style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--accent-text)', marginBottom: '4px' }}>
-            Object Storage Observability
-          </div>
           <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-            Hitachi Content Platform (HCP) S3 Quota &amp; Capacity
+            HCP storage
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '14px', color: 'var(--text-muted)' }}>
-            Tenant storage, namespace quotas, and S3 object counts from HCP, synced every 30 minutes
+            Storage, quotas and traffic of the Hitachi Content Platform.
           </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
           {activeTenant && (
             <span
-              title={activeTenant.last_sync_at ? `Last successful sync: ${formatDateTime(activeTenant.last_sync_at)}. Snoomp syncs every 30 minutes.` : undefined}
+              title={activeTenant.last_sync_at ? `Last sync: ${formatDateTime(activeTenant.last_sync_at)}. The data updates every 30 minutes.` : undefined}
               style={{ fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px', color: isStale ? 'var(--color-warning)' : 'var(--text-muted)', fontWeight: isStale ? 600 : 400 }}
             >
               {isStale && <Warning size={16} aria-hidden="true" />}
-              {activeTenant.last_sync_at ? `${isStale ? 'Out of date, updated' : 'Updated'} ${formatAge(syncAge)}` : 'Not synced yet'}
+              {activeTenant.last_sync_at ? `${isStale ? 'Old data, updated' : 'Updated'} ${formatAge(syncAge)}` : 'Not synced yet'}
             </span>
           )}
           <button
@@ -397,10 +394,10 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             onClick={() => handleManualSync()}
             disabled={refreshing || !activeTenant}
             style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-            title="Refresh capacity and quota metrics immediately"
+            title="Update the storage data now"
           >
             <ArrowsClockwise size={16} className={refreshing ? 'spin' : ''} aria-hidden="true" />
-            <span>{refreshing ? 'Syncing...' : 'Sync Now'}</span>
+            <span>{refreshing ? 'Syncing...' : 'Sync now'}</span>
           </button>
 
           <button
@@ -414,7 +411,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
             <Plus size={16} aria-hidden="true" />
-            <span>Add HCP Tenant</span>
+            <span>Add HCP endpoint</span>
           </button>
         </div>
       </div>
@@ -439,10 +436,10 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <Database size={28} aria-hidden="true" />
             </div>
             <h2 style={{ fontSize: '20px', fontWeight: 600, margin: '0 0 8px', color: 'var(--text-primary)' }}>
-              No HCP Tenants Configured
+              No HCP endpoints
             </h2>
             <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: '0 0 24px' }}>
-              Connect your Hitachi Content Platform MAPI endpoint (port 9090) to automatically discover and monitor tenant quotas, S3 namespace capacities, and object statistics across your environment.
+              Add an HCP endpoint to monitor its storage and quotas.
             </p>
             <button
               type="button"
@@ -455,7 +452,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
             >
               <Plus size={16} aria-hidden="true" />
-              <span>Configure First HCP Tenant</span>
+              <span>Add HCP endpoint</span>
             </button>
           </div>
         </div>
@@ -552,7 +549,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   }}
                 >
                   <PencilSimple size={16} aria-hidden="true" />
-                  <span>Edit Settings</span>
+                  <span>Edit</span>
                 </button>
                 <button
                   type="button"
@@ -584,7 +581,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               }}
             >
               <HardDrive size={16} />
-              <span>Storage Quota &amp; Capacity</span>
+              <span>Storage and quotas</span>
             </button>
             <button
               type="button"
@@ -601,13 +598,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               }}
             >
               <Pulse size={16} />
-              <span>Data Streams &amp; Node Health</span>
+              <span>Traffic and nodes</span>
             </button>
           </div>
 
           {dashboardMode === 'stream' && activeTenant ? (
             <React.Suspense fallback={<p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Loading…</p>}>
-              <HcpDataStreamDashboard key={activeTenant.id} token={token} apiUrl={apiUrl} selectedHcpId={activeTenant.id} />
+              <HcpDataStreamDashboard key={activeTenant.id} token={token} apiUrl={apiUrl} selectedHcpId={activeTenant.id} isCluster={isCluster} />
             </React.Suspense>
           ) : (
             <>
@@ -628,13 +625,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <Warning size={20} style={{ color: 'var(--color-down)', flexShrink: 0, marginTop: '4px' }} aria-hidden="true" />
               <div>
                 <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--color-down)', marginBottom: '4px' }}>
-                  HCP MAPI Connection Error
+                  Snoomp cannot connect to HCP
                 </div>
                 <div style={{ fontSize: '14px', color: 'var(--text-primary)' }}>
                   {activeTenant.last_error}
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                  Target: https://{activeTenant.host}:{activeTenant.port}/mapi/tenants/{activeTenant.is_cluster ? '' : activeTenant.tenant_name} (Check firewall, MAPI port 9090, or credentials).
+                  Examine the firewall, port {activeTenant.port}, the username and the password.
                 </div>
               </div>
             </div>
@@ -659,9 +656,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                <span>{isCluster ? `${activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length} tenants discovered` : `Free: ${tenantMetrics?.storage_free_formatted || 'Unlimited'}`}</span>
+                <span>{isCluster ? `${activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length} tenants` : `Free: ${tenantMetrics?.storage_free_formatted || 'Unlimited'}`}</span>
                 <span style={{ fontWeight: 600, color: (tenantMetrics?.used_percent || 0) >= 90 ? 'var(--color-down)' : (tenantMetrics?.used_percent || 0) >= (tenantMetrics?.soft_quota_pct || 85) ? 'var(--color-warning)' : 'var(--color-up)' }}>
-                  {tenantMetrics?.used_percent ?? 0}% Allocated
+                  {tenantMetrics?.used_percent ?? 0}% used
                 </span>
               </div>
               {/* Progress bar */}
@@ -691,17 +688,17 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)', marginBottom: '4px' }}>
                 {isCluster ? `${activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length}` : `${tenantMetrics?.soft_quota_pct ?? 85}%`}
                 <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-muted)', marginLeft: '8px' }}>
-                  {isCluster ? 'Tenants Active' : 'Soft Quota Ceiling'}
+                  {isCluster ? 'tenants' : 'soft quota'}
                 </span>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
                 {overLimit(activeTenant?.metrics?.namespaces_summary) > 0 ? (
                   <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>
-                    ⚠ {plural(overLimit(activeTenant?.metrics?.namespaces_summary), 'bucket')} over the soft quota
+                    ⚠ {plural(overLimit(activeTenant?.metrics?.namespaces_summary), 'bucket')} above the soft quota
                   </span>
                 ) : (
                   <span style={{ color: 'var(--color-up)', fontWeight: 500 }}>
-                    ✓ All {isCluster ? 'tenants and namespaces' : 'namespaces'} operating below soft quota threshold
+                    ✓ All buckets are below the soft quota
                   </span>
                 )}
               </div>
@@ -711,7 +708,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Objects &amp; Ingestion
+                  Objects
                 </span>
                 <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
                   <Stack size={20} aria-hidden="true" />
@@ -724,7 +721,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 </span>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                Ingested Volume: <strong style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{tenantMetrics?.ingested_volume_formatted || '0 B'}</strong>
+                Ingested: <strong style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{tenantMetrics?.ingested_volume_formatted || '0 B'}</strong>
               </div>
             </div>
 
@@ -732,7 +729,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Endpoint &amp; Site
+                  Endpoint
                 </span>
                 <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
                   <HardDrives size={20} aria-hidden="true" />
@@ -744,7 +741,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', fontSize: '12px', color: 'var(--text-muted)' }}>
                   <span>
                     {isCluster ? (
-                      'Cluster admin, all tenants'
+                      'All tenants'
                     ) : (
                       <>Tenant: <strong>{activeTenant?.tenant_name}</strong></>
                     )}
@@ -782,7 +779,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 }}
               >
                 <Database size={16} aria-hidden="true" />
-                <span>All Tenants &amp; Quotas ({rawTenantsList.length})</span>
+                <span>Tenants ({rawTenantsList.length})</span>
               </button>
               <button
                 type="button"
@@ -800,7 +797,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 }}
               >
                 <Stack size={16} aria-hidden="true" />
-                <span>Discovered Namespaces ({rawNamespaces.length})</span>
+                <span>Buckets ({rawNamespaces.length})</span>
               </button>
             </div>
           )}
@@ -855,7 +852,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                             href={tenantConsoleUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            title={`Open HCP Tenant Management Console: ${tenantConsoleUrl}`}
+                            title={`Open the HCP console of this tenant`}
                             style={{
                               color: 'var(--accent-text)',
                               display: 'inline-flex',
@@ -901,7 +898,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', background: 'var(--bg-elevated)', padding: '16px', borderRadius: '12px', marginBottom: '16px' }}>
                   <div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '4px' }}>
-                      Storage Used / Hard Quota
+                      Used / hard quota
                     </div>
                     <div style={{ fontSize: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                       {selectedSubTenantData.storage_used_formatted}
@@ -910,7 +907,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       </span>
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      {selectedSubTenantData.used_percent}% Allocated (Soft Quota: {selectedSubTenantData.soft_quota_pct}%)
+                      {selectedSubTenantData.used_percent}% used (soft quota: {selectedSubTenantData.soft_quota_pct}%)
                     </div>
                   </div>
 
@@ -928,13 +925,10 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
                   <div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '4px' }}>
-                      Quota Free Space
+                      Free space
                     </div>
                     <div style={{ fontSize: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                       {selectedSubTenantData.storage_free_formatted || 'Unlimited'}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Headroom before hard threshold
                     </div>
                   </div>
                 </div>
@@ -967,7 +961,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   >
                     <Info size={16} style={{ color: 'var(--accent-text)', flexShrink: 0, marginTop: '4px' }} aria-hidden="true" />
                     <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                      <strong>HCP Namespace Delegation Policy:</strong> Quota and capacity metrics for <strong>{selectedSubTenantData.name}</strong> are actively tracked ({selectedSubTenantData.storage_used_formatted} of {selectedSubTenantData.hard_quota_formatted}). Individual bucket listing is restricted because <em>"Allow system-level administration"</em> is disabled on this tenant in HCP. To view individual buckets, check <em>"Allow system-level administration"</em> in HCP Console under <code>Tenants &gt; {selectedSubTenantData.name} &gt; Edit</code>, or add this tenant directly to Snoomp with tenant credentials.
+                      HCP does not let Snoomp show the buckets of this tenant. In the HCP console, open <code>Tenants &gt; {selectedSubTenantData.name} &gt; Edit</code>. Then select <em>Allow system-level administration</em>.
                     </div>
                   </div>
                 )}
@@ -981,11 +975,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
                     <div>
                       <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Cluster Tenants &amp; Quotas ({rawTenantsList.length})
+                        Tenants ({rawTenantsList.length})
                       </h2>
-                      <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                        Storage utilization, hard quota enforcement, and namespace delegation status across all tenants
-                      </p>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -1041,7 +1032,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
                   {filteredTenants.length === 0 ? (
                     <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                      No tenants matched the search criteria.
+                      No tenant agrees with the filter.
                     </div>
                   ) : (
                     <div style={{ overflowX: 'auto' }}>
@@ -1066,7 +1057,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
-                            <th style={{ padding: '8px 12px' }}>Namespace Access</th>
+                            <th style={{ padding: '8px 12px' }}>Bucket access</th>
                             <th style={{ padding: '8px 12px', textAlign: 'right' }}>Action</th>
                           </tr>
                         </thead>
@@ -1113,9 +1104,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                           color: 'var(--color-down)',
                                           fontWeight: 600
                                         }}
-                                        title={t.error || 'Connection timed out during cluster scan'}
+                                        title={t.error || 'HCP did not answer'}
                                       >
-                                        Sync Timeout
+                                        No data
                                       </span>
                                     )}
                                     {!t.fetch_failed && (t.warning_namespaces_count > 0 || (t.status === 'warning' && t.used_percent < (t.soft_quota_pct || 85))) && (
@@ -1128,9 +1119,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                           color: 'var(--color-warning)',
                                           fontWeight: 600
                                         }}
-                                        title={`${t.warning_namespaces_count || 'Bucket'} exceeding soft quota`}
+                                        title={`${t.warning_namespaces_count || 'A bucket'} above the soft quota`}
                                       >
-                                        {t.warning_namespaces_count ? `${plural(t.warning_namespaces_count, 'bucket')} over the soft quota` : 'Bucket quota warning'}
+                                        {t.warning_namespaces_count ? `${plural(t.warning_namespaces_count, 'bucket')} above the soft quota` : 'Bucket quota warning'}
                                       </span>
                                     )}
                                   </div>
@@ -1168,7 +1159,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         fontWeight: 600
                                       }}
                                     >
-                                      Delegated
+                                      Yes
                                     </span>
                                   ) : (
                                     <span
@@ -1184,7 +1175,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                       }}
                                     >
                                       <Lock size={12} aria-hidden="true" />
-                                      Restricted
+                                       No 
                                     </span>
                                   )}
                                 </td>
@@ -1197,7 +1188,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         setReportTenantName(t.name);
                                         setReportModalOpen(true);
                                       }}
-                                      title={`Export PDF audit report for ${t.name}`}
+                                      title={`Download the PDF report of ${t.name}`}
                                       style={{ padding: '4px 8px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                     >
                                       <FileText size={12} aria-hidden="true" />
@@ -1216,7 +1207,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         });
                                         setModalOpen(true);
                                       }}
-                                      title={`Add dedicated monitor for tenant '${t.name}'`}
+                                      title={`Add a monitor for ${t.name}`}
                                       style={{
                                         padding: '4px 12px',
                                         fontSize: '12px',
@@ -1241,11 +1232,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
                     <div>
                       <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Namespaces / S3 Buckets ({filteredNamespaces.length})
+                        Buckets ({filteredNamespaces.length})
                       </h2>
-                      <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                        Storage utilization breakdown and quota enforcement across S3 buckets
-                      </p>
                     </div>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -1328,15 +1316,15 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       <div style={{ padding: '36px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         <Lock size={28} style={{ margin: '0 auto 12px', color: 'var(--text-muted)', opacity: 0.7 }} aria-hidden="true" />
                         <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
-                          Namespace Listing Restricted for {selectedSubTenantData.name}
+                          No access to the buckets of {selectedSubTenantData.name}
                         </div>
                         <p style={{ fontSize: '12px', maxWidth: '540px', margin: '0 auto' }}>
-                          Tenant-level quota ({selectedSubTenantData.hard_quota_formatted}) and capacity utilization ({selectedSubTenantData.storage_used_formatted}, {selectedSubTenantData.used_percent}%) are monitored above. HCP security policy restricts individual bucket enumeration when <em>"Allow system-level administration"</em> is disabled.
+                          Select <em>Allow system-level administration</em> for this tenant in the HCP console.
                         </p>
                       </div>
                     ) : (
                       <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                        No namespaces matched the filter.
+                        No bucket agrees with the filter.
                       </div>
                     )
                   ) : (
@@ -1358,7 +1346,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                             </th>
                             <th style={{ padding: '8px 12px', cursor: 'pointer', minWidth: '180px' }} onClick={() => toggleSort('share')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span>Share of Tenant Quota</span>
+                                <span>Part of tenant quota</span>
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
@@ -1438,7 +1426,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                     used={ns.storage_used_formatted}
                                     limit={ns.tenant_quota_formatted}
                                     percent={ns.tenant_used_percent ?? null}
-                                    noLimit={ns.tenant_quota_formatted ? 'Tenant has no quota' : 'Available after the next sync'}
+                                    noLimit={ns.tenant_quota_formatted ? 'Tenant has no quota' : 'No data before the next sync'}
                                     color="var(--logo-sky)"
                                   />
                                 </td>

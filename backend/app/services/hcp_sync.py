@@ -72,7 +72,7 @@ def _quota_states(metrics: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, 
     return states
 
 
-def _announce(db: Session, hcp: HcpTenant, changes: List[Dict[str, Any]]) -> None:
+def announce(db: Session, hcp: HcpTenant, changes: List[Dict[str, Any]], about: str = "quota") -> None:
     from app.notifications import discord
     from app.services.notification_service import notify_default_channels
 
@@ -80,14 +80,14 @@ def _announce(db: Session, hcp: HcpTenant, changes: List[Dict[str, Any]]) -> Non
         return
     for change in changes:
         discord.notify_status_change(
-            target_name=change["name"], host=hcp.host, target_type="hcp quota",
+            target_name=change["name"], host=hcp.host, target_type=f"hcp {about}",
             prev_status=change["old"], new_status=change["new"], error=change["detail"],
             was_critical=change["was_critical"],
         )
     # One message for the other channels: a sync can find many changes at once.
     worst = next((s for s in ("critical", "warning") if any(c["new"] == s for c in changes)), "up")
     lines = [f"{c['new'].upper()}: {c['name']}, {c['detail']}" for c in changes]
-    notify_default_channels(db, worst, f"HCP quota: {hcp.name}", "\n".join(lines))
+    notify_default_channels(db, worst, f"HCP {about}: {hcp.name}", "\n".join(lines))
 
 
 def _changes(before: Dict[str, Any], after: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -128,7 +128,7 @@ async def sync(hcp: HcpTenant, db: Session, now: Optional[datetime.datetime] = N
         changes = _changes(before, states)
         if previous.get("sync_alerted"):
             changes.append({"name": f"HCP {hcp.name} sync", "old": "warning", "new": "up",
-                            "was_critical": False, "detail": "Storage figures are current again"})
+                            "was_critical": False, "detail": "The storage data is current again"})
         # Only what is in alarm has to be remembered.
         metrics["quota_alarms"] = {n: s for n, s in states.items() if s["status"] in ALARM}
         hcp.metrics_cache = metrics
@@ -143,13 +143,13 @@ async def sync(hcp: HcpTenant, db: Session, now: Optional[datetime.datetime] = N
         hcp.last_error = str(error) or type(error).__name__
         if hcp.last_sync_at and now - hcp.last_sync_at > STALE_AFTER and not previous.get("sync_alerted"):
             changes = [{"name": f"HCP {hcp.name} sync", "old": "up", "new": "warning", "was_critical": False,
-                        "detail": f"No storage figures since {hcp.last_sync_at:%d %b %H:%M} UTC, "
-                                  "quotas are not being watched"}]
+                        "detail": f"No storage data since {hcp.last_sync_at:%d %b %H:%M} UTC. "
+                                  "Snoomp cannot monitor the quotas"}]
             hcp.metrics_cache = {**previous, "sync_alerted": True}
 
     db.commit()
     # Mail and chat servers can be slow; the API must keep answering.
-    await asyncio.to_thread(_announce, db, hcp, changes)
+    await asyncio.to_thread(announce, db, hcp, changes)
     publish_update({"type": "hcp_reload"})
     return error is None
 

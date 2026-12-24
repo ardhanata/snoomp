@@ -129,8 +129,8 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
       setTestResult({
         status: 'down',
         error: isCluster
-          ? 'Please fill in Admin Host and Username before testing cluster connection.'
-          : 'Please fill in Host, Tenant Name, and Username before testing.'
+          ? 'Enter the admin host and the username.'
+          : 'Enter the host, the tenant name and the username.'
       });
       return;
     }
@@ -174,13 +174,13 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
       } else {
         setTestResult({
           status: 'down',
-          error: data.error || data.detail || 'Connection test failed. Check host, port, or credentials.'
+          error: data.error || data.detail || 'No connection. Examine the host, the port and the password.'
         });
       }
     } catch (err: any) {
       setTestResult({
         status: 'down',
-        error: `Network error reaching Snoomp API: ${err.message}`
+        error: `Snoomp cannot connect to the server: ${err.message}`
       });
     } finally {
       setTesting(false);
@@ -190,15 +190,15 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setErrorMessage('Endpoint name is required.');
+      setErrorMessage('Enter a name.');
       return;
     }
     if (!host.trim()) {
-      setErrorMessage('Admin host is required.');
+      setErrorMessage('Enter the admin host.');
       return;
     }
     if (!isCluster && !tenantName.trim()) {
-      setErrorMessage('Tenant name is required when not in cluster auto-discovery mode.');
+      setErrorMessage('Enter the tenant name.');
       return;
     }
     if (!username.trim()) {
@@ -206,7 +206,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
       return;
     }
     if (!editingTenant && !password) {
-      setErrorMessage('Password is required for new HCP tenant endpoints.');
+      setErrorMessage('Enter the password.');
       return;
     }
 
@@ -251,7 +251,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
       }
 
       if (!res.ok) {
-        throw new Error(resData.detail || resData.error || 'Failed to save HCP tenant.');
+        throw new Error(resData.detail || resData.error || 'The endpoint is not saved. Try again.');
       }
 
       onSaved(resData);
@@ -299,11 +299,8 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             </div>
             <div>
               <h2 id="hcp-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 600 }}>
-                {editingTenant ? 'Edit HCP Tenant Endpoint' : 'Add HCP Tenant Endpoint'}
+                {editingTenant ? 'Edit HCP endpoint' : 'Add HCP endpoint'}
               </h2>
-              <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
-                Hitachi Content Platform Management REST API (MAPI) Configuration
-              </p>
             </div>
           </div>
           <button
@@ -357,7 +354,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             <input
               id="hcp-name"
               type="text"
-              placeholder="e.g. Primary DC Object Storage"
+              placeholder="Example: Primary DC Object Storage"
               value={name}
               onChange={e => setName(e.target.value)}
               required
@@ -412,10 +409,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
           >
             <div>
               <div id="hcp-cluster-label" style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                Cluster-Wide Mode (Auto-Discover All Tenants)
+                All tenants
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                Enumerate and monitor all tenants and their namespaces using system admin credentials.
+                Use a system administrator account to monitor all tenants.
               </div>
             </div>
             <label className="switch" style={{ margin: 0, flexShrink: 0 }}>
@@ -437,7 +434,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 </label>
                 {discoveredTenants && discoveredTenants.length > 0 && (
                   <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    {discoveredTenants.length} discovered tenants
+                    {discoveredTenants.length} tenants
                   </span>
                 )}
               </div>
@@ -445,7 +442,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 <div style={{ marginBottom: '8px' }}>
                   <select
                     id="hcp-discovered-tenant-select"
-                    aria-label="Choose a discovered tenant"
+                    aria-label="Select a tenant"
                     value={discoveredTenants.includes(tenantName) ? tenantName : ''}
                     onChange={e => {
                       const selected = e.target.value;
@@ -469,7 +466,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                       color: 'var(--text-primary)'
                     }}
                   >
-                    <option value="">Quick select from discovered tenants ({discoveredTenants.length})...</option>
+                    <option value="">Select a tenant ({discoveredTenants.length})...</option>
                     {discoveredTenants.map(t => (
                       <option key={t} value={t}>
                         {t}
@@ -481,7 +478,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               <input
                 id="hcp-tenant"
                 type="text"
-                placeholder="e.g. finance, backup, or default"
+                placeholder="Example: finance, backup, or default"
                 value={tenantName}
                 onChange={e => {
                   const val = e.target.value;
@@ -494,31 +491,18 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
             </div>
-          ) : (
-            <div
-              style={{
-                padding: '8px 16px',
-                borderRadius: '8px',
-                background: 'rgba(var(--up-rgb), 0.08)',
-                border: '1px solid rgba(var(--up-rgb), 0.25)',
-                fontSize: '12px',
-                color: 'var(--color-up)'
-              }}
-            >
-              Multi-tenant auto-discovery enabled: All tenants will be monitored via <code>GET /mapi/tenants</code>.
-            </div>
-          )}
+          ) : null}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div className="form-group">
               <label htmlFor="hcp-username" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
-                Username / Access Key ID *
+                Username *
               </label>
               <input
                 id="hcp-username"
                 type="text"
                 autoComplete="off"
-                placeholder="e.g. aditindro or AccessKey"
+                placeholder="Example: monitor"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
                 required
@@ -527,20 +511,20 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             </div>
             <div className="form-group">
               <label htmlFor="hcp-password" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
-                Password / Auth Token / Secret Key {editingTenant ? '(Blank to keep)' : '*'}
+                Password {editingTenant ? '(empty: no change)' : '*'}
               </label>
               <input
                 id="hcp-password"
                 type="password"
                 autoComplete="new-password"
-                placeholder={editingTenant ? '••••••••' : 'Password or Secret Key'}
+                placeholder={editingTenant ? '••••••••' : 'Password'}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 required={!editingTenant}
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
               <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
-                Accepts raw password, HCP Auth Token, or MD5 Secret Key.
+                You can also use an HCP token or a secret key.
               </span>
             </div>
           </div>
@@ -602,7 +586,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 checked={ignoreTls}
                 onChange={e => setIgnoreTls(e.target.checked)}
               />
-              <span>Ignore TLS / Self-Signed Certificate errors</span>
+              <span>Ignore certificate errors</span>
             </label>
 
             <label htmlFor="hcp-enabled" style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
@@ -674,7 +658,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
             >
               {saving ? <CircleNotch size={16} className="spin" /> : <Check size={16} />}
-              <span>{saving ? 'Saving...' : editingTenant ? 'Update Tenant' : 'Save Tenant'}</span>
+              <span>{saving ? 'Saving...' : 'Save'}</span>
             </button>
           </div>
         </div>

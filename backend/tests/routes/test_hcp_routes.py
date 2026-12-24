@@ -133,7 +133,7 @@ def test_hcp_tenant_lifecycle(client, auth_headers):
         assert test_res.status_code == 200
         data = test_res.json()
         assert data["status"] == "ok"
-        assert "2 namespaces found" in data["message"]
+        assert "2 buckets found" in data["message"]
 
         # 2. Create HCP tenant
         create_res = client.post(
@@ -250,7 +250,7 @@ def test_hcp_cluster_lifecycle(client, auth_headers):
         assert test_res.status_code == 200
         test_data = test_res.json()
         assert test_data["status"] == "ok"
-        assert "Discovered 2 active tenant(s)" in test_data["message"]
+        assert "2 tenants found" in test_data["message"]
 
         # Create cluster tenant endpoint
         create_res = client.post(

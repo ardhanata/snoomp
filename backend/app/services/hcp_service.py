@@ -181,9 +181,9 @@ async def query_hcp_tenant_mapi(
         # 1. Fetch Tenant details (quota configuration)
         tenant_resp = await client.get(f"{base_url}?verbose=true", headers=headers)
         if tenant_resp.status_code in (401, 403):
-            raise PermissionError("HCP authentication failed: invalid username or password")
+            raise PermissionError("HCP did not accept the username or password")
         if tenant_resp.status_code == 404:
-            raise LookupError(f"HCP tenant '{tenant_name}' was not found on host {host}:{port}")
+            raise LookupError(f"HCP has no tenant '{tenant_name}'")
         tenant_resp.raise_for_status()
         tenant_info = tenant_resp.json()
 
@@ -366,7 +366,7 @@ async def list_hcp_tenants(
     async with httpx.AsyncClient(verify=not ignore_tls, timeout=timeout_sec, limits=limits) as client:
         resp = await client.get(base_url, headers=headers)
         if resp.status_code in (401, 403):
-            raise PermissionError(f"HCP authentication failed ({resp.status_code}). Verify system-level admin credentials.")
+            raise PermissionError(f"HCP did not accept the username or password (HTTP {resp.status_code}).")
         resp.raise_for_status()
 
         try:
@@ -376,7 +376,7 @@ async def list_hcp_tenants(
             names = re.findall(r"<name>([^<]+)</name>", resp.text)
             if names:
                 return sorted(list(set(names)))
-            raise ValueError("Unable to parse HCP tenants response.")
+            raise ValueError("Snoomp cannot read the answer from HCP.")
 
         if isinstance(data, list):
             tenant_names = [item["name"] if isinstance(item, dict) and "name" in item else str(item) for item in data]

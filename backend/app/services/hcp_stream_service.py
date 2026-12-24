@@ -20,6 +20,10 @@ from app.services.hcp_service import generate_hcp_auth_header
 
 logger = logging.getLogger(__name__)
 
+#: /mapi/nodes/statistics reports network rates in KB per second, although the names say bytes.
+#: Found by comparison with the bytes in the access logs.
+NODE_RATE_UNIT = 1024
+
 #: Nodes are read every minute, so five minutes is several missed rounds.
 NODE_SILENT_AFTER = datetime.timedelta(minutes=5)
 #: A node that has not reported for this long is taken to be removed.
@@ -65,7 +69,7 @@ async def fetch_hcp_node_statistics(hcp: HcpTenant, db: Session) -> Dict[str, An
     async with httpx.AsyncClient(verify=not hcp.ignore_tls, timeout=8.0) as client:
         resp = await client.get(url, headers=headers)
         if resp.status_code in (401, 403):
-            raise PermissionError(f"HCP authentication failed ({resp.status_code}). Verify cluster admin credentials.")
+            raise PermissionError(f"HCP did not accept the username or password (HTTP {resp.status_code}).")
         resp.raise_for_status()
         data = resp.json()
 
@@ -96,10 +100,10 @@ async def fetch_hcp_node_statistics(hcp: HcpTenant, db: Session) -> Dict[str, An
         max_http = int(item.get("maxHttpConnections", 255))
         max_https = int(item.get("maxHttpsConnections", 255))
 
-        fe_read = float(item.get("frontEndBytesRead", 0.0))
-        fe_written = float(item.get("frontEndBytesWritten", 0.0))
-        be_read = float(item.get("backEndBytesRead", 0.0))
-        be_written = float(item.get("backEndBytesWritten", 0.0))
+        fe_read = float(item.get("frontEndBytesRead", 0.0)) * NODE_RATE_UNIT
+        fe_written = float(item.get("frontEndBytesWritten", 0.0)) * NODE_RATE_UNIT
+        be_read = float(item.get("backEndBytesRead", 0.0)) * NODE_RATE_UNIT
+        be_written = float(item.get("backEndBytesWritten", 0.0)) * NODE_RATE_UNIT
 
         metric_record = HcpNodeMetric(
             hcp_id=hcp.id,
@@ -204,9 +208,9 @@ async def run_synthetic_namespace_probe(
             resp = await client.head(probe_url, headers={"User-Agent": "Snoomp-HCP-Probe/1.0"})
         status_code = resp.status_code
         if status_code >= 500:
-            error_msg = f"HCP answered with server error {status_code}"
+            error_msg = f"HCP sent error {status_code}"
     except httpx.TimeoutException:
-        error_msg = f"No answer within {timeout_sec:g} s"
+        error_msg = f"No answer in {timeout_sec:g} seconds"
     except Exception as e:  # noqa: BLE001 — recorded as the result of the probe
         error_msg = f"No connection: {e or type(e).__name__}"
     success = 0 < status_code < 500
@@ -366,17 +370,17 @@ def _flagged_tenants(metrics: Dict[str, Any]) -> List[Dict[str, Any]]:
             continue
         if not t.get("namespaces_accessible"):
             flagged.append({"name": name, "kind": "no_access",
-                            "reason": "HCP does not let this account list its buckets"})
+                            "reason": "HCP does not show its buckets"})
         quota = []
         if t.get("quota_status") in ("warning", "critical"):
             quota.append(f"{t.get('used_percent')}% of the tenant quota used")
         if full[name]:
-            quota.append(f"{_buckets(full[name])} over the soft quota")
+            quota.append(f"{_buckets(full[name])} above the soft quota")
         if quota:
             flagged.append({"name": name, "kind": "quota", "reason": ", ".join(quota)})
         if unread[name]:
             flagged.append({"name": name, "kind": "unreadable",
-                            "reason": f"The figures of {_buckets(unread[name])} could not be read"})
+                            "reason": f"No data for {_buckets(unread[name])}"})
     return flagged
 
 
@@ -404,7 +408,7 @@ def get_stream_overview(hcp: HcpTenant, db: Session, hours: int = 24) -> Dict[st
             "known": len(nodes),
             "reporting": len(reporting),
             "connections": sum(n["total_connections"] for n in reporting) if reporting else None,
-            "frontend_mb_per_sec": round(sum(n["frontend_mb_per_sec"] for n in reporting), 2) if reporting else None,
+            "frontend_bytes_per_sec": sum(n["frontend_bytes_read"] + n["frontend_bytes_written"] for n in reporting),
         },
         "flagged_tenants": _flagged_tenants(hcp.metrics_cache or {}),
     }

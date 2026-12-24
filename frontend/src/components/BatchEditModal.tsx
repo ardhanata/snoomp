@@ -138,7 +138,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                 Batch Edit ({selectedCount} Monitors)
               </h3>
               <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Apply bulk modifications to {selectedCount} selected targets
+                Empty fields do not change.
               </span>
             </div>
           </div>
@@ -147,8 +147,8 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             variant="neutral"
             size="sm"
             onClick={onClose} 
-            title="Close batch edit modal"
-            aria-label="Close batch edit modal"
+            title="Close"
+            aria-label="Close"
           />
         </div>
 
@@ -157,7 +157,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             {assignedTagsList.length > 0 && (
               <div style={{ background: 'rgba(var(--overlay-rgb), 0.03)', padding: '12px 12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
-                  Currently Assigned Tags across {selectedCount} Monitors
+                  Current tags
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {assignedTagsList.map(({ name, count }) => {
@@ -275,11 +275,11 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Section 2: System / Application Group Tags */}
+                  {/* System or application tags */}
                   {groupTagOptions.length > 0 && (
                     <div>
                       <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>
-                        Section 2: System / Application Group Tags
+                        System or application tags
                       </div>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', maxHeight: '80px', overflowY: 'auto' }}>
                         {groupTagOptions.map(grp => {
@@ -315,7 +315,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                     <input
                       id="batch-tags-input"
                       type="text"
-                      placeholder={tagAction === 'add' ? 'Tags to append (e.g. prod, SOA)' : tagAction === 'remove' ? 'Tags to remove (e.g. stag, dev)' : 'New tag list (e.g. prod, Server)'}
+                      placeholder={tagAction === 'add' ? 'Tags to add (example: prod, SOA)' : tagAction === 'remove' ? 'Tags to remove (example: stag, dev)' : 'New tags (example: prod, Server)'}
                       value={tagsStr}
                       onChange={e => setTagsStr(e.target.value)}
                       style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '12px' }}
@@ -335,7 +335,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                 type="number"
                 min="10"
                 max="86400"
-                placeholder="Leave blank to keep unchanged"
+                placeholder="No change"
                 value={checkInterval}
                 onChange={e => setCheckInterval(e.target.value === '' ? '' : Number(e.target.value))}
                 style={{ width: '100%', padding: '8px 12px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', color: 'var(--text-primary)', fontSize: '12px' }}

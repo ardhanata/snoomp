@@ -33,9 +33,9 @@ export async function downloadPdf(
     });
 
     if (!res.ok) {
-      if (res.status === 401) return { ok: false, error: 'Your session expired. Sign in and try again.' };
-      if (res.status === 404) return { ok: false, error: 'That monitor no longer exists.' };
-      return { ok: false, error: `The server could not build the report (HTTP ${res.status}).` };
+      if (res.status === 401) return { ok: false, error: 'Your session ended. Sign in again.' };
+      if (res.status === 404) return { ok: false, error: 'This monitor does not exist.' };
+      return { ok: false, error: `The report is not ready (HTTP ${res.status}).` };
     }
 
     const blob = await res.blob();
@@ -55,6 +55,6 @@ export async function downloadPdf(
 
     return { ok: true, filename };
   } catch (err: any) {
-    return { ok: false, error: err?.message || 'Could not reach the server.' };
+    return { ok: false, error: err?.message || 'Snoomp cannot connect to the server.' };
   }
 }

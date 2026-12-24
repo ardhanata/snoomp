@@ -124,7 +124,7 @@ def test_no_data_is_not_shown_as_healthy(client, auth_headers, test_hcp):
     data = _get(client, auth_headers, test_hcp, "overview")
     assert data["traffic"] is None
     assert data["probe"]["answered_percent"] is None
-    assert data["nodes"] == {"known": 0, "reporting": 0, "connections": None, "frontend_mb_per_sec": None}
+    assert data["nodes"] == {"known": 0, "reporting": 0, "connections": None, "frontend_bytes_per_sec": 0}
 
 
 def test_flagged_tenants_say_why():
@@ -142,11 +142,11 @@ def test_flagged_tenants_say_why():
         ],
     })
     assert [(f["name"], f["kind"], f["reason"]) for f in flagged] == [
-        ("closed", "no_access", "HCP does not let this account list its buckets"),
+        ("closed", "no_access", "HCP does not show its buckets"),
         ("slow", "unreadable", "timeout"),
         ("full", "quota", "96.0% of the tenant quota used"),
-        ("bucketfull", "quota", "1 bucket over the soft quota"),
-        ("partly", "unreadable", "The figures of 1 bucket could not be read"),
+        ("bucketfull", "quota", "1 bucket above the soft quota"),
+        ("partly", "unreadable", "No data for 1 bucket"),
     ]
 
 
@@ -161,7 +161,7 @@ def test_all_nodes_with_their_address_and_state(client, auth_headers, test_hcp):
     assert [n for n, d in nodes.items() if not d["reporting"]] == [111]
     overview = _get(client, auth_headers, test_hcp, "overview")["nodes"]
     assert (overview["known"], overview["reporting"]) == (11, 10)
-    assert overview["frontend_mb_per_sec"] == 10.0   # the silent node does not count
+    assert overview["frontend_bytes_per_sec"] == 10 * 1024 ** 2   # the silent node does not count
 
 
 def test_reachability_counts_every_probe_and_any_answer(client, auth_headers, test_hcp):
@@ -176,8 +176,8 @@ def test_reachability_counts_every_probe_and_any_answer(client, auth_headers, te
 
 @pytest.mark.parametrize("answer,success,status,message", [
     (httpx.Response(403), True, 403, None), (httpx.Response(302), True, 302, None),
-    (httpx.Response(503), False, 503, "HCP answered with server error 503"),
-    (httpx.ReadTimeout(""), False, 0, "No answer within 4 s"),
+    (httpx.Response(503), False, 503, "HCP sent error 503"),
+    (httpx.ReadTimeout(""), False, 0, "No answer in 4 seconds"),
     (httpx.ConnectError("refused"), False, 0, "No connection: refused"),
 ])
 def test_probe_sends_no_credentials(client, auth_headers, test_hcp, monkeypatch, answer, success, status, message):

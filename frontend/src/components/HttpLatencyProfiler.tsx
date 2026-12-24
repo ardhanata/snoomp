@@ -10,7 +10,6 @@ import {
   CaretUp,
   Lightning,
   Info,
-  ArrowRight,
   Radio
 } from '@phosphor-icons/react';
 
@@ -97,7 +96,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       ms: timing.dns_ms,
       color: '#38bdf8', // Cyan
       icon: Globe,
-      desc: 'Resolves domain name to target IP address'
+      desc: 'Find the IP address'
     },
     {
       id: 'tcp',
@@ -105,7 +104,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       ms: timing.tcp_ms,
       color: '#818cf8', // Indigo
       icon: Radio,
-      desc: 'SYN > SYN-ACK > ACK socket handshake'
+      desc: 'Connect to the server'
     },
     ...(isHttps || timing.tls_ms > 0 ? [{
       id: 'tls',
@@ -113,7 +112,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       ms: timing.tls_ms,
       color: '#a855f7', // Purple
       icon: Lock,
-      desc: 'TLS cipher negotiation & certificate verification'
+      desc: 'Start the encryption'
     }] : []),
     {
       id: 'ttfb',
@@ -121,7 +120,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       ms: timing.ttfb_ms,
       color: '#f59e0b', // Amber
       icon: HardDrives,
-      desc: 'Time to first byte response from server'
+      desc: 'Wait for the server'
     },
     {
       id: 'transfer',
@@ -129,7 +128,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       ms: timing.transfer_ms,
       color: 'var(--up)', // Emerald
       icon: DownloadSimple,
-      desc: 'Reads HTTP response payload bytes'
+      desc: 'Get the content'
     }
   ];
 
@@ -178,10 +177,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
           </div>
           <div>
             <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '0.02em', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              HTTP/S Connection Phase Profiler
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              Real-time socket waterfall &amp; latency decomposition
+              Time of each step
             </div>
           </div>
         </div>
@@ -371,7 +367,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Info size={16} />
-            {showAnatomy ? 'Hide measurement lifecycle & engine details' : 'View measurement lifecycle (Formula & lifecycle)'}
+            {showAnatomy ? 'Hide details' : 'Show details'}
           </span>
           {showAnatomy ? <CaretUp size={16} /> : <CaretDown size={16} />}
         </button>
@@ -386,60 +382,8 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
               border: '1px solid var(--border)'
             }}
           >
-            {/* Step-by-step Lifecycle Pipeline Diagram */}
-            <div style={{ marginBottom: '12px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                Monotonic clock measurement flow (nanosecond resolution):
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                  background: 'var(--bg-secondary)',
-                  padding: '8px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid var(--border)',
-                  fontSize: '12px',
-                  fontFamily: 'var(--font-mono)'
-                }}
-              >
-                <span style={{ color: 'var(--color-up)', fontWeight: 700 }}>T0 (Start)</span>
-                <ArrowRight size={12} style={{ color: 'var(--text-muted)' }} />
-                <span style={{ color: '#38bdf8' }}>DNS ({timing.dns_ms}ms)</span>
-                <ArrowRight size={12} style={{ color: 'var(--text-muted)' }} />
-                <span style={{ color: '#818cf8' }}>TCP ({timing.tcp_ms}ms)</span>
-                {isHttps && (
-                  <>
-                    <ArrowRight size={12} style={{ color: 'var(--text-muted)' }} />
-                    <span style={{ color: '#a855f7' }}>TLS ({timing.tls_ms}ms)</span>
-                  </>
-                )}
-                <ArrowRight size={12} style={{ color: 'var(--text-muted)' }} />
-                <span style={{ color: '#f59e0b' }}>TTFB ({timing.ttfb_ms}ms)</span>
-                <ArrowRight size={12} style={{ color: 'var(--text-muted)' }} />
-                <span style={{ color: 'var(--up)' }}>Transfer ({timing.transfer_ms}ms)</span>
-                <ArrowRight size={12} style={{ color: 'var(--text-muted)' }} />
-                <span style={{ color: 'var(--color-up)', fontWeight: 700 }}>T1: {totalTime.toFixed(1)}ms</span>
-              </div>
-            </div>
-
-            {/* Formula & Engine Cards */}
+            {/* Certificate and response */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '12px' }}>
-              {/* Formula Card */}
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
-                <div style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
-                  Latency Formula
-                </div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text-primary)', fontWeight: 600 }}>
-                  (time.monotonic() - T0) * 1000
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Covers entire socket round-trip time from DNS resolution to final payload byte received.
-                </div>
-              </div>
-
               {/* SSL Certificate Inspector */}
               <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
                 <div style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
@@ -449,18 +393,18 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
                 {isHttps ? (
                   <>
                     <div style={{ fontSize: '12px', fontWeight: 600, color: isSslValid ? 'var(--color-up)' : 'var(--color-warning)' }}>
-                      {isSslValid ? 'Valid certificate (Trusted)' : 'TLS warning / untrusted'}
+                      {isSslValid ? 'Valid' : 'Not valid'}
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
                       Validity:{' '}
                       <strong style={{ color: sslDays != null && sslDays <= 30 ? 'var(--color-warning)' : 'var(--text-primary)' }}>
-                        {sslDays != null ? `${sslDays} days remaining` : 'Verified'}
+                        {sslDays != null ? `${sslDays} days` : 'Verified'}
                       </strong>
                     </div>
                   </>
                 ) : (
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    HTTP protocol (Plaintext / Port 80) without TLS encryption.
+                    HTTP without encryption.
                   </div>
                 )}
               </div>
@@ -468,13 +412,10 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
               {/* Socket Engine Specs */}
               <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
                 <div style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
-                  Socket &amp; Protocol Engine
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  Engine: <strong style={{ color: 'var(--text-primary)' }}>HTTPX / AsyncIO</strong>
+                  Response
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Response Status:{' '}
+                  Status code:{' '}
                   <strong style={{ color: statusCode >= 200 && statusCode < 400 ? 'var(--color-up)' : 'var(--color-down)' }}>
                     {statusCode} {statusCode === 200 ? 'OK' : ''}
                   </strong>
@@ -493,10 +434,10 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
                 borderRadius: '0 4px 4px 0'
               }}
             >
-              <strong>Automated diagnostics:</strong>{' '}
+              <strong>Result:</strong>{' '}
               {totalTime < 1000
-                ? `Connection responded quickly (${totalTime.toFixed(1)} ms). Greatest latency share is in the ${timing.bottleneck} phase.`
-                : `Total latency of ${totalTime.toFixed(1)} ms exceeds the 1-second threshold. Primary contributor is ${timing.bottleneck}; consider optimizing this phase.`}
+                ? `${totalTime.toFixed(0)} ms. The slowest step is ${timing.bottleneck}.`
+                : `${totalTime.toFixed(0)} ms is more than 1 second. The slowest step is ${timing.bottleneck}.`}
             </div>
           </div>
         )}

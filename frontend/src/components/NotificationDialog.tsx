@@ -29,7 +29,7 @@ const NOTIFICATION_TYPES = [
     group: 'Universal',
     options: [
       { value: 'webhook', label: 'Webhook' },
-      { value: 'apprise', label: 'Apprise (Universal Engine, 140+ Services)' },
+      { value: 'apprise', label: 'Apprise (other services)' },
     ],
   },
   {
@@ -108,7 +108,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
   const handleValidateApprise = async () => {
     const uriVal = (config.appriseURL || '').trim();
     if (!uriVal) {
-      setAppriseValidation({ valid: false, message: 'Please enter an Apprise URI first.' });
+      setAppriseValidation({ valid: false, message: 'Enter an Apprise address.' });
       return;
     }
     setValidatingApprise(true);
@@ -126,13 +126,13 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
       if (res.ok && data.valid) {
         setAppriseValidation({
           valid: true,
-          message: data.message || `Valid syntax (${data.count} target(s) parsed)`,
+          message: data.message || `The address is correct (${data.count})`,
           schemas: data.schemas || [],
         });
       } else {
         setAppriseValidation({
           valid: false,
-          message: data.error || data.detail || 'Validation failed. Please verify syntax.',
+          message: data.error || data.detail || 'The address is not correct.',
         });
       }
     } catch (err: any) {
@@ -172,7 +172,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
   const handleTest = async () => {
     if (!name.trim()) {
-      setError('Please provide a Friendly Name first before testing.');
+      setError('Enter a name.');
       return;
     }
     setError('');
@@ -197,12 +197,12 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
-        setTestResult({ success: false, message: data.detail || 'Test alert delivery failed.' });
+        setTestResult({ success: false, message: data.detail || 'The test alert is not sent.' });
       } else {
-        setTestResult({ success: true, message: data.message || 'Test alert sent successfully!' });
+        setTestResult({ success: true, message: data.message || 'Test alert sent.' });
       }
     } catch (err: any) {
-      setTestResult({ success: false, message: err.message || 'Network error occurred while testing.' });
+      setTestResult({ success: false, message: err.message || 'Snoomp cannot connect to the server. Try again.' });
     } finally {
       setTesting(false);
     }
@@ -211,7 +211,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Friendly Name is required.');
+      setError('Enter a name.');
       return;
     }
 
@@ -243,7 +243,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.detail || 'Failed to save notification channel');
+        throw new Error(data.detail || 'The channel is not saved.');
       }
 
       onSaved();
@@ -259,7 +259,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
     if (!notification?.id) return;
     if (!(await confirmAction({
       title: `Delete the channel "${name}"?`,
-      body: 'Monitors that use it will no longer send alerts there. This cannot be undone.',
+      body: 'The monitors stop their alerts to this channel.',
       action: 'Delete channel',
     }))) {
       return;
@@ -277,7 +277,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.detail || 'Failed to delete notification');
+        throw new Error(data.detail || 'The channel is not deleted.');
       }
 
       if (onDeleted) onDeleted();
@@ -414,7 +414,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
             <input
               type="text"
               required
-              placeholder="e.g. DevOps Alerts, SRE Discord, Telegram Group"
+              placeholder="Example: DevOps Alerts, SRE Discord, Telegram Group"
               value={name}
               onChange={e => setName(e.target.value)}
               style={fieldStyle}
@@ -448,7 +448,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
               </div>
               <div>
-                <label style={labelStyle}>Prefix Message (Optional, e.g. role mention)</label>
+                <label style={labelStyle}>Text before the message (optional)</label>
                 <input
                   type="text"
                   placeholder="<@&role_id>"
@@ -474,7 +474,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   style={fieldStyle}
                 />
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  You can get a token from @BotFather on Telegram.
+                  Get a token from @BotFather.
                 </span>
               </div>
               <div>
@@ -482,13 +482,13 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 <input
                   type="text"
                   required
-                  placeholder="e.g. 123456789 or -100123456789"
+                  placeholder="Example: 123456789 or -100123456789"
                   value={config.telegramChatID || ''}
                   onChange={e => updateConfig('telegramChatID', e.target.value)}
                   style={fieldStyle}
                 />
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  You can get your chat ID by messaging @userinfobot or @getidsbot.
+                  Get the ID from @userinfobot.
                 </span>
               </div>
             </div>
@@ -609,7 +609,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   checked={Boolean(config.smtpSecure)}
                   onChange={e => updateConfig('smtpSecure', e.target.checked)}
                 />
-                Use Secure TLS / SSL
+                Use TLS
               </label>
             </div>
           )}
@@ -795,7 +795,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 {/* Quick-Select Provider Presets */}
                 <div style={{ marginBottom: '8px' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '4px', fontWeight: 500 }}>
-                    Quick Presets (click to append template):
+                    Examples:
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                     {APPRISE_PRESETS.map(p => (
@@ -823,7 +823,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 <textarea
                   required
                   rows={3}
-                  placeholder={`e.g. twilio://AccountSid:AuthToken@FromPhone/ToPhone\nor pagerduty://apikey@routingkey\n(one per line or comma-separated)`}
+                  placeholder={`Example: twilio://AccountSid:AuthToken@FromPhone/ToPhone\nor pagerduty://apikey@routingkey\n(one per line or comma-separated)`}
                   value={config.appriseURL || ''}
                   onChange={e => updateConfig('appriseURL', e.target.value)}
                   style={{ ...fieldStyle, fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
@@ -854,7 +854,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 )}
 
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                  <span>Apprise supports 140+ services. You can combine multiple URLs separated by newlines or commas.</span>
+                  <span>Write one address on each line.</span>
                   <div style={{ marginTop: '4px' }}>
                     <a
                       href="https://github.com/caronc/apprise/wiki#notification-services"
@@ -862,37 +862,21 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                       rel="noopener noreferrer"
                       style={{ color: 'var(--accent-text)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                     >
-                      Apprise Notification Services Wiki (140+ Providers) <ArrowSquareOut size={12} />
+                      List of services <ArrowSquareOut size={12} />
                     </a>
                   </div>
                 </div>
               </div>
 
               <div>
-                <label style={labelStyle}>Notification Title (Optional Prefix)</label>
+                <label style={labelStyle}>Title (optional)</label>
                 <input
                   type="text"
-                  placeholder="e.g. Snoomp Production"
+                  placeholder="Example: Snoomp Production"
                   value={config.title || ''}
                   onChange={e => updateConfig('title', e.target.value)}
                   style={fieldStyle}
                 />
-              </div>
-
-              <div style={{
-                padding: '8px 12px',
-                borderRadius: '8px',
-                background: 'rgba(var(--up-rgb), 0.08)',
-                border: '1px solid rgba(var(--up-rgb), 0.25)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '12px',
-                color: 'var(--up)',
-                fontWeight: 500
-              }}>
-                <CheckCircle size={16} />
-                <span>Apprise Universal Engine active (in-process Python engine, 140+ providers supported)</span>
               </div>
             </div>
           )}
@@ -907,9 +891,9 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 style={{ width: '16px', height: '16px' }}
               />
               <div>
-                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Default enabled</div>
+                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Default channel</div>
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Automatically enabled for all newly created monitors.
+                  New monitors use this channel.
                 </div>
               </div>
             </label>
@@ -922,9 +906,9 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 style={{ width: '16px', height: '16px' }}
               />
               <div>
-                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Apply on all existing monitors</div>
+                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Add to all monitors</div>
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Enables this notification channel on every existing monitor immediately.
+                  All current monitors use this channel.
                 </div>
               </div>
             </label>

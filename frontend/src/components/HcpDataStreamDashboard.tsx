@@ -19,6 +19,8 @@ interface HcpDataStreamDashboardProps {
   apiUrl: string;
   /** Give the component this id as its key too, so no data of another endpoint stays on screen. */
   selectedHcpId: string;
+  /** Only a system account can read the access logs, so only a cluster has the daily read. */
+  isCluster: boolean;
 }
 
 type Tab = 'overview' | 'traffic' | 'nodes' | 'investigation';
@@ -30,10 +32,10 @@ const RANGES: [number, string][] = [[1, '1h'], [6, '6h'], [24, '24h'], [48, '48h
 const INGEST_ACTIVE = ['pending', 'preparing', 'ready', 'downloading', 'parsing'];
 const INGEST_STEP: Record<string, string> = {
   pending: 'Starting',
-  preparing: 'HCP is preparing the log package. This can take several minutes',
-  ready: 'The package is ready',
-  downloading: 'Downloading the log package',
-  parsing: 'Reading the log records',
+  preparing: 'HCP prepares the logs. This takes approximately 10 to 30 minutes',
+  ready: 'The logs are ready',
+  downloading: 'Snoomp gets the logs',
+  parsing: 'Snoomp reads the logs',
 };
 
 const PANEL: React.CSSProperties = { padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' };
@@ -52,6 +54,9 @@ const TONES = {
   warn: { background: 'rgba(var(--warn-rgb), 0.08)', color: 'var(--color-warning)' },
   down: { background: 'rgba(var(--down-rgb), 0.08)', color: 'var(--color-down)' },
 };
+
+/** Small rates in KB/s, because 0 MB/s would hide them. */
+const formatRate = (bytes: number) => (bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB/s` : `${(bytes / 1024 ** 2).toFixed(1)} MB/s`);
 
 const Badge = ({ tone, children }: { tone: keyof typeof TONES; children: React.ReactNode }) => (
   <span style={{ ...TONES[tone], fontSize: '12px', fontWeight: 600, padding: '4px 8px', borderRadius: '4px', whiteSpace: 'nowrap' }}>{children}</span>
@@ -106,7 +111,7 @@ const View = ({ get, children }: { get: Get; children: (data: any) => React.Reac
     {get.error ? (
       <div role="alert" style={{ ...PANEL, borderColor: 'rgba(var(--warn-rgb), 0.4)', color: 'var(--color-warning)', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
         <Warning size={16} aria-hidden="true" />
-        <span>{get.data ? 'These figures could not be refreshed' : 'The figures could not be loaded'} ({get.error}).</span>
+        <span>{get.data ? 'This data is old. The update did not complete' : 'The data did not load'} ({get.error}).</span>
       </div>
     ) : null}
     {get.data ? children(get.data) : get.loading ? <Empty>Loading…</Empty> : null}
@@ -117,8 +122,8 @@ const View = ({ get, children }: { get: Get; children: (data: any) => React.Reac
 const Coverage = ({ coverage }: { coverage: any }) => (
   <p style={NOTE}>
     {coverage?.from
-      ? `From the access logs of ${formatMoment(coverage.from)} to ${formatMoment(coverage.to)}. Uploads are counted as requests, but HCP does not log their size.`
-      : 'No access logs were read for this period. Read them under Probes & access logs.'}
+      ? `Access logs: ${formatMoment(coverage.from)} to ${formatMoment(coverage.to)}. HCP does not record the size of uploads.`
+      : 'No access logs for this period. Open Probes & access logs to read them.'}
   </p>
 );
 
@@ -156,7 +161,7 @@ const FLAG: Record<string, [keyof typeof TONES, string]> = {
 
 const Overview = ({ data }: { data: any }) => {
   const { traffic, coverage, probe, nodes, flagged_tenants: flagged } = data;
-  const noLogs = 'No access logs read for this period';
+  const noLogs = 'No access logs for this period';
   const silent = nodes.known - nodes.reporting;
   return (
     <>
@@ -165,16 +170,16 @@ const Overview = ({ data }: { data: any }) => {
           label="HCP answers"
           value={probe.answered_percent === null ? null : `${probe.answered_percent}%`}
           tone={probe.answered_percent >= 99 ? 'var(--color-up)' : 'var(--color-warning)'}
-          note={probe.total ? `${probe.answered.toLocaleString()} of ${probe.total.toLocaleString()} probes, ${probe.avg_latency_ms ?? '-'} ms on average` : 'No probes in this period'}
+          note={probe.total ? `${probe.answered.toLocaleString()} of ${probe.total.toLocaleString()} probes, average ${probe.avg_latency_ms ?? '-'} ms` : 'No probes in this period'}
         />
         <Kpi
           label="Nodes reporting"
           value={nodes.known ? `${nodes.reporting} of ${nodes.known}` : null}
           tone={silent ? 'var(--color-down)' : 'var(--color-up)'}
-          note={nodes.reporting ? `Now ${nodes.frontend_mb_per_sec} MB/s front-end, ${nodes.connections} connections` : 'No current reading'}
+          note={nodes.reporting ? `${formatRate(nodes.frontend_bytes_per_sec)}, ${nodes.connections} connections` : 'No current reading'}
         />
         <Kpi label="Requests" value={traffic ? `${traffic.requests_per_sec} /s` : null} note={traffic ? `${traffic.total_requests.toLocaleString()} in the logs` : noLogs} />
-        <Kpi label="Response time (p95)" value={traffic ? `${traffic.p95_latency_ms} ms` : null} note={traffic ? `Half take ${traffic.p50_latency_ms} ms or less` : noLogs} />
+        <Kpi label="Response time (p95)" value={traffic ? `${traffic.p95_latency_ms} ms` : null} note={traffic ? `Median ${traffic.p50_latency_ms} ms` : noLogs} />
         <div style={PANEL}>
           <div style={{ ...NOTE, marginBottom: '8px' }}>Status codes (2xx, 4xx, 5xx)</div>
           {traffic ? <StatusMix of={traffic} /> : <div style={{ fontSize: '16px', lineHeight: '32px', fontWeight: 700, color: 'var(--text-muted)' }}>No data</div>}
@@ -186,7 +191,7 @@ const Overview = ({ data }: { data: any }) => {
       <section style={PANEL}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: flagged.length ? '12px' : 0 }}>
           {flagged.length ? <Warning size={20} color="var(--color-warning)" aria-hidden="true" /> : <CheckCircle size={20} color="var(--color-up)" aria-hidden="true" />}
-          <h2 style={TITLE}>{flagged.length ? `Tenants to look at (${flagged.length})` : 'No tenant needs attention at the last sync'}</h2>
+          <h2 style={TITLE}>{flagged.length ? `Tenants with a problem (${flagged.length})` : 'No tenant has a problem'}</h2>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
           {flagged.map((t: any) => (
@@ -231,7 +236,7 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucke
       <div style={ROW}>
         <div style={{ position: 'relative', width: '280px' }}>
           <MagnifyingGlass size={16} aria-hidden="true" style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
-          <input type="text" aria-label="Search tenant or bucket" placeholder="Search tenant or bucket…" value={search} onChange={e => setSearch(e.target.value)} style={{ width: '100%', minHeight: '40px', padding: '8px 12px 8px 36px', fontSize: '14px' }} />
+          <input type="text" aria-label="Find tenant or bucket" placeholder="Find tenant or bucket" value={search} onChange={e => setSearch(e.target.value)} style={{ width: '100%', minHeight: '40px', padding: '8px 12px 8px 36px', fontSize: '14px' }} />
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button type="button" className={`filter-chip ${errorsOnly ? 'active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>With errors</button>
@@ -282,7 +287,7 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucke
             ))}
           </tbody>
         </table>
-        {rows.length ? null : <Empty>{data.streams.length ? 'No bucket matches the filter.' : 'No traffic to show for this period.'}</Empty>}
+        {rows.length ? null : <Empty>{data.streams.length ? 'No bucket agrees with the filter.' : 'No traffic in this period.'}</Empty>}
       </div>
     </>
   );
@@ -294,7 +299,7 @@ const Meter = ({ label, value, peak, high, highColor }: { label: string; value: 
       <span style={{ color: 'var(--text-muted)' }}>{label}</span>
       <span>
         <strong style={{ color: high ? highColor : 'var(--text-primary)' }}>{value.toFixed(1)}%</strong>
-        {peak === null ? null : <span style={{ color: 'var(--text-muted)' }}> peak {peak.toFixed(1)}%</span>}
+        {peak === null ? null : <span style={{ color: 'var(--text-muted)', marginLeft: '8px' }}>peak {peak.toFixed(1)}%</span>}
       </span>
     </div>
     <div style={{ height: '8px', borderRadius: '4px', background: 'var(--border)', overflow: 'hidden' }}>
@@ -312,25 +317,25 @@ const Nodes = ({ data }: { data: any }) => (data.nodes.length ? (
           <Badge tone={n.reporting ? 'up' : 'down'}>{n.reporting ? 'Reporting' : 'Not reporting'}</Badge>
         </div>
         <p style={{ ...NOTE, marginBottom: '16px' }}>
-          <span style={{ fontFamily: 'var(--font-mono)' }}>{n.frontend_ip || 'No front-end address'}</span>, read {ageOf(n.timestamp)}
+          <span style={{ fontFamily: 'var(--font-mono)' }}>{n.frontend_ip || 'No IP address'}</span>{n.reporting ? null : `, last data ${ageOf(n.timestamp)}`}
         </p>
         <Meter label="CPU" value={n.cpu_total} peak={n.cpu_peak} high={n.cpu_total > 75} highColor="var(--color-down)" />
         <Meter label="I/O wait" value={n.io_wait} peak={n.io_wait_peak} high={n.io_wait > 20} highColor="var(--color-warning)" />
         <div style={{ ...ROW, fontSize: '12px', fontVariantNumeric: 'tabular-nums' }}>
           <span><span style={{ color: 'var(--text-muted)' }}>Connections</span> <strong>{n.total_connections}</strong></span>
-          <span><span style={{ color: 'var(--text-muted)' }}>Front-end</span> <strong>{n.frontend_mb_per_sec} MB/s</strong></span>
+          <span><span style={{ color: 'var(--text-muted)' }}>Traffic</span> <strong>{formatRate(n.frontend_bytes_read + n.frontend_bytes_written)}</strong></span>
         </div>
       </div>
     ))}
   </div>
-) : <div style={PANEL}><Empty>No node has been read in the last 7 days. Use Read nodes now to try.</Empty></div>);
+) : <div style={PANEL}><Empty>No node data in the last 7 days.</Empty></div>);
 
 const Probes = ({ data }: { data: any }) => (
   <>
     <p style={{ ...NOTE, marginBottom: '8px' }}>
       {data.total
-        ? `HCP answered for ${data.answered} of ${data.total} buckets at their last probe. Buckets without an answer come first, then the slowest.`
-        : 'No bucket was probed in the last hour.'}
+        ? `${data.answered} of ${data.total} buckets answered. Failed and slow buckets are at the top.`
+        : 'No probes in the last hour.'}
     </p>
     {data.total ? (
       <div tabIndex={0} role="region" aria-label="Last probe of each bucket" style={{ overflow: 'auto', maxHeight: '400px' }}>
@@ -428,7 +433,7 @@ const Investigation = ({ data }: { data: any }) => (
 );
 
 /** Reading the logs runs on the server, so it goes on when this page is closed. */
-const LogIngest = ({ base, token, onDone }: { base: string; token: string | null; onDone: () => void }) => {
+const LogIngest = ({ base, token, daily, onDone }: { base: string; token: string | null; daily: boolean; onDone: () => void }) => {
   const [job, setJob] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const active = Boolean(job && INGEST_ACTIVE.includes(job.status));
@@ -459,17 +464,17 @@ const LogIngest = ({ base, token, onDone }: { base: string; token: string | null
 
   const start = () => call('ingest', 'POST').then(started => { setJob(started); setError(null); }, err => setError(err.message));
 
-  let text = 'Reads the logs of yesterday and today from HCP. Nothing is read automatically.';
-  if (error) text = `The state of the last run could not be read: ${error}`;
-  else if (active) text = `${INGEST_STEP[job.status]}. ${job.error_message ? `${job.error_message}. ` : ''}You can leave this page.`;
-  else if (job?.status === 'failed') text = `The last run failed ${ageOf(job.completed_at)}: ${job.error_message}`;
+  let text = 'No logs read.';
+  if (error) text = `The status did not load: ${error}`;
+  else if (active) text = `${INGEST_STEP[job.status]}. ${job.error_message ? `${job.error_message}. ` : ''}You can close this page.`;
+  else if (job?.status === 'failed') text = `Error ${ageOf(job.completed_at)}: ${job.error_message}.`;
   else if (job) text = `Last read ${ageOf(job.completed_at)}: ${job.records_processed.toLocaleString()} requests.${job.error_message ? ` ${job.error_message}.` : ''}`;
 
   return (
     <section style={{ ...PANEL, ...ROW }}>
       <div style={{ flex: 1, minWidth: '280px' }}>
         <h2 style={TITLE}>Access logs</h2>
-        <p role="status" style={{ ...NOTE, color: error || job?.status === 'failed' ? 'var(--color-warning)' : 'var(--text-muted)' }}>{text}</p>
+        <p role="status" style={{ ...NOTE, color: error || job?.status === 'failed' ? 'var(--color-warning)' : 'var(--text-muted)' }}>{text}{daily && !active && !error ? ' Snoomp reads the logs each day at 02:00 WIB.' : ''}</p>
       </div>
       <button type="button" className="secondary" onClick={start} disabled={active}>
         <CloudArrowDown size={16} aria-hidden="true" />
@@ -486,7 +491,7 @@ const TABS: [Tab, string, React.ElementType, string][] = [
   ['investigation', 'Probes & access logs', Pulse, 'investigation'],
 ];
 
-export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ token, apiUrl, selectedHcpId }) => {
+export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ token, apiUrl, selectedHcpId, isCluster }) => {
   const wanted = useUrlParam('hcpTab', 'overview');
   const [tab, , , path] = TABS.find(t => t[0] === wanted) ?? TABS[0];
   const setTab = (id: Tab) => setUrlParams({ hcpTab: id === 'overview' ? null : id });
@@ -515,13 +520,13 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
       setMessage(describe(body));
       refresh();
     } catch (err: any) {
-      setMessage(`That did not work: ${err.message}`);
+      setMessage(`Error: ${err.message}`);
     } finally {
       setBusy(null);
     }
   };
-  const readNodes = () => run('nodes', 'nodes/poll', r => `Read ${r.nodes.length} nodes.`);
-  const probeAll = () => run('probes', 'probes/run', r => `Probed ${r.total_probed} buckets: HCP answered for ${r.successful_probes}.`);
+  const readNodes = () => run('nodes', 'nodes/poll', r => `${r.nodes.length} nodes read.`);
+  const probeAll = () => run('probes', 'probes/run', r => `${r.successful_probes} of ${r.total_probed} buckets answered.`);
   const probeOne = (tenant: string, bucket: string) => run(
     'probes', `probes/run?tenant_name=${encodeURIComponent(tenant)}&namespace_name=${encodeURIComponent(bucket)}`,
     ({ single_probe: p }) => `${tenant} / ${bucket}: ${p.success ? `answered in ${Math.round(p.latency_ms)} ms` : p.error_message}.`,
@@ -542,7 +547,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
           {RANGES.map(([h, label]) => (
             <button key={h} type="button" aria-pressed={hours === h} onClick={() => setHours(h)} className={`filter-chip ${hours === h ? 'active' : ''}`}>{label}</button>
           ))}
-          <button type="button" className="secondary" onClick={refresh} disabled={view.refreshing} aria-label="Refresh" title="Refreshes by itself every minute" style={ICON_BUTTON}>
+          <button type="button" className="secondary" onClick={refresh} disabled={view.refreshing} aria-label="Refresh" title="The data updates each minute" style={ICON_BUTTON}>
             <ArrowsClockwise size={16} className={view.refreshing ? 'spin' : ''} aria-hidden="true" />
           </button>
         </div>
@@ -555,7 +560,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
       {tab === 'nodes' ? (
         <>
           <div style={ROW}>
-            <p style={NOTE}>Read every minute. Peaks are for the period chosen above.</p>
+            <p style={NOTE}>The data updates each minute.</p>
             <button type="button" className="secondary" onClick={readNodes} disabled={busy !== null}>{busy === 'nodes' ? 'Reading nodes…' : 'Read nodes now'}</button>
           </div>
           <View get={view}>{data => <Nodes data={data} />}</View>
@@ -564,7 +569,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
       {tab === 'investigation' ? (
         <>
           <ProbeSection base={base} token={token} busy={busy !== null} running={busy === 'probes'} onProbe={probeAll} />
-          <LogIngest base={base} token={token} onDone={refresh} />
+          <LogIngest daily={isCluster} base={base} token={token} onDone={refresh} />
           <View get={view}>{data => <Investigation data={data} />}</View>
         </>
       ) : null}
@@ -578,8 +583,8 @@ const ProbeSection = ({ base, token, busy, running, onProbe }: { base: string; t
     <section style={PANEL}>
       <div style={{ ...ROW, marginBottom: '8px' }}>
         <div style={{ flex: 1, minWidth: '280px' }}>
-          <h2 style={TITLE}>Does HCP answer?</h2>
-          <p style={NOTE}>Every 5 minutes Snoomp sends one HEAD request per bucket, without credentials. An answer shows that HCP serves requests, not that the bucket or its data is healthy.</p>
+          <h2 style={TITLE}>HCP response</h2>
+          <p style={NOTE}>Snoomp sends a test request to each bucket every 5 minutes.</p>
         </div>
         <button type="button" className="secondary" disabled={busy} onClick={() => onProbe().then(probes.refresh)}>{running ? 'Probing…' : 'Probe all now'}</button>
       </div>

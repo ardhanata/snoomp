@@ -131,11 +131,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     setAccountError('');
     setAccountNotice('');
     if (accountPassword && (accountPassword.length < 8 || !/[A-Za-z]/.test(accountPassword) || !/[0-9]/.test(accountPassword))) {
-      setAccountError('New password must be at least 8 characters, with a letter and a number.');
+      setAccountError('Use 8 or more characters. Include a letter and a number.');
       return;
     }
     if (accountPassword && accountPassword !== accountConfirmPassword) {
-      setAccountError('New password confirmation does not match.');
+      setAccountError('The two passwords are different.');
       return;
     }
     setSavingAccount(true);
@@ -161,13 +161,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
         if (updated.access_token) onTokenChange(updated.access_token);
         setAccountPassword('');
         setAccountConfirmPassword('');
-        setAccountNotice('Account settings and recovery email saved successfully.');
+        setAccountNotice('Account saved.');
       } else {
         const err = await res.json().catch(() => ({}));
-        setAccountError(err.detail || 'Failed to save account profile.');
+        setAccountError(err.detail || 'The account is not saved.');
       }
     } catch {
-      setAccountError('Failed to connect to the server.');
+      setAccountError('Snoomp cannot connect to the server. Try again.');
     } finally {
       setSavingAccount(false);
     }
@@ -185,7 +185,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       setUpdateData(data);
       if (data.error) setUpdateError(data.error);
     } catch (e: any) {
-      setUpdateError(e.message || 'Failed to check for updates.');
+      setUpdateError(e.message || 'The update check did not complete.');
     } finally {
       setCheckingUpdates(false);
     }
@@ -220,7 +220,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.detail || `Export failed with status ${res.status}`);
+        throw new Error(errData.detail || `The export did not complete (HTTP ${res.status}).`);
       }
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
@@ -236,10 +236,10 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       const sizeKb = (blob.size / 1024).toFixed(1);
       setBackupMsg({
         type: 'success',
-        text: `Export saved to your device's Downloads folder as "${filename}" (${sizeKb} KB).`,
+        text: `Saved: ${filename} (${sizeKb} KB).`,
       });
     } catch (e: any) {
-      setBackupMsg({ type: 'error', text: e.message || 'Failed to export backup.' });
+      setBackupMsg({ type: 'error', text: e.message || 'The export did not complete.' });
     } finally {
       setExporting(false);
     }
@@ -247,13 +247,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
   const handleImportBackup = async () => {
     if (!importFile) {
-      setBackupMsg({ type: 'error', text: 'Please select a backup JSON file to import.' });
+      setBackupMsg({ type: 'error', text: 'Select a backup file.' });
       return;
     }
     if (importMode === 'replace') {
       const confirmed = await confirmAction({
         title: 'Replace everything with this backup?',
-        body: 'All monitors, notification channels and status pages are deleted before the import. This cannot be undone.',
+        body: 'Snoomp deletes all monitors, channels and status pages before the import.',
         action: 'Delete and import',
       });
       if (!confirmed) return;
@@ -270,15 +270,14 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || `Import failed with status ${res.status}`);
+        throw new Error(data.detail || `The import did not complete (HTTP ${res.status}).`);
       }
       const targetCount = data.stats?.targets ?? data.imported?.targets ?? 0;
       const channelCount = data.stats?.notification_channels ?? data.imported?.notifications ?? 0;
       const pageCount = data.stats?.status_pages ?? data.imported?.status_pages ?? 0;
-      const restoreMode = data.mode || importMode;
       setBackupMsg({
         type: 'success',
-        text: `Backup restored successfully (${restoreMode} mode): ${targetCount} targets, ${channelCount} channels, ${pageCount} status pages imported. Reloading...`,
+        text: `Imported: ${targetCount} monitors, ${channelCount} channels, ${pageCount} status pages.`,
       });
       loadNotifications();
       fetchSettings(apiUrl, token).then(s => hydrate(s)).catch(() => {});
@@ -286,7 +285,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
         window.location.reload();
       }, 1500);
     } catch (e: any) {
-      setBackupMsg({ type: 'error', text: e.message || 'Failed to import backup.' });
+      setBackupMsg({ type: 'error', text: e.message || 'The import did not complete.' });
     } finally {
       setImporting(false);
     }
@@ -316,7 +315,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     setLoading(true);
     fetchSettings(apiUrl, token)
       .then(s => { if (!cancelled) hydrate(s); })
-      .catch(e => { if (!cancelled) setError(e.message || 'Could not load settings'); })
+      .catch(e => { if (!cancelled) setError(e.message || 'The settings did not load.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
 
     loadNotifications();
@@ -334,7 +333,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
   const slaError = useMemo(() => {
     const { normal, warning, critical } = slaNums;
-    if (normal === null || warning === null || critical === null) return 'All three SLA targets are required.';
+    if (normal === null || warning === null || critical === null) return 'Enter all three targets.';
     for (const [label, v] of [['Normal', normal], ['Warning', warning], ['Critical', critical]] as const) {
       if (v < 0 || v > 100) return `${label} must be between 0 and 100.`;
     }
@@ -390,9 +389,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       });
       hydrate(saved);
       onSaved(saved);
-      setNotice('Settings saved for everyone on this instance.');
+      setNotice('Settings saved.');
     } catch (err: any) {
-      setError(err.message || 'Could not save settings');
+      setError(err.message || 'The settings are not saved.');
     } finally {
       setSaving(false);
     }
@@ -475,7 +474,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   Preferences
                 </h3>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Instance-wide: these apply to every operator
+                  These settings apply to all users.
                 </span>
               </div>
             </div>
@@ -492,7 +491,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
           {!canEdit && (
             <div role="status" style={{ ...card, borderColor: 'var(--border)', marginBottom: 'var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '8px', alignItems: 'center' }}>
               <Info size={16} aria-hidden="true" />
-              These settings are instance-wide. Only an admin can change them.
+              Only an administrator can change these settings.
             </div>
           )}
 
@@ -596,7 +595,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         User Information
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        Username and active role permissions.
+                        Username and role.
                       </div>
                     </div>
                     <span
@@ -624,7 +623,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     Password Recovery Email
                   </div>
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0' }}>
-                    Used to receive password reset links if you forget your credentials.
+                    Snoomp sends password reset links to this address.
                   </p>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
@@ -635,7 +634,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       <input
                         id="account-email"
                         type="email"
-                        placeholder="e.g. admin@example.com"
+                        placeholder="Example: admin@example.com"
                         value={accountEmail}
                         onChange={e => setAccountEmail(e.target.value)}
                         style={{
@@ -655,7 +654,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         Change Password (Optional)
                       </div>
                       <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0' }}>
-                        Leave blank if you only wish to update your recovery email address.
+                        Keep these fields empty to keep your password.
                       </p>
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-3)' }}>
@@ -754,8 +753,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     <Info size={16} aria-hidden="true" /> Global availability targets
                   </div>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
-                    Higher is better, so these must descend: Normal &gt; Warning &gt; Critical.
-                    Individual monitors can override them under Alarm Thresholds when you edit a monitor.
+                    Normal must be more than Warning. Warning must be more than Critical.
                   </p>
                 </div>
 
@@ -804,7 +802,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     <Palette size={16} aria-hidden="true" /> Chart series colours
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Applied to the CPU, memory and disk series on every resource chart.
+                    Colours of the resource charts.
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                     {([
@@ -858,8 +856,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     Your accent colour
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Stored in this browser only: it does not change what anyone else sees, and
-                    applies as soon as you pick it.
+                    This colour applies only to this browser.
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                     {['#2563eb', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'].map(c => (
@@ -903,7 +900,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   </legend>
 
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Set up notification channels (Discord, Telegram, Slack, Email / SMTP, Webhooks, Teams, etc.) to receive instant alerts when monitors change state.
+                    Snoomp sends alerts to these channels.
                   </p>
 
                   {notificationsList.length === 0 ? (
@@ -917,7 +914,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       fontSize: '14px',
                       marginBottom: 'var(--space-3)',
                     }}>
-                      No notification channels configured yet. Click "Setup Notification" below to add one.
+                      No channels. Click "Setup Notification" to add one.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: 'var(--space-3)' }}>
@@ -1030,7 +1027,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 {/* ── Global Discord Relay (Optional) ── */}
                 <fieldset style={card}>
                   <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
-                    <Bell size={16} aria-hidden="true" /> Global Discord Relay (Instance-wide)
+                    <Bell size={16} aria-hidden="true" /> Discord alerts
                   </legend>
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: canEdit ? 'pointer' : 'not-allowed', marginBottom: 'var(--space-3)' }}>
@@ -1049,7 +1046,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', opacity: discord.enabled ? 1 : 0.9 }}>
                     <div>
                       <label htmlFor="pref-webhook-critical" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                        Critical channel webhook: down transitions, pings the on-call role
+                        Critical channel: monitors that are down
                       </label>
                       <input
                         id="pref-webhook-critical"
@@ -1066,7 +1063,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     </div>
                     <div>
                       <label htmlFor="pref-webhook-warning" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                        Warning channel webhook: degraded and threshold breaches, never pings
+                        Warning channel: monitors above a limit
                       </label>
                       <input
                         id="pref-webhook-warning"
@@ -1076,7 +1073,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         autoComplete="off"
                         disabled={!canEdit || !discord.enabled}
                         value={discord.webhook_warning}
-                        placeholder="Falls back to the critical channel if empty"
+                        placeholder="Empty: use the critical channel"
                         onChange={e => setDiscord(d => ({ ...d, webhook_warning: e.target.value }))}
                         style={{ ...field, fontFamily: 'var(--font-mono)', fontSize: '12px' }}
                       />
@@ -1084,13 +1081,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     <div style={{ maxWidth: '260px' }}>
                       {numberField('pref-oncall-role', 'On-call group ID', discord.oncall_role_id,
                         v => setDiscord(d => ({ ...d, oncall_role_id: v })),
-                        { placeholder: '123456789012345678', hint: 'Mentioned once per critical batch' })}
+                        { placeholder: '123456789012345678', hint: 'Discord calls this group for critical alerts.' })}
                     </div>
                   </div>
 
                   {(discord.webhook_critical === REDACTED || discord.webhook_warning === REDACTED) && (
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: 'var(--space-3)', marginBottom: 0 }}>
-                      A stored webhook is shown as {REDACTED}. Leave it as-is to keep it, or paste a new URL to replace it.
+                      {REDACTED} is a saved webhook. Enter a new URL to replace it.
                     </p>
                   )}
 
@@ -1112,17 +1109,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         : <><PaperPlaneTilt size={16} aria-hidden="true" /> Send test alert</>}
                     </button>
                     <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      Save first: the test uses the stored webhook.
+                      Save before you do the test.
                     </span>
                   </div>
                 </fieldset>
 
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
-                  Snoomp posts alerts to any endpoint that accepts a Discord-compatible
-                  webhook payload. Per-monitor destinations are configured on the monitor
-                  itself and are unaffected by this section. Environment variables still act
-                  as the fallback when a field here is blank.
-                </p>
               </div>
             )}
 
@@ -1136,7 +1127,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     New monitor defaults
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Pre-filled when you add a monitor. Changing them never touches existing monitors.
+                    These values apply to new monitors only.
                   </p>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'var(--space-3)' }}>
                     {numberField('pref-def-interval', 'Check interval', String(defaults.check_interval),
@@ -1144,7 +1135,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     {numberField('pref-def-timeout', 'Request timeout', String(defaults.request_timeout),
                       v => setDefaults(d => ({ ...d, request_timeout: Number(parseDecimal(v) ?? 0) })), { suffix: 'seconds', placeholder: '10' })}
                     {numberField('pref-def-retries', 'Retries before down', String(defaults.retries),
-                      v => setDefaults(d => ({ ...d, retries: Number(parseDecimal(v) ?? 0) })), { placeholder: '0', hint: '0 alerts on the first failure' })}
+                      v => setDefaults(d => ({ ...d, retries: Number(parseDecimal(v) ?? 0) })), { placeholder: '0', hint: '0: alert at the first failure' })}
                     <div>
                       <label htmlFor="pref-def-type" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
                         Default monitor type
@@ -1182,8 +1173,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     <Warning size={16} aria-hidden="true" /> Fleet alarm thresholds
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Applied to every monitor that has not set its own. Leave a field blank to disable
-                    that check entirely.
+                    These limits apply to monitors without their own limits. An empty field disables the limit.
                   </p>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 'var(--space-3)' }}>
                     {([
@@ -1263,28 +1253,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     background: 'var(--surface-sunken)',
                   }}>
                     <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Export Instance Data
+                      Export
                     </legend>
                     <p style={{ margin: '0 0 var(--space-3)', fontSize: '14px', color: 'var(--text-secondary)' }}>
-                      Export all targets, notification channels, status pages, and system settings into a portable, database-agnostic JSON file.
+                      Save the monitors, channels, status pages and settings in a file.
                     </p>
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      marginBottom: 'var(--space-3)',
-                      padding: '8px 12px',
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: '12px',
-                      color: 'var(--text-secondary)'
-                    }}>
-                      <Info size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
-                      <span>
-                        <strong>Save Destination:</strong> Automatically saved to your local computer's <strong>Downloads</strong> folder as <code>snoomp-backup-YYYY-MM-DD.json</code>.
-                      </span>
-                    </div>
                     <button
                       type="button"
                       onClick={handleExportBackup}
@@ -1316,10 +1289,10 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     background: 'var(--surface-sunken)',
                   }}>
                     <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Import / Restore Data
+                      Import
                     </legend>
                     <p style={{ margin: '0 0 var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                      Restore instance configuration from an exported JSON file. Choose between merging with existing data or completely replacing all configurations.
+                      Load the data from a backup file.
                     </p>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
@@ -1362,7 +1335,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                               checked={importMode === 'merge'}
                               onChange={() => setImportMode('merge')}
                             />
-                            <span><strong>Merge</strong> (Upsert without deleting other items)</span>
+                            <span><strong>Merge</strong> (keep the current data)</span>
                           </label>
                           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
                             <input
@@ -1372,7 +1345,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                               checked={importMode === 'replace'}
                               onChange={() => setImportMode('replace')}
                             />
-                            <span style={{ color: 'var(--color-down, #ef4444)' }}><strong>Replace</strong> (Wipe and replace cleanly)</span>
+                            <span style={{ color: 'var(--color-down, #ef4444)' }}><strong>Replace</strong> (delete the current data)</span>
                           </label>
                         </div>
                       </div>
@@ -1413,10 +1386,10 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
                     <h3 style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-                      Software & Release Status
+                      Software version
                     </h3>
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                      Monitor available updates and upgrade your Snoomp instance.
+                      Update Snoomp.
                     </p>
                   </div>
                   <button
@@ -1455,7 +1428,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     borderRadius: 'var(--radius-md)'
                   }}>
                     <CircleNotch size={24} className="spin" style={{ color: 'var(--accent-text)' }} />
-                    <div style={{ fontSize: '14px' }}>Checking GitHub releases repository...</div>
+                    <div style={{ fontSize: '14px' }}>Checking for updates…</div>
                   </div>
                 ) : updateError && !updateData ? (
                   <div style={{
@@ -1469,7 +1442,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   }}>
                     <Warning size={20} style={{ color: 'var(--down)', flexShrink: 0, marginTop: '4px' }} />
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--down)' }}>Unable to verify updates</div>
+                      <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--down)' }}>The update check did not complete</div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{updateError}</div>
                     </div>
                   </div>
@@ -1538,7 +1511,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                                   textDecoration: 'none'
                                 }}
                               >
-                                View full release notes on GitHub <ArrowSquareOut size={12} />
+                                Release notes <ArrowSquareOut size={12} />
                               </a>
                             </div>
                           )}
@@ -1560,7 +1533,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             Snoomp is up to date
                           </div>
                           <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                            You are running the latest version (v{updateData.current_version}).
+                            You have the latest version (v{updateData.current_version}).
                           </div>
                         </div>
                       </div>

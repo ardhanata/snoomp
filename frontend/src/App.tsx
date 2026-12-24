@@ -304,7 +304,7 @@ function App() {
         fetch(`${API_URL}/api/auth/verify-reset-token?token=${encodeURIComponent(tokenParam)}`)
           .then(res => {
             if (!res.ok) {
-              setResetError('The reset link is invalid or has already been used. Request a new one to continue.');
+              setResetError('The reset link is not valid. Request a new link.');
               setResetTokenValid(false);
             } else {
               setResetTokenValid(true);
@@ -315,7 +315,7 @@ function App() {
           });
       } else {
         setAuthMode('reset');
-        setResetError('The reset link is invalid or has already been used. Request a new one to continue.');
+        setResetError('The reset link is not valid. Request a new link.');
         setResetTokenValid(false);
       }
     }
@@ -662,7 +662,7 @@ function App() {
     setDownloadingPdf(key);
     const res = await downloadPdf(`${API_URL}${path}`, token);
     setDownloadingPdf(null);
-    if (!res.ok) showToast(res.error || 'Could not build the report.');
+    if (!res.ok) showToast(res.error || 'The report is not ready. Try again.');
     else showToast(`Downloaded ${res.filename}`);
   }, [token]);
 
@@ -688,7 +688,7 @@ function App() {
       if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) {
         setReportData(null);
-        showToast('Could not generate the report. Try again.');
+        showToast('The report is not ready. Try again.');
         return;
       }
 
@@ -719,7 +719,7 @@ function App() {
       });
     } catch {
       setReportData(null);
-      showToast('Could not reach the server to generate the report.');
+      showToast('Snoomp cannot connect to the server. Try again.');
     } finally {
       setReportLoading(false);
     }
@@ -742,7 +742,7 @@ function App() {
       if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) {
         setUtilizationData(null);
-        showToast('Could not generate the utilization report. Try again.');
+        showToast('The report is not ready. Try again.');
         return;
       }
 
@@ -750,7 +750,7 @@ function App() {
       setUtilizationData(d);
     } catch {
       setUtilizationData(null);
-      showToast('Could not reach the server to generate the utilization report.');
+      showToast('Snoomp cannot connect to the server. Try again.');
     } finally {
       setUtilizationLoading(false);
     }
@@ -765,12 +765,12 @@ function App() {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (res.ok) {
-        showToast('Check request sent to background queue.');
+        showToast('The check starts soon.');
       } else {
-        showToast('Failed to trigger check.');
+        showToast('The check did not start. Try again.');
       }
     } catch {
-      showToast('Failed to connect to server.');
+      showToast('Snoomp cannot connect to the server. Try again.');
     }
   };
 
@@ -800,18 +800,18 @@ function App() {
       } else {
         setLoginStatus('failed');
         if (res.status === 429) {
-          setAuthError('Too many attempts. Wait a few minutes and try again.');
+          setAuthError('Too many attempts. Wait 5 minutes, then try again.');
         } else if (res.status === 401) {
-          setAuthError('Username or password is incorrect. Check both and try again.');
+          setAuthError('The username or password is not correct. Try again.');
         } else if (res.status === 400) {
-          setAuthError('This account is disabled. Ask an administrator to enable it.');
+          setAuthError('This account is disabled. Speak to an administrator.');
         } else {
-          setAuthError("Snoomp can't reach the server. Try again shortly.");
+          setAuthError('Snoomp cannot connect to the server. Try again.');
         }
       }
     } catch {
       setLoginStatus('failed');
-      setAuthError("Snoomp can't reach the server. Try again shortly.");
+      setAuthError('Snoomp cannot connect to the server. Try again.');
     }
   };
 
@@ -828,13 +828,13 @@ function App() {
         body: JSON.stringify({ identifier: forgotIdentifier.trim() }),
       });
       if (res.ok) {
-        setForgotNotice('If an account matches what you entered, a reset link is on its way. Open it on this device to choose a new password.');
+        setForgotNotice('If the account exists, Snoomp sends a reset link to its email address.');
       } else {
         const err = await res.json().catch(() => ({}));
-        setForgotError(err.detail || 'Failed to send reset link.');
+        setForgotError(err.detail || 'The reset link is not sent. Try again.');
       }
     } catch {
-      setForgotError('Failed to connect to server.');
+      setForgotError('Snoomp cannot connect to the server. Try again.');
     } finally {
       setForgotSubmitting(false);
     }
@@ -845,15 +845,15 @@ function App() {
     setResetError('');
     setResetNotice('');
     if (!resetToken.trim()) {
-      setResetError('The reset link is invalid or has already been used. Request a new one to continue.');
+      setResetError('The reset link is not valid. Request a new link.');
       return;
     }
     if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
-      setResetError('Use at least 8 characters, with a letter and a number.');
+      setResetError('Use 8 or more characters. Include a letter and a number.');
       return;
     }
     if (newPassword !== confirmPassword) {
-      setResetError('The two passwords do not match.');
+      setResetError('The two passwords are different.');
       return;
     }
     setResetSubmitting(true);
@@ -868,10 +868,10 @@ function App() {
         window.history.replaceState({}, document.title, window.location.pathname.startsWith('/reset-password') ? '/' : window.location.pathname);
       } else {
         const err = await res.json().catch(() => ({}));
-        setResetError(err.detail || 'Failed to update password.');
+        setResetError(err.detail || 'The password is not changed. Try again.');
       }
     } catch {
-      setResetError('Failed to connect to server.');
+      setResetError('Snoomp cannot connect to the server. Try again.');
     } finally {
       setResetSubmitting(false);
     }
@@ -886,7 +886,7 @@ function App() {
 
   const handleApiResponseError = async (res: Response, defaultMsg: string = 'Operation failed') => {
     if (res.status === 401) {
-      showToast('Session expired or invalid credentials. Please log in again.');
+      showToast('Your session ended. Sign in again.');
       setToken(null);
       return true;
     }
@@ -1199,7 +1199,7 @@ function App() {
         if (event.code === 1008) {
           setWsStatus('disconnected');
           handleLogout();
-          showToast('Session expired. Please log in again.');
+          showToast('Your session ended. Sign in again.');
           return;
         }
         setWsStatus('reconnecting');
@@ -1295,8 +1295,8 @@ function App() {
       const url = editingMonitor ? `${API_URL}/api/targets/${encodeURIComponent(editingMonitor.id)}` : `${API_URL}/api/targets`;
       const res = await fetch(url, { method, headers: h, body: JSON.stringify(data) });
       if (res.ok) { setIsModalOpen(false); setEditingMonitor(null); fetchStatsAndIncidents(); }
-      else { await handleApiResponseError(res, 'Failed to save monitor'); }
-    } catch { showToast('Failed to save monitor.'); }
+      else { await handleApiResponseError(res, 'The monitor is not saved.'); }
+    } catch { showToast('The monitor is not saved.'); }
   };
 
   const handleToggleMonitor = async (m: any) => {
@@ -1313,7 +1313,7 @@ function App() {
     const name = monitors.find(m => m.id === id)?.name ?? 'this monitor';
     if (!(await confirmAction({
       title: `Delete "${name}"?`,
-      body: 'Snoomp stops checking it, and its history can no longer be opened. This cannot be undone.',
+      body: 'Snoomp stops the checks. You cannot open the history again.',
       action: 'Delete monitor',
     }))) return;
     try {
@@ -1373,7 +1373,7 @@ function App() {
   };
 
   const handleSaveStatusPage = async () => {
-    if (!spForm.name || !spForm.slug) { showToast('Name and slug are required.'); return; }
+    if (!spForm.name || !spForm.slug) { showToast('Enter a name and a slug.'); return; }
     setSpSaving(true);
     try {
       const h = { 'Content-Type': 'application/json', ...authHeaders() };
@@ -1381,8 +1381,8 @@ function App() {
       const url = editingPage ? `${API_URL}/api/status-pages/${editingPage.id}` : `${API_URL}/api/status-pages/`;
       const res = await fetch(url, { method, headers: h, body: JSON.stringify(spForm) });
       if (res.ok) { await fetchStatusPages(); setShowSpModal(false); }
-      else { await handleApiResponseError(res, 'Failed to save status page'); }
-    } catch { showToast('Failed to save status page.'); }
+      else { await handleApiResponseError(res, 'The status page is not saved.'); }
+    } catch { showToast('The status page is not saved.'); }
     setSpSaving(false);
   };
 
@@ -1390,7 +1390,7 @@ function App() {
     const name = statusPages.find(p => p.id === id)?.name ?? 'this status page';
     if (!(await confirmAction({
       title: `Delete the status page "${name}"?`,
-      body: 'Its public address stops working. The monitors stay.',
+      body: 'The public address stops. The monitors do not change.',
       action: 'Delete status page',
     }))) return;
     try {
@@ -1548,7 +1548,7 @@ function App() {
     const names = monitors.filter(m => idsToDelete.includes(m.id)).map(m => m.name);
     if (!(await confirmAction({
       title: `Delete ${plural(idsToDelete.length, 'monitor')}?`,
-      body: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. Their history can no longer be opened. This cannot be undone.`,
+      body: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. You cannot open their history again.`,
       action: `Delete ${plural(idsToDelete.length, 'monitor')}`,
     }))) return;
 
@@ -1798,7 +1798,7 @@ function App() {
                   <>
                     <h1 className="signin-heading">Check your email</h1>
                     <p className="signin-subtext">
-                      If an account matches what you entered, a reset link is on its way. Open it on this device to choose a new password.
+                      If the account exists, Snoomp sends a reset link to its email address.
                     </p>
                     <button
                       type="button"
@@ -1816,7 +1816,7 @@ function App() {
                   <>
                     <h1 className="signin-heading">Reset your password</h1>
                     <p className="signin-subtext">
-                      Enter your username or email. We send a reset link to the email on your account.
+                      Enter your username or email address.
                     </p>
                     {forgotError && <div className="signin-alert" role="alert">{forgotError}</div>}
 
@@ -1867,9 +1867,9 @@ function App() {
               <>
                 {resetTokenValid === false ? (
                   <>
-                    <h1 className="signin-heading">This link has expired</h1>
+                    <h1 className="signin-heading">This link is not valid</h1>
                     <div className="signin-alert" role="alert">
-                      The reset link is invalid or has already been used. Request a new one to continue.
+                      The reset link is not valid. Request a new link.
                     </div>
                     <button
                       type="button"
@@ -1899,7 +1899,7 @@ function App() {
                 ) : resetNotice ? (
                   <>
                     <h1 className="signin-heading">Password updated</h1>
-                    <p className="signin-subtext">Sign in with your new password.</p>
+                    <p className="signin-subtext">Use your new password.</p>
                     <button
                       type="button"
                       className="signin-btn-primary"
@@ -1918,7 +1918,7 @@ function App() {
                 ) : (
                   <>
                     <h1 className="signin-heading">Choose a new password</h1>
-                    <p className="signin-subtext">Use at least 8 characters, with a letter and a number.</p>
+                    <p className="signin-subtext">Use 8 or more characters. Include a letter and a number.</p>
                     {resetError && <div className="signin-alert" role="alert">{resetError}</div>}
 
                     <form onSubmit={handleResetPassword}>
@@ -2203,11 +2203,11 @@ function App() {
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 20px', background: 'var(--panel)', borderBottom: '2px solid var(--color-down)', color: 'var(--text)', fontSize: '14px' }}>
           <Warning size={20} weight="fill" style={{ color: 'var(--color-down)', flexShrink: 0 }} aria-hidden="true" />
           <span>
-            <strong>Snoomp has stopped checking.</strong>{' '}
+            <strong>The checks are stopped.</strong>{' '}
             {stats.monitoring.last_check
               ? `Last check: ${formatDateTime(stats.monitoring.last_check)}.`
-              : 'No check has been recorded.'}{' '}
-            The statuses below are out of date and outages are not reported. Check the worker on the server.
+              : 'There is no check in the database.'}{' '}
+            The data on this page is old. Snoomp does not send alerts. Restart the worker on the server.
           </span>
         </div>
       )}
@@ -2475,7 +2475,7 @@ function App() {
                     type="button"
                     className="secondary"
                     aria-pressed={isBatchMode}
-                    title={isBatchMode ? 'Stop selecting' : 'Select several monitors to edit, pause or delete'}
+                    title={isBatchMode ? 'Stop selecting' : 'Select monitors to edit, pause or delete'}
                     onClick={() => { setIsBatchMode(!isBatchMode); setSelectedMonitorIds([]); }}
                     style={{ fontSize: '12px', padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                   >
@@ -2541,7 +2541,7 @@ function App() {
                   if (filteredMonitors.length === 0) {
                     return (
                       <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                        <span>No monitors match your filters.</span>
+                        <span>No monitor agrees with the filters.</span>
                         {isListFiltered && (
                           <button
                             type="button"
@@ -2653,7 +2653,7 @@ function App() {
                 <button
                   type="button"
                   onClick={() => setShowUpdateModal(true)}
-                  title={hasUpdate ? `Update available: v${latestVersion} (Click to inspect)` : 'Click to check for updates'}
+                  title={hasUpdate ? `Update available: v${latestVersion} (open details)` : 'Check for updates'}
                   style={{
                     background: hasUpdate ? 'var(--accent-dim)' : 'var(--bg-elevated)',
                     border: `1px solid ${hasUpdate ? 'var(--accent)' : 'var(--border)'}`,
@@ -2722,7 +2722,7 @@ function App() {
                   <div>
                     <h1>Status Pages</h1>
                     <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Create public-facing status pages for your monitors
+                      Show the status of your monitors on a public page.
                     </p>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
@@ -2747,11 +2747,11 @@ function App() {
                     <div className="empty-state-icon">
                       <Globe size={24} style={{ color: 'var(--text-muted)' }} />
                     </div>
-                    <h2>No Status Pages Yet</h2>
-                    <p>Create a public status page to share your system health with users, customers, or stakeholders (no login required).</p>
+                    <h2>No status pages</h2>
+                    <p>People can open a public status page without an account.</p>
                     {role !== 'viewer' && (
                       <button onClick={() => openSpModal()} style={{ marginTop: '20px' }}>
-                        <Plus size={16} /> Create First Status Page
+                        <Plus size={16} /> Create status page
                       </button>
                     )}
                   </div>
@@ -3086,7 +3086,7 @@ function App() {
                         ))}
                         {heartbeats.length === 0 && (
                           <div style={{ color: 'var(--muted)', fontSize: '12px', display: 'flex', alignItems: 'center' }}>
-                            No heartbeat data yet.
+                            No check data.
                           </div>
                         )}
                       </div>
@@ -3144,7 +3144,7 @@ function App() {
 
                             {visibleDisks.length === 0 ? (
                               <div style={{ color: 'var(--muted)', fontSize: '12px', padding: '16px 0', textAlign: 'center' }}>
-                                No mounted volumes reported.
+                                No volume data.
                               </div>
                             ) : (
                               <table className="volumes-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
@@ -3206,21 +3206,21 @@ function App() {
                         <summary style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}>
                           <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                             <Pulse size={16} aria-hidden="true" />
-                            Latency Phase Diagnostics (Slow Check)
+                            Slow check: time of each step
                           </span>
                           <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)', fontFamily: 'var(--font-mono)' }}>
-                            Bottleneck: {sm.metrics.timing.bottleneck}
+                            Slowest step: {sm.metrics.timing.bottleneck}
                           </span>
                         </summary>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px', marginTop: '12px' }}>
                           <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
-                            <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Phase 1: TCP Handshake &amp; Auth</div>
+                            <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Connect and sign in</div>
                             <div style={{ fontSize: '16px', fontWeight: 600, fontFamily: 'var(--font-mono)', color: sm.metrics.timing.connect_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
                               {sm.metrics.timing.connect_ms} ms
                             </div>
                           </div>
                           <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
-                            <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Phase 2: Remote Shell Execution</div>
+                            <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Run the commands</div>
                             <div style={{ fontSize: '16px', fontWeight: 600, fontFamily: 'var(--font-mono)', color: sm.metrics.timing.exec_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
                               {sm.metrics.timing.exec_ms} ms
                             </div>
@@ -3276,7 +3276,7 @@ function App() {
                           </React.Suspense>
                         ) : (
                           <div style={{ color: 'var(--muted)', fontSize: '12px', padding: '24px 0', textAlign: 'center' }}>
-                            No metric history data available for this timeframe ({resourceHours === 24 ? '24 hours' : resourceHours === 168 ? '7 days' : '30 days'}).
+                            No data for this period ({resourceHours === 24 ? '24 hours' : resourceHours === 168 ? '7 days' : '30 days'}).
                           </div>
                         )}
                       </div>
@@ -3390,8 +3390,8 @@ function App() {
                               {dbEngineStatus.slow_queries?.length === 0 ? (
                                 <div style={{ padding: '24px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                                   <Pulse size={20} style={{ opacity: 0.3, marginBottom: '8px' }} />
-                                  <div>No slow queries or idle connection leaks found</div>
-                                  <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.6 }}>All active queries completing within normal response time</div>
+                                  <div>No slow queries</div>
+                                  <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.6 }}>All queries are in the usual time range.</div>
                                 </div>
                               ) : (
                                 <table style={{ width: '100%', minWidth: '940px', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
@@ -3566,7 +3566,7 @@ function App() {
                                   ) : (
                                     <tr>
                                       <td colSpan={4} style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                                        No separate tablespaces configured (using default database storage).
+                                        The database uses only the default tablespace.
                                       </td>
                                     </tr>
                                   )}
@@ -3578,7 +3578,7 @@ function App() {
                       ) : (
                         <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
                           <Database size={24} style={{ opacity: 0.15, marginBottom: '12px' }} />
-                          <div>{dbEngineLoading ? 'Querying database engine…' : 'Click Refresh to load live engine diagnostics'}</div>
+                          <div>{dbEngineLoading ? 'Querying database engine…' : 'Click Refresh to show the data'}</div>
                         </div>
                       )}
                     </div>
@@ -3682,7 +3682,7 @@ function App() {
                   <div className="detail-section">
                     <div className="push-info-card">
                       <div className="push-info-title">Push Monitor Setup</div>
-                      <p className="push-info-desc">Configure your scripts or cron jobs to push status updates to SNOOMP periodically.</p>
+                      <p className="push-info-desc">Run one of these commands from a script or a cron job.</p>
                       <div className="code-block">
                         {`# Heartbeat ping:
 curl "${API_URL}/api/dashboard/push/${sm.id}"
@@ -3706,7 +3706,7 @@ curl -X POST -H "Content-Type: application/json" \\
                       Cockpit
                     </h1>
                     <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Real-time fleet operations and incident triage. Select an endpoint to inspect detailed telemetry.
+                      Status of all monitors. Select a monitor to see its details.
                     </p>
                   </div>
                   <button
@@ -3731,10 +3731,10 @@ curl -X POST -H "Content-Type: application/json" \\
                     ? plural(downCount, 'active incident')
                     : (hasWarn ? plural(warnCount || homeStats.slowCount, 'warning') : 'All Systems Operational');
                   const desc = hasDown
-                    ? 'Some infrastructure components are experiencing connectivity issues or degraded performance.'
+                    ? 'Snoomp cannot connect to these monitors, or they show errors.'
                     : (hasWarn
-                      ? 'One or more monitors exceeded latency threshold (>= 1000ms) or resource limits.'
-                      : 'All monitored endpoints and resources are responding normally.');
+                      ? 'A monitor is slow (1 second or more) or above a resource limit.'
+                      : 'All monitors operate correctly.');
 
                   return (
                     <div style={{
@@ -3805,8 +3805,8 @@ curl -X POST -H "Content-Type: application/json" \\
                     </div>
                     <span className="radial-sub" style={{ textAlign: 'left' }}>
                       {downCount > 0
-                        ? 'Monitors unreachable or returning errors'
-                        : ((warnCount > 0 || homeStats.slowCount > 0) ? 'Monitors exceeding latency or threshold limits' : 'No service disruptions')}
+                        ? 'Monitors that are down'
+                        : ((warnCount > 0 || homeStats.slowCount > 0) ? 'Monitors that are above a limit' : 'No service disruptions')}
                     </span>
                   </div>
 
@@ -3828,7 +3828,7 @@ curl -X POST -H "Content-Type: application/json" \\
                     <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.01em' }}>Outages and alerts</h3>
                     {homeStats.outages.length === 0 ? (
                       <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                        No active outages or alerts detected.
+                        No outages or alerts.
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -3999,7 +3999,7 @@ curl -X POST -H "Content-Type: application/json" \\
             <label htmlFor="sp-page-name" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Page Name *</label>
             <input
               id="sp-page-name"
-              type="text" placeholder="e.g. Production Status"
+              type="text" placeholder="Example: Production Status"
               value={spForm.name}
               onChange={e => setSpForm(p => ({ ...p, name: e.target.value }))}
               style={{ borderRadius: '12px', padding: '12px 16px' }}
@@ -4011,7 +4011,7 @@ curl -X POST -H "Content-Type: application/json" \\
               <label htmlFor="sp-page-slug" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Slug (URL path) *</label>
               <input
                 id="sp-page-slug"
-                type="text" placeholder="e.g. production"
+                type="text" placeholder="Example: production"
                 value={spForm.slug}
                 onChange={e => setSpForm(p => ({ ...p, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))}
                 style={{ borderRadius: '12px', padding: '12px 16px' }}
@@ -4030,7 +4030,7 @@ curl -X POST -H "Content-Type: application/json" \\
             <label htmlFor="sp-page-desc" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Description</label>
             <textarea
               id="sp-page-desc"
-              rows={2} placeholder="Optional description shown on the status page"
+              rows={2} placeholder="Text on the status page (optional)"
               value={spForm.description}
               onChange={e => setSpForm(p => ({ ...p, description: e.target.value }))}
               style={{ resize: 'vertical', borderRadius: '12px', padding: '12px 16px' }}
@@ -4076,14 +4076,14 @@ curl -X POST -H "Content-Type: application/json" \\
             <div className="sp-form-monitors" style={{ border: '1px solid var(--border)', borderRadius: '12px', padding: '8px', maxHeight: '180px', overflowY: 'auto', background: 'var(--bg-void)' }}>
               {monitors.length === 0 ? (
                 <div style={{ padding: '20px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-                  No monitors available yet. Add a monitor first or{' '}
+                  No monitors. Add a monitor, or{' '}
                   <button type="button" onClick={fetchMonitorsDirectly} style={{ background: 'none', border: 'none', color: 'var(--accent-text)', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600, padding: 0, font: 'inherit' }}>
-                    click to reload
+                    load the list again
                   </button>
                 </div>
               ) : monitors.filter(m => (m.name + (m.host || '')).toLowerCase().includes(spSearch.toLowerCase())).length === 0 ? (
                 <div style={{ padding: '20px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-                  No monitors matching &quot;&quot;{spSearch}&quot;&quot;
+                  No monitor agrees with &quot;{spSearch}&quot;.
                 </div>
               ) : (
                 monitors
@@ -4183,7 +4183,7 @@ curl -X POST -H "Content-Type: application/json" \\
           </div>
 
           <div className="form-group" style={{ marginBottom: '16px' }}>
-            <label htmlFor="report-time-range">Select Report Time Range</label>
+            <label htmlFor="report-time-range">Report period</label>
             <select
               id="report-time-range"
               value={reportRange}
@@ -4209,7 +4209,7 @@ curl -X POST -H "Content-Type: application/json" \\
           {reportTab === 'availability' && (
             reportLoading ? (
               <div aria-live="polite" style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
-                Querying database and calculating availability statistics...
+                Loading data…
               </div>
             ) : reportData ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -4236,7 +4236,7 @@ curl -X POST -H "Content-Type: application/json" \\
                 </div>
 
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  Total outages in period: <span style={{ fontWeight: '700', color: reportData.failures > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>{reportData.failures}</span>
+                  Outages: <span style={{ fontWeight: '700', color: reportData.failures > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>{reportData.failures}</span>
                 </div>
 
                 <div className="form-actions" style={{ marginTop: '12px' }}>
@@ -4262,7 +4262,7 @@ curl -X POST -H "Content-Type: application/json" \\
           {reportTab === 'utilization' && (
             utilizationLoading ? (
               <div aria-live="polite" style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
-                Aggregating resource metrics and analyzing saturation...
+                Loading data…
               </div>
             ) : utilizationData ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -4270,10 +4270,10 @@ curl -X POST -H "Content-Type: application/json" \\
                   <div style={{ padding: '24px 16px', textAlign: 'center', background: 'var(--surface-raised)', borderRadius: '8px', border: '1px solid var(--border)' }}>
                     <Cpu size={28} style={{ color: 'var(--text-muted)', marginBottom: '8px', opacity: 0.7 }} />
                     <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                      No Metric Telemetry Available
+                      No resource data
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto' }}>
-                      {utilizationData.message || 'This monitor does not collect system resource telemetry. Metric utilization reports are available for SSH, SNMP, Push, and Database monitors.'}
+                      {utilizationData.message || 'This report is available for SSH, SNMP, push and database monitors.'}
                     </div>
                   </div>
                 ) : (
@@ -4354,9 +4354,9 @@ curl -X POST -H "Content-Type: application/json" \\
 
                     {/* Saturation summary text */}
                     <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                      Saturation spikes (&gt; 80% threshold):{' '}
+                      Times above 80%:{' '}
                       <span style={{ fontWeight: '700', color: utilizationData.saturation?.total_spikes > 0 ? 'var(--color-warn)' : 'var(--color-up)' }}>
-                        {utilizationData.saturation?.total_spikes || 0} incidents
+                        {utilizationData.saturation?.total_spikes || 0}
                       </span>
                       {utilizationData.host_info?.uptime ? ` · Uptime: ${formatUptime(utilizationData.host_info.uptime)}` : ''}
                     </div>

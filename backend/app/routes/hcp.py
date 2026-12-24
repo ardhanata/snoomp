@@ -180,7 +180,7 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
             suffix = "..." if len(tenants) > 6 else ""
             return {
                 "status": "ok",
-                "message": f"Cluster connection verified. Discovered {len(tenants)} active tenant(s): {sample_names}{suffix}.",
+                "message": f"Connected. {len(tenants)} tenants found.",
                 "discovered_tenants": tenants,
             }
 
@@ -201,7 +201,7 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
 
         return {
             "status": "ok",
-            "message": f"Connection verified in {ms}ms. Tenant '{effective_tenant}' reached: {ns_count} namespaces found, {used_fmt} used of {quota_fmt}.",
+            "message": f"Connected. {ns_count} buckets found.",
             "details": res,
         }
     except PermissionError as pe:

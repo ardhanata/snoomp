@@ -36,6 +36,13 @@ from app.services.hcp_service import generate_hcp_auth_header
 
 logger = logging.getLogger(__name__)
 
+#: HCP runs on this time, and so do the days in its logs. The container runs on UTC.
+WIB = datetime.timezone(datetime.timedelta(hours=7))
+#: Hours (WIB) of the daily read. The later ones do something only if no earlier one succeeded.
+DAILY_HOURS = (2, 3, 4)
+#: A read that started at the last of these hours is finished by now.
+DAILY_CHECK_HOUR = 6
+
 POLL_SECONDS = 10
 GIVE_UP_AFTER = datetime.timedelta(hours=1)
 #: HCP refuses or drops a connection now and then; that must not end an hour of waiting.
@@ -325,21 +332,21 @@ async def _send(
         try:
             return await client.send(request, stream=stream)
         except httpx.TransportError as exc:
-            kind = "did not answer in time" if isinstance(exc, httpx.TimeoutException) else f"could not be reached ({exc})"
-            problem = f"HCP ({request.url.host}:{request.url.port or 443}) {kind} while {step}"
+            kind = "did not answer" if isinstance(exc, httpx.TimeoutException) else f"has no connection ({exc})"
+            problem = f"HCP ({request.url.host}:{request.url.port or 443}) {kind} ({step})"
             logger.warning("HCP log ingest: %s", problem)
             if not isinstance(exc, again) or datetime.datetime.utcnow() >= deadline:
                 raise IngestError(problem) from exc
         if waiting:
-            waiting(f"{problem}. Trying again")
+            waiting(f"{problem}. Snoomp tries again")
         await asyncio.sleep(POLL_SECONDS)
 
 
 async def _package_status(client: httpx.AsyncClient, waiting: Callable[[str], None]) -> Dict[str, Any]:
     request = client.build_request("GET", "/mapi/logs", headers={"Accept": "application/json"})
-    response = await _send(client, request, "asking for the state of the logs", waiting=waiting)
+    response = await _send(client, request, "log status", waiting=waiting)
     if not response.is_success:
-        raise IngestError(f"HCP did not return the log status: {_reason(response)}")
+        raise IngestError(f"HCP did not send the log status: {_reason(response)}")
     return response.json()
 
 
@@ -364,13 +371,13 @@ async def _prepare(
         "POST", "/mapi/logs/prepare", headers={"Content-Type": "application/xml"},
         content=_prepare_body(first, last),
     )
-    response = await _send(client, request, "asking it to prepare the logs", waiting=waiting)
+    response = await _send(client, request, "log preparation", waiting=waiting)
     if response.is_success:
         return
     # 400 is also the answer when a package is being prepared already, which is as good.
     if response.status_code == 400 and _busy(await _package_status(client, waiting)):
         return
-    raise IngestError(f"HCP refused to prepare the logs: {_reason(response)}")
+    raise IngestError(f"HCP did not prepare the logs: {_reason(response)}")
 
 
 def _own_package(db: Session, job: HcpLogIngestJob) -> Optional[Dict[str, Any]]:
@@ -396,9 +403,9 @@ async def _discard(client: httpx.AsyncClient, waiting: Callable[[str], None]) ->
     read the same logs again.
     """
     request = client.build_request("POST", "/mapi/logs", params={"cancel": ""})
-    response = await _send(client, request, "removing the log package", waiting=waiting)
+    response = await _send(client, request, "log removal", waiting=waiting)
     if not response.is_success:
-        raise IngestError(f"HCP did not remove the log package: {_reason(response)}")
+        raise IngestError(f"HCP did not remove the prepared logs: {_reason(response)}")
 
 
 async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
@@ -413,7 +420,7 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
         job.findings = {**(job.findings or {}), "package": package}
         db.commit()
 
-    today = datetime.date.today()
+    today = datetime.datetime.now(WIB).date()
     first_day = today - datetime.timedelta(days=1)
 
     deadline = datetime.datetime.utcnow() + GIVE_UP_AFTER
@@ -422,8 +429,8 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
         if _busy(status):
             # HCP holds one package at a time. One that someone prepared in the console is theirs.
             if _own_package(db, job) is None:
-                raise IngestError("HCP holds a log package that Snoomp did not prepare. "
-                                  "Download or cancel it in the HCP console first")
+                raise IngestError("HCP holds logs that are not from Snoomp. "
+                                  "Download or cancel them in the HCP console")
             await _discard(client, waiting)
         remember({"first_day": first_day.isoformat()})
         await _prepare(client, first_day, today, waiting)
@@ -434,13 +441,13 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
             if status.get("readyForStreaming") and not status.get("streamingInProgress"):
                 break
             if status.get("error"):
-                raise IngestError("HCP reported an error while preparing the logs")
+                raise IngestError("HCP had an error during the log preparation")
             idle_since = None if _busy(status) else idle_since or datetime.datetime.utcnow()
             if idle_since and datetime.datetime.utcnow() - idle_since > IDLE_PATIENCE:
-                raise IngestError("HCP accepted the request but is not preparing any logs")
+                raise IngestError("HCP did not start the log preparation")
             if datetime.datetime.utcnow() > deadline:
-                raise IngestError("HCP did not finish preparing the logs within an hour")
-            progress("preparing", "Another download of the logs is active on HCP"
+                raise IngestError("HCP did not prepare the logs in one hour")
+            progress("preparing", "A different log download is active on HCP"
                      if status.get("streamingInProgress") else None)
             await asyncio.sleep(POLL_SECONDS)
 
@@ -449,15 +456,14 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
         async with _client(hcp, httpx.Timeout(15.0, read=300.0)) as client:
             request = client.build_request("POST", "/mapi/logs/download", content=_DOWNLOAD_BODY,
                                            headers={"Accept": "*/*", "Content-Type": "application/xml"})
-            response = await _send(client, request, "starting the download", stream=True, waiting=waiting)
+            response = await _send(client, request, "log download", stream=True, waiting=waiting)
             try:
                 if not response.is_success:
-                    raise IngestError(f"The logs could not be downloaded: {_reason(response)}")
+                    raise IngestError(f"The download did not start: {_reason(response)}")
                 async for chunk in response.aiter_bytes(131072):
                     package.write(chunk)
             except httpx.TransportError as exc:
-                raise IngestError(f"The connection to HCP broke during the download, after "
-                                  f"{package.tell() / 1024 ** 2:,.0f} MB. Start it again.") from exc
+                raise IngestError(f"The download stopped after {package.tell() / 1024 ** 2:,.0f} MB. Try again") from exc
             finally:
                 await response.aclose()
         progress("parsing")
@@ -475,11 +481,11 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
         # The figures are fine; the next ingest removes the package.
         notes.append(str(exc))
     if traffic.broken_archives:
-        notes.append(f"{traffic.broken_archives} archive(s) in the package could not be read")
+        notes.append(f"Snoomp cannot read {traffic.broken_archives} log file(s)")
     if traffic.unreadable:
-        notes.append(f"{traffic.unreadable:,} line(s) are not in the expected format")
+        notes.append(f"{traffic.unreadable:,} line(s) have an unknown format")
     if not traffic.records:
-        notes.insert(0, "The package holds no data access records")
+        notes.insert(0, "The logs contain no requests")
     job.records_processed = traffic.records
     job.findings = {**(job.findings or {}), **traffic.findings()}
     job.completed_at = datetime.datetime.utcnow()
@@ -517,7 +523,7 @@ def _close_interrupted(db: Session, hcp_id: str) -> None:
     ):
         if job.id not in _running:
             job.status = "failed"
-            job.error_message = "Interrupted by a restart of Snoomp. Start it again."
+            job.error_message = "Snoomp restarted during this task"
             job.completed_at = datetime.datetime.utcnow()
     db.commit()
 
@@ -541,3 +547,56 @@ def start(db: Session, hcp: HcpTenant) -> HcpLogIngestJob:
         db.commit()
     threading.Thread(target=_run, args=(hcp.id, job.id), name="hcp-log-ingest", daemon=True).start()
     return job
+
+
+# -- the daily read --------------------------------------------------------------------------
+def _not_read_today(db: Session, now: Optional[datetime.datetime]) -> Iterator[HcpTenant]:
+    """Clusters without a successful read since the first hour of the daily read."""
+    local = (now or datetime.datetime.now(WIB)).astimezone(WIB)
+    since = local.replace(hour=DAILY_HOURS[0], minute=0, second=0, microsecond=0)
+    since = since.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    # Only a system account can read the logs, not the account of one tenant.
+    clusters = db.query(HcpTenant).filter(HcpTenant.enabled.is_(True), HcpTenant.is_cluster.is_(True))
+    for hcp in clusters.all():
+        if not db.query(HcpLogIngestJob.id).filter(
+            HcpLogIngestJob.hcp_id == hcp.id, HcpLogIngestJob.status == "completed",
+            HcpLogIngestJob.started_at >= since,
+        ).first():
+            yield hcp
+
+
+def read_daily(now: Optional[datetime.datetime] = None) -> None:
+    """Scheduled job: start the read of every cluster that still needs one today."""
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        for hcp in _not_read_today(db, now):
+            try:
+                start(db, hcp)
+            except Exception:  # noqa: BLE001 — one endpoint must not stop the others
+                db.rollback()
+                logger.exception("The daily HCP log read did not start")
+    finally:
+        db.close()
+
+
+def check_daily(now: Optional[datetime.datetime] = None) -> None:
+    """Scheduled job: one warning per cluster if none of the daily reads succeeded."""
+    from app.database import SessionLocal
+    from app.services.hcp_sync import announce
+
+    db = SessionLocal()
+    try:
+        for hcp in _not_read_today(db, now):
+            job = latest_job(db, hcp.id)
+            if job is not None and job.status in ACTIVE:
+                reason = "The read is not complete"
+            else:
+                reason = job.error_message if job is not None and job.status == "failed" else "The read did not start"
+            announce(db, hcp, [{
+                "name": f"HCP {hcp.name} access logs", "old": "up", "new": "warning", "was_critical": False,
+                "detail": f"Snoomp did not read the access logs today. {reason}",
+            }], about="access logs")
+    finally:
+        db.close()

@@ -126,7 +126,7 @@ export default function PreferencesTagsTab({
     const norm = normalizeTag(tagName);
     if (await confirmAction({
       title: `Delete the tag "${tagName}"?`,
-      body: `It will be removed from ${plural(count, 'monitor')}. The monitors stay.`,
+      body: `Snoomp removes it from ${plural(count, 'monitor')}. The monitors do not change.`,
       action: 'Delete tag',
     })) {
       if (apiUrl && tagColorsMap[norm]) {
@@ -159,10 +159,10 @@ export default function PreferencesTagsTab({
       {/* Guidance Header */}
       <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px 16px', fontSize: '14px', color: 'var(--text)' }}>
         <strong style={{ color: 'var(--accent-text)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', fontSize: '14px' }}>
-          <Icon icon={Tag} size={16} /> Tag Management &amp; Colours
+          <Icon icon={Tag} size={16} /> Tags
         </strong>
         <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)' }}>
-          Every tag renders in its assigned preset across all screens. Choosing Auto computes a deterministic colour from the tag name.
+          Select a colour for each tag. Auto selects a colour for you.
         </p>
       </div>
 
@@ -172,7 +172,7 @@ export default function PreferencesTagsTab({
         <input
           id="tag-new-name"
           type="text"
-          placeholder="Add new tag (e.g. database, production, us-east)…"
+          placeholder="New tag (example: database)"
           value={newTagName}
           onChange={e => setNewTagName(e.target.value)}
           onKeyDown={e => {
@@ -229,7 +229,7 @@ export default function PreferencesTagsTab({
 
         {tagSummaryList.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '24px', color: 'var(--muted)', fontSize: '14px' }}>
-            No tags found in system monitors. Use the input above to create a tag.
+            No tags.
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '340px', overflowY: 'auto', paddingRight: '4px' }}>

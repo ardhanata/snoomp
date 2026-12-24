@@ -335,7 +335,7 @@ def send_direct_webhook(cfg: Dict[str, Any], title: str, body: str, monitor_data
     """Send Webhook HTTP payload."""
     url = cfg.get("webhookURL", "").strip()
     if not url:
-        raise ValueError("Webhook URL is required")
+        raise ValueError("Enter the webhook URL")
 
     method = (cfg.get("httpMethod") or "POST").upper()
     headers = {"User-Agent": "Snoomp-Monitor/1.0.0"}
@@ -454,11 +454,11 @@ def test_notification_channel(notif_type: str, name: str, cfg: Dict[str, Any]) -
             monitor_data=monitor_dummy
         )
         if success:
-            return {"success": True, "message": f"Test alert sent successfully to '{name}' via Apprise engine."}
+            return {"success": True, "message": f"Test alert sent."}
         else:
-            return {"success": False, "message": f"Notification provider rejected the test message. Please verify credentials."}
+            return {"success": False, "message": f"The service did not accept the test alert. Examine the settings."}
     except Exception as e:
-        return {"success": False, "message": f"Failed to send test alert: {describe_error(e)}"}
+        return {"success": False, "message": f"The test alert is not sent: {describe_error(e)}"}
 
 
 def notify_default_channels(db, status: str, title: str, body: str) -> int:

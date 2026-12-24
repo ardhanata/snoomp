@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **HCP access logs are read each day at 02:00 WIB**, for every enabled endpoint that uses a system account. If a read fails, Snoomp tries again at 03:00 and 04:00. If all fail, it sends one warning at 06:00. "Yesterday" and "today" are now the days in WIB; between 00:00 and 07:00 WIB the previous day was used.
+- **HCP access log data in Snoomp is kept for 90 days.** It was never deleted. The logs on HCP do not change.
+- **Texts in the interface** are shorter and use the rules of ASD-STE100 Simplified Technical English. One word has one meaning: "bucket" replaces "namespace". The HTTP step chart no longer shows its formula and engine.
+- **Node traffic** was 1,024 times too low, so it showed 0 MB/s. HCP reports it in KB per second, not in bytes. Small rates now show in KB/s.
 - **Deleting asks in a window that names what is deleted** and says what is lost with it.
 - **Secondary buttons** have a normal size and show a background and shadow when pointed at. Buttons next to each other have the same height.
 - **Dates and times** have one format: 24 Dec 2026, 15:26.

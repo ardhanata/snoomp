@@ -177,7 +177,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
             figure from resolved incidents, or an explicit no-data state. */}
         <div className="exec-card-panel exec-card">
           <div className="exec-card-head">
-            <span className="exec-card-label">Mean Time To Recovery</span>
+            <span className="exec-card-label">Average repair time</span>
             <div className="exec-card-icon warn"><Pulse size={20} aria-hidden="true" /></div>
           </div>
           <div className="exec-card-value">
@@ -191,8 +191,8 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
           </div>
           <div className="exec-card-foot">
             {mttrMinutes != null
-              ? `Across ${mttrSample} resolved incident${mttrSample === 1 ? '' : 's'}`
-              : 'No incidents have resolved in this period'}
+              ? `${mttrSample} completed incident${mttrSample === 1 ? '' : 's'}`
+              : 'No completed incidents in this period'}
           </div>
         </div>
       </div>
@@ -216,8 +216,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               <div className="exec-chart-placeholder">Loading trend…</div>
             ) : coverage === 0 ? (
               <div className="exec-chart-placeholder">
-                No heartbeat history recorded yet. The trend appears once monitors
-                have been running for a full calendar month.
+                The trend shows after one full month of checks.
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
@@ -303,7 +302,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 );
               })
             ) : (
-              <div className="exec-chart-placeholder">No active targets configured.</div>
+              <div className="exec-chart-placeholder">No monitors.</div>
             )}
           </div>
         </div>

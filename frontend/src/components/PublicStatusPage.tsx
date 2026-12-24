@@ -39,7 +39,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
       });
       setError('');
     } catch (e: any) {
-      setError(e.message || 'Failed to load status page');
+      setError(e.message || 'The page did not load. Try again.');
     } finally {
       setIsRefreshing(false);
     }
@@ -68,7 +68,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
         <div style={{ textAlign: 'center', maxWidth: '420px', padding: '32px', background: 'var(--bg-secondary)', borderRadius: '24px', border: '1px solid var(--border)' }}>
           <Shield size={48} style={{ color: 'var(--color-down)', marginBottom: '16px' }} />
           <h2 style={{ fontSize: '24px', fontWeight: 700, margin: '0 0 8px 0' }}>404 - {error}</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>The requested status page does not exist or is private.</p>
+          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>This page does not exist, or it is private.</p>
         </div>
       </div>
     );
@@ -164,7 +164,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
               )}
               <div>
                 <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, fontFamily: 'var(--font-header)', color: 'var(--text-primary)' }}>
-                  {allUp ? 'All Core Systems Operational' : 'Active System Degradation Detected'}
+                  {allUp ? 'All systems operate correctly' : 'Some systems have a problem'}
                 </h2>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   24h Average Uptime: <strong style={{ color: 'var(--text-primary)' }}>{avgUptime.toFixed(2)}%</strong>

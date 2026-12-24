@@ -1,5 +1,6 @@
 import logging
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 from app.database import SessionLocal
@@ -195,6 +196,23 @@ def start_scheduler() -> BackgroundScheduler:
         next_run_time=_dt.datetime.now() + _dt.timedelta(seconds=60),
     )
     logger.info("Scheduled HCP storage sync every %s", hcp_sync.SYNC_EVERY)
+
+    # HCP access logs: one read a day, two more tries, then one warning
+    from app.services import hcp_log_service
+    for job_id, func, hours in (
+        ("hcp_log_read", hcp_log_service.read_daily, ",".join(map(str, hcp_log_service.DAILY_HOURS))),
+        ("hcp_log_check", hcp_log_service.check_daily, str(hcp_log_service.DAILY_CHECK_HOUR)),
+    ):
+        scheduler.add_job(
+            func=func,
+            trigger=CronTrigger(hour=hours, minute=0, timezone=hcp_log_service.WIB),
+            id=job_id,
+            replace_existing=True,
+            max_instances=1,
+            misfire_grace_time=600,
+            coalesce=True,
+        )
+    logger.info("Scheduled HCP access log read at %s:00 WIB", hcp_log_service.DAILY_HOURS)
 
     scheduler.start()
     logger.info(f"Scheduler started with {len(scheduler.get_jobs())} jobs.")

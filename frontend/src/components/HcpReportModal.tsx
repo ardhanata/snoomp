@@ -66,7 +66,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
     } else {
       const targetTenant = (isCluster ? selectedSubTenant : activeTenant.tenant_name) || 'tenant';
       if (!targetTenant) {
-        setErrorMsg('Please select a tenant to generate the audit report.');
+        setErrorMsg('Select a tenant.');
         setDownloading(false);
         return;
       }
@@ -77,7 +77,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
     try {
       const res = await downloadPdf(`${apiUrl}${path}`, token, fallbackName);
       if (!res.ok) {
-        setErrorMsg(res.error || 'Failed to generate PDF report.');
+        setErrorMsg(res.error || 'The report is not ready. Try again.');
       } else {
         setSuccessMsg(`Report generated: ${res.filename || fallbackName}`);
         setTimeout(() => {
@@ -85,7 +85,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
         }, 1200);
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Network error while requesting PDF.');
+      setErrorMsg(err?.message || 'Snoomp cannot connect to the server. Try again.');
     } finally {
       setDownloading(false);
     }
@@ -112,7 +112,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
           </div>
           <div>
             <h3 id="hcp-report-title" style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
-              Export HCP Storage PDF Report
+              HCP storage report
             </h3>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
               {activeTenant.name} ({activeTenant.host}:{activeTenant.port})
@@ -163,10 +163,10 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                 <HardDrives size={20} style={{ color: reportType === 'cluster' ? 'var(--accent-text)' : 'var(--text-muted)', marginTop: '4px', flexShrink: 0 }} aria-hidden="true" />
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: 600, color: reportType === 'cluster' ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                    Cluster Fleet Report
+                    All tenants
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    All tenants, total used capacity, quota breaches, and directory.
+                    Storage and quota of each tenant.
                   </div>
                 </div>
               </button>
@@ -189,10 +189,10 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                 <Database size={20} style={{ color: reportType === 'tenant' ? 'var(--accent-text)' : 'var(--text-muted)', marginTop: '4px', flexShrink: 0 }} aria-hidden="true" />
                 <div>
                   <div style={{ fontSize: '14px', fontWeight: 600, color: reportType === 'tenant' ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                    Tenant S3 Audit
+                    One tenant
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    Single tenant quota envelope, bucket breakdown, and object stats.
+                    Storage and quota of each bucket.
                   </div>
                 </div>
               </button>
@@ -227,7 +227,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
               </div>
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
-              Includes watchlist of all buckets exceeding the 85% soft quota ceiling.
+              The report shows the buckets that are above 85% of their quota.
             </div>
           </div>
         ) : (
@@ -282,9 +282,6 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                   </div>
                 </div>
               )}
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                Itemizes all provisioned S3 namespaces, stored object volume, and quota utilization.
-              </div>
             </div>
           </div>
         )}

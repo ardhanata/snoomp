@@ -34,20 +34,27 @@ MAX_BATCHES_PER_RUN = 40
 #: HCP node readings and probes. The page shows seven days at most; the 223 buckets of one cluster
 #: add 64,000 rows a day.
 HCP_RETENTION = datetime.timedelta(days=14)
+#: What Snoomp stored from the HCP access logs. The logs on HCP are not touched.
+HCP_LOG_RETENTION = datetime.timedelta(days=90)
 
 
 def purge_hcp_history(now: datetime.datetime | None = None) -> int:
-    """Delete HCP node readings and probe results after 14 days. Never raises."""
-    from app.models.hcp_stream import HcpNodeMetric, HcpSyntheticProbeResult
+    """Delete HCP node readings and probes after 14 days, access log data after 90. Never raises."""
+    from app.models.hcp_stream import HcpLogIngestJob, HcpNodeMetric, HcpStreamAggregate, HcpSyntheticProbeResult
 
-    cutoff = (now or datetime.datetime.utcnow()) - HCP_RETENTION
+    now = now or datetime.datetime.utcnow()
     removed = 0
     db = SessionLocal()
     try:
-        for model in (HcpNodeMetric, HcpSyntheticProbeResult):
-            removed += _prune_model(db, model, cutoff, model.timestamp)
+        for model, column, keep in (
+            (HcpNodeMetric, HcpNodeMetric.timestamp, HCP_RETENTION),
+            (HcpSyntheticProbeResult, HcpSyntheticProbeResult.timestamp, HCP_RETENTION),
+            (HcpStreamAggregate, HcpStreamAggregate.interval_start, HCP_LOG_RETENTION),
+            (HcpLogIngestJob, HcpLogIngestJob.started_at, HCP_LOG_RETENTION),
+        ):
+            removed += _prune_model(db, model, now - keep, column)
         if removed:
-            logger.info("Removed %d HCP node readings and probe results older than %s", removed, cutoff.isoformat())
+            logger.info("Removed %d old rows of HCP history", removed)
     except Exception as exc:  # noqa: BLE001 — housekeeping must never be fatal
         db.rollback()
         logger.error("HCP history purge failed: %s: %s", type(exc).__name__, exc)
