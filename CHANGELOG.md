@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **New brand identity.** The double o in the logo is now an infinity. It appears in the header, on the sign-in page, on public status pages, in PDF reports and as the favicon, and it switches between the full logo, the interface version and the infinity alone by available width. Dark and light theme colours follow the logo; `#2563eb` stays the accent.
+- **4 px grid.** Every distance and element size in the web interface is a multiple of 4 px, and line heights are too. Text sizes are 12, 14, 16, 20, 28 and 44 px, so the former 9 to 11 px text is easier to read.
+- **Colours written into components** now come from the theme tokens, so tints, badges and code blocks fit the light theme.
 - **Dependencies are locked completely.** `backend/requirements.txt` now holds every package with its hash and is generated from `requirements.in` by `scripts/update-deps.py`, which ignores releases younger than 14 days. Only the direct dependencies were fixed before; a newer `kombu` arrived with a rebuild and stopped the worker. pytest is no longer installed in the image, and npm install scripts are not run.
 - **SSH checks finish within 20 seconds.** Opening the connection is limited to 4 seconds (retried once), so an unreachable host no longer holds a worker for about two minutes. Sign-in keeps its 15 seconds for slow hosts. Timeouts now report a reason instead of an empty error.
 - **Database checks:** default timeout 4 seconds. PostgreSQL stops a verification query that runs longer, and gathers server statistics within 8 seconds in total; a statistic that fails no longer blanks the others. MongoDB connections have connect and read timeouts and are closed after a failure.
@@ -38,6 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Discord test button** reported success even when Discord refused the message or could not be reached. It now sends to the critical and the warning webhook and shows the result of each.
 - **Discord recovery messages** go to the channel that carried the alarm. A recovery from a warning went to the critical channel. After an outage it still goes to the critical channel, also when the monitor passed through a warning first.
 - **Web interface:**
+  - Icons in small buttons (close, edit, delete) were drawn at 18% opacity and hard to see.
+  - On narrow screens the navigation has a row of its own; the last links, the theme switch and the account menu could not be reached. Status page cards no longer run off a phone screen.
   - The "Group by" list in the sidebar shows the selected value.
   - The connection phase profiler is shown for HTTP monitors (it was placed where it could never appear).
   - Public status pages show their own title and description.

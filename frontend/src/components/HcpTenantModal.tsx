@@ -281,26 +281,26 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
     >
       <div style={{ padding: '24px 24px 20px', borderBottom: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
                 width: '36px',
                 height: '36px',
                 borderRadius: '8px',
-                background: 'rgba(59, 130, 246, 0.12)',
+                background: 'rgba(var(--accent-rgb), 0.12)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: 'var(--accent)'
+                color: 'var(--accent-text)'
               }}
             >
               <Database size={20} aria-hidden="true" />
             </div>
             <div>
-              <h2 id="hcp-modal-title" style={{ margin: 0, fontSize: '18px', fontWeight: 600 }}>
+              <h2 id="hcp-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 600 }}>
                 {editingTenant ? 'Edit HCP Tenant Endpoint' : 'Add HCP Tenant Endpoint'}
               </h2>
-              <p style={{ margin: '3px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
+              <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>
                 Hitachi Content Platform Management REST API (MAPI) Configuration
               </p>
             </div>
@@ -314,14 +314,14 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               border: 'none',
               color: 'var(--text-muted)',
               cursor: 'pointer',
-              padding: '6px',
-              borderRadius: '6px',
+              padding: '8px',
+              borderRadius: '8px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center'
             }}
           >
-            <X size={18} />
+            <X size={20} />
           </button>
         </div>
       </div>
@@ -331,12 +331,12 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
           <div
             role="alert"
             style={{
-              padding: '10px 14px',
+              padding: '8px 16px',
               borderRadius: '8px',
-              background: 'rgba(239, 68, 68, 0.1)',
+              background: 'rgba(var(--down-rgb), 0.1)',
               border: '1px solid var(--color-down)',
               color: 'var(--color-down)',
-              fontSize: '13px',
+              fontSize: '14px',
               marginBottom: '16px',
               display: 'flex',
               alignItems: 'center',
@@ -348,9 +348,9 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
           </div>
         )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div className="form-group">
-            <label htmlFor="hcp-name" style={{ fontSize: '13px', fontWeight: 500, display: 'block', marginBottom: '6px' }}>
+            <label htmlFor="hcp-name" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
               Display Label *
             </label>
             <input
@@ -366,7 +366,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: '12px' }}>
             <div className="form-group">
-              <label htmlFor="hcp-host" style={{ fontSize: '13px', fontWeight: 500, display: 'block', marginBottom: '6px' }}>
+              <label htmlFor="hcp-host" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
                 Admin Host / IP *
               </label>
               <input
@@ -380,7 +380,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               />
             </div>
             <div className="form-group">
-              <label htmlFor="hcp-port" style={{ fontSize: '13px', fontWeight: 500, display: 'block', marginBottom: '6px' }}>
+              <label htmlFor="hcp-port" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
                 MAPI Port *
               </label>
               <input
@@ -398,9 +398,9 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
 
           <div
             style={{
-              padding: '12px 14px',
+              padding: '12px 16px',
               borderRadius: '8px',
-              background: isCluster ? 'rgba(59, 130, 246, 0.08)' : 'var(--bg-elevated)',
+              background: isCluster ? 'rgba(var(--accent-rgb), 0.08)' : 'var(--bg-elevated)',
               border: isCluster ? '1px solid var(--accent)' : '1px solid var(--border)',
               display: 'flex',
               alignItems: 'center',
@@ -410,10 +410,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             }}
           >
             <div>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                 Cluster-Wide Mode (Auto-Discover All Tenants)
               </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                 Enumerate and monitor all tenants and their namespaces using system admin credentials.
               </div>
             </div>
@@ -429,12 +429,12 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
 
           {!isCluster ? (
             <div className="form-group">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                <label htmlFor="hcp-tenant" style={{ fontSize: '13px', fontWeight: 500 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <label htmlFor="hcp-tenant" style={{ fontSize: '14px', fontWeight: 500 }}>
                   HCP Tenant Name *
                 </label>
                 {discoveredTenants && discoveredTenants.length > 0 && (
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                     {discoveredTenants.length} discovered tenants
                   </span>
                 )}
@@ -459,10 +459,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                       width: '100%',
                       boxSizing: 'border-box',
                       fontSize: '12px',
-                      padding: '7px 10px',
+                      padding: '8px 12px',
                       background: 'var(--bg-elevated)',
                       border: '1px solid var(--border)',
-                      borderRadius: '6px',
+                      borderRadius: '8px',
                       color: 'var(--text-primary)'
                     }}
                   >
@@ -494,10 +494,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
           ) : (
             <div
               style={{
-                padding: '10px 14px',
-                borderRadius: '6px',
-                background: 'rgba(16, 185, 129, 0.08)',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
+                padding: '8px 16px',
+                borderRadius: '8px',
+                background: 'rgba(var(--up-rgb), 0.08)',
+                border: '1px solid rgba(var(--up-rgb), 0.25)',
                 fontSize: '12px',
                 color: 'var(--color-up)'
               }}
@@ -508,7 +508,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
             <div className="form-group">
-              <label htmlFor="hcp-username" style={{ fontSize: '13px', fontWeight: 500, display: 'block', marginBottom: '6px' }}>
+              <label htmlFor="hcp-username" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
                 Username / Access Key ID *
               </label>
               <input
@@ -523,7 +523,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               />
             </div>
             <div className="form-group">
-              <label htmlFor="hcp-password" style={{ fontSize: '13px', fontWeight: 500, display: 'block', marginBottom: '6px' }}>
+              <label htmlFor="hcp-password" style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
                 Password / Auth Token / Secret Key {editingTenant ? '(Blank to keep)' : '*'}
               </label>
               <input
@@ -536,7 +536,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 required={!editingTenant}
                 style={{ width: '100%', boxSizing: 'border-box' }}
               />
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginTop: '4px' }}>
                 Accepts raw password, HCP Auth Token, or MD5 Secret Key.
               </span>
             </div>
@@ -544,7 +544,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
 
           {/* Site Tag Assignment */}
           <div className="form-group">
-            <label style={{ fontSize: '13px', fontWeight: 500, display: 'block', marginBottom: '6px' }}>
+            <label style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
               Site Location:
             </label>
             <div style={{ display: 'flex', gap: '8px' }} role="group" aria-label="Site location">
@@ -555,10 +555,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 style={{
                   fontSize: '12px',
                   padding: '4px 12px',
-                  background: site === null ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255, 255, 255, 0.04)',
+                  background: site === null ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.04)',
                   border: site === null ? '1px solid var(--accent)' : '1px solid var(--border)',
                   borderRadius: '12px',
-                  color: site === null ? 'var(--accent)' : 'var(--text-secondary)',
+                  color: site === null ? 'var(--accent-text)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   fontWeight: site === null ? '600' : 'normal'
                 }}
@@ -576,10 +576,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                     style={{
                       fontSize: '12px',
                       padding: '4px 12px',
-                      background: isActive ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255, 255, 255, 0.04)',
+                      background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.04)',
                       border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
                       borderRadius: '12px',
-                      color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
+                      color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
                       cursor: 'pointer',
                       fontWeight: isActive ? '600' : 'normal'
                     }}
@@ -592,7 +592,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 0' }}>
-            <label htmlFor="hcp-tls" style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+            <label htmlFor="hcp-tls" style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
               <input
                 id="hcp-tls"
                 type="checkbox"
@@ -602,7 +602,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               <span>Ignore TLS / Self-Signed Certificate errors</span>
             </label>
 
-            <label htmlFor="hcp-enabled" style={{ fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+            <label htmlFor="hcp-enabled" style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
               <input
                 id="hcp-enabled"
                 type="checkbox"
@@ -619,21 +619,21 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               role="status"
               aria-live="polite"
               style={{
-                padding: '12px 14px',
+                padding: '12px 16px',
                 borderRadius: '8px',
-                background: testResult.status === 'ok' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                background: testResult.status === 'ok' ? 'rgba(var(--up-rgb), 0.1)' : 'rgba(var(--down-rgb), 0.1)',
                 border: `1px solid ${testResult.status === 'ok' ? 'var(--color-up)' : 'var(--color-down)'}`,
                 color: testResult.status === 'ok' ? 'var(--color-up)' : 'var(--color-down)',
-                fontSize: '13px',
+                fontSize: '14px',
                 display: 'flex',
                 alignItems: 'flex-start',
-                gap: '10px'
+                gap: '12px'
               }}
             >
               {testResult.status === 'ok' ? (
-                <ShieldCheck size={18} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+                <ShieldCheck size={20} style={{ flexShrink: 0, marginTop: '4px' }} aria-hidden="true" />
               ) : (
-                <ShieldWarning size={18} style={{ flexShrink: 0, marginTop: '2px' }} aria-hidden="true" />
+                <ShieldWarning size={20} style={{ flexShrink: 0, marginTop: '4px' }} aria-hidden="true" />
               )}
               <div style={{ lineHeight: '1.4' }}>
                 {testResult.status === 'ok' ? testResult.message : testResult.error}
@@ -649,13 +649,13 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             className="secondary"
             onClick={handleTestConnection}
             disabled={testing || saving}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
           >
-            {testing ? <CircleNotch size={14} className="spin" /> : <ShieldCheck size={14} />}
+            {testing ? <CircleNotch size={16} className="spin" /> : <ShieldCheck size={16} />}
             <span>{testing ? 'Testing...' : 'Test Connection'}</span>
           </button>
 
-          <div style={{ display: 'flex', gap: '10px' }}>
+          <div style={{ display: 'flex', gap: '12px' }}>
             <button
               type="button"
               className="secondary"
@@ -668,9 +668,9 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               type="submit"
               className="primary"
               disabled={saving || testing}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
             >
-              {saving ? <CircleNotch size={14} className="spin" /> : <Check size={14} />}
+              {saving ? <CircleNotch size={16} className="spin" /> : <Check size={16} />}
               <span>{saving ? 'Saving...' : editingTenant ? 'Update Tenant' : 'Save Tenant'}</span>
             </button>
           </div>

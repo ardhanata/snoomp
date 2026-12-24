@@ -106,15 +106,15 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
       style={{ width: '560px', maxWidth: '95vw', background: 'var(--bg-elevated)' }}
     >
       <div className="modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ color: 'var(--accent)', background: 'rgba(59, 130, 246, 0.1)', padding: '6px', borderRadius: '6px' }}>
-            <FileText size={18} aria-hidden="true" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
+            <FileText size={20} aria-hidden="true" />
           </div>
           <div>
             <h3 id="hcp-report-title" style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
               Export HCP Storage PDF Report
             </h3>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
               {activeTenant.name} ({activeTenant.host}:{activeTenant.port})
             </div>
           </div>
@@ -133,7 +133,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
             alignItems: 'center'
           }}
         >
-          <X size={18} />
+          <X size={20} />
         </button>
       </div>
 
@@ -144,28 +144,28 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
             <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
               Report Scope
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <button
                 type="button"
                 onClick={() => setReportType('cluster')}
                 style={{
                   display: 'flex',
                   alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '12px 14px',
-                  borderRadius: '6px',
+                  gap: '12px',
+                  padding: '12px 16px',
+                  borderRadius: '8px',
                   border: reportType === 'cluster' ? '1px solid var(--accent)' : '1px solid var(--border)',
-                  background: reportType === 'cluster' ? 'rgba(59, 130, 246, 0.08)' : 'var(--surface-raised)',
+                  background: reportType === 'cluster' ? 'rgba(var(--accent-rgb), 0.08)' : 'var(--surface-raised)',
                   cursor: 'pointer',
                   textAlign: 'left'
                 }}
               >
-                <HardDrives size={18} style={{ color: reportType === 'cluster' ? 'var(--accent)' : 'var(--text-muted)', marginTop: '2px', flexShrink: 0 }} aria-hidden="true" />
+                <HardDrives size={20} style={{ color: reportType === 'cluster' ? 'var(--accent-text)' : 'var(--text-muted)', marginTop: '4px', flexShrink: 0 }} aria-hidden="true" />
                 <div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: reportType === 'cluster' ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: reportType === 'cluster' ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
                     Cluster Fleet Report
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', lineHeight: '1.3' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                     All tenants, total used capacity, quota breaches, and directory.
                   </div>
                 </div>
@@ -177,21 +177,21 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                 style={{
                   display: 'flex',
                   alignItems: 'flex-start',
-                  gap: '10px',
-                  padding: '12px 14px',
-                  borderRadius: '6px',
+                  gap: '12px',
+                  padding: '12px 16px',
+                  borderRadius: '8px',
                   border: reportType === 'tenant' ? '1px solid var(--accent)' : '1px solid var(--border)',
-                  background: reportType === 'tenant' ? 'rgba(59, 130, 246, 0.08)' : 'var(--surface-raised)',
+                  background: reportType === 'tenant' ? 'rgba(var(--accent-rgb), 0.08)' : 'var(--surface-raised)',
                   cursor: 'pointer',
                   textAlign: 'left'
                 }}
               >
-                <Database size={18} style={{ color: reportType === 'tenant' ? 'var(--accent)' : 'var(--text-muted)', marginTop: '2px', flexShrink: 0 }} aria-hidden="true" />
+                <Database size={20} style={{ color: reportType === 'tenant' ? 'var(--accent-text)' : 'var(--text-muted)', marginTop: '4px', flexShrink: 0 }} aria-hidden="true" />
                 <div>
-                  <div style={{ fontSize: '13px', fontWeight: 600, color: reportType === 'tenant' ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: reportType === 'tenant' ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
                     Tenant S3 Audit
                   </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', lineHeight: '1.3' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                     Single tenant quota envelope, bucket breakdown, and object stats.
                   </div>
                 </div>
@@ -202,11 +202,11 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
 
         {/* Dynamic Controls based on report type */}
         {reportType === 'cluster' ? (
-          <div style={{ background: 'var(--surface-raised)', padding: '14px 16px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+          <div style={{ background: 'var(--surface-raised)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
               Cluster Fleet Summary
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', fontSize: '12px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', fontSize: '12px' }}>
               <div>
                 <span style={{ color: 'var(--text-muted)' }}>Tenants:</span>{' '}
                 <strong style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
@@ -226,7 +226,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                 </strong>
               </div>
             </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '10px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
               Includes watchlist of all buckets exceeding the 85% soft quota ceiling.
             </div>
           </div>
@@ -236,7 +236,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
               <div>
                 <label
                   htmlFor="hcp-subtenant-select"
-                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}
                 >
                   Target Tenant
                 </label>
@@ -245,7 +245,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                   className="input-field"
                   value={selectedSubTenant}
                   onChange={(e) => setSelectedSubTenant(e.target.value)}
-                  style={{ width: '100%', fontSize: '13px', padding: '8px 10px', background: 'var(--surface-raised)' }}
+                  style={{ width: '100%', fontSize: '14px', padding: '8px 12px', background: 'var(--surface-raised)' }}
                 >
                   {subTenants.map((st) => (
                     <option key={st} value={st}>
@@ -256,12 +256,12 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
               </div>
             )}
 
-            <div style={{ background: 'var(--surface-raised)', padding: '14px 16px', borderRadius: '6px', border: '1px solid var(--border)' }}>
+            <div style={{ background: 'var(--surface-raised)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
-                Tenant Audit Scope: <span style={{ color: 'var(--accent)' }}>{selectedSubTenant || activeTenant.tenant_name}</span>
+                Tenant Audit Scope: <span style={{ color: 'var(--accent-text)' }}>{selectedSubTenant || activeTenant.tenant_name}</span>
               </div>
               {selectedTenantInfo && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', fontSize: '12px', marginBottom: '8px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', fontSize: '12px', marginBottom: '8px' }}>
                   <div>
                     <span style={{ color: 'var(--text-muted)' }}>Used:</span>{' '}
                     <strong style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
@@ -282,7 +282,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                   </div>
                 </div>
               )}
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                 Itemizes all provisioned S3 namespaces, stored object volume, and quota utilization.
               </div>
             </div>
@@ -291,27 +291,27 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
 
         {/* Status Feedback */}
         {errorMsg && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 12px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid var(--color-down)', color: 'var(--color-down)', fontSize: '12px' }}>
-            <WarningCircle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(var(--down-rgb), 0.1)', border: '1px solid var(--color-down)', color: 'var(--color-down)', fontSize: '12px' }}>
+            <WarningCircle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {successMsg && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 12px', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--color-up)', color: 'var(--color-up)', fontSize: '12px' }}>
-            <CheckCircle size={15} style={{ flexShrink: 0 }} aria-hidden="true" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 12px', borderRadius: '8px', background: 'rgba(var(--up-rgb), 0.1)', border: '1px solid var(--color-up)', color: 'var(--color-up)', fontSize: '12px' }}>
+            <CheckCircle size={16} style={{ flexShrink: 0 }} aria-hidden="true" />
             <span>{successMsg}</span>
           </div>
         )}
       </div>
 
-      <div className="form-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', padding: '14px 20px', borderTop: '1px solid var(--border)' }}>
+      <div className="form-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', padding: '12px 20px', borderTop: '1px solid var(--border)' }}>
         <button
           type="button"
           className="secondary"
           onClick={onClose}
           disabled={downloading}
-          style={{ fontSize: '13px', padding: '7px 14px' }}
+          style={{ fontSize: '14px', padding: '8px 16px' }}
         >
           Cancel
         </button>
@@ -324,19 +324,19 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
             display: 'inline-flex',
             alignItems: 'center',
             gap: '8px',
-            fontSize: '13px',
-            padding: '7px 16px',
+            fontSize: '14px',
+            padding: '8px 16px',
             fontWeight: 600
           }}
         >
           {downloading ? (
             <>
-              <CircleNotch size={14} className="spin" aria-hidden="true" />
+              <CircleNotch size={16} className="spin" aria-hidden="true" />
               <span>Building PDF...</span>
             </>
           ) : (
             <>
-              <DownloadSimple size={14} aria-hidden="true" />
+              <DownloadSimple size={16} aria-hidden="true" />
               <span>Download A4 PDF</span>
             </>
           )}

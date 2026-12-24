@@ -128,32 +128,32 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        background: 'rgba(255, 255, 255, 0.02)'
+        background: 'rgba(var(--overlay-rgb), 0.02)'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{
             width: '32px',
             height: '32px',
             borderRadius: '8px',
-            background: 'var(--accent-glow, rgba(56, 189, 248, 0.12))',
+            background: 'var(--accent-glow, rgba(var(--accent-rgb), 0.12))',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: 'var(--accent)'
+            color: 'var(--accent-text)'
           }}>
-            <ShieldCheck size={18} />
+            <ShieldCheck size={20} />
           </div>
           <div>
-            <h2 id="update-modal-title" style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+            <h2 id="update-modal-title" style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
               Software Updates
             </h2>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
               Snoomp Enterprise Health Platform
             </div>
           </div>
         </div>
         <IconButton
-          icon={<X size={18} />}
+          icon={<X size={20} />}
           variant="neutral"
           size="sm"
           title="Close dialog"
@@ -181,25 +181,25 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             gap: '12px',
             color: 'var(--text-muted)'
           }}>
-            <CircleNotch size={28} className="spin" style={{ color: 'var(--accent)' }} />
-            <div style={{ fontSize: '13px', fontWeight: 500 }}>Checking for updates via GitHub...</div>
+            <CircleNotch size={28} className="spin" style={{ color: 'var(--accent-text)' }} />
+            <div style={{ fontSize: '14px', fontWeight: 500 }}>Checking for updates via GitHub...</div>
           </div>
         ) : error && !updateInfo ? (
           <div style={{
-            background: 'rgba(239, 68, 68, 0.08)',
-            border: '1px solid rgba(239, 68, 68, 0.25)',
-            borderRadius: '10px',
+            background: 'rgba(var(--down-rgb), 0.08)',
+            border: '1px solid rgba(var(--down-rgb), 0.25)',
+            borderRadius: '12px',
             padding: '16px',
             display: 'flex',
             alignItems: 'flex-start',
             gap: '12px'
           }}>
-            <Warning size={20} style={{ color: '#ef4444', flexShrink: 0, marginTop: '2px' }} />
+            <Warning size={20} style={{ color: 'var(--down)', flexShrink: 0, marginTop: '4px' }} />
             <div>
-              <div style={{ fontWeight: 600, fontSize: '14px', color: '#ef4444' }}>Unable to verify updates</div>
+              <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--down)' }}>Unable to verify updates</div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{error}</div>
               {currentAppVersion && (
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '6px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
                   Current version: {currentAppVersion}
                 </div>
               )}
@@ -210,26 +210,26 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             {/* Status Card */}
             {updateInfo.has_update ? (
               <div style={{
-                background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(99, 102, 241, 0.08))',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
-                borderRadius: '10px',
-                padding: '16px 18px',
+                background: 'linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.08))',
+                border: '1px solid rgba(var(--accent-rgb), 0.3)',
+                borderRadius: '12px',
+                padding: '16px 16px',
                 display: 'flex',
                 alignItems: 'flex-start',
-                gap: '14px'
+                gap: '16px'
               }}>
-                <ArrowCircleUp size={24} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: '2px' }} />
+                <ArrowCircleUp size={24} style={{ color: 'var(--accent-text)', flexShrink: 0, marginTop: '4px' }} />
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: '15px', color: 'var(--text-primary)' }}>
+                    <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
                       Update Available: v{updateInfo.latest_version}
                     </span>
                     <span style={{
-                      fontSize: '11px',
-                      background: 'rgba(56, 189, 248, 0.2)',
-                      color: 'var(--accent)',
-                      padding: '2px 8px',
-                      borderRadius: '10px',
+                      fontSize: '12px',
+                      background: 'rgba(var(--accent-rgb), 0.2)',
+                      color: 'var(--accent-text)',
+                      padding: '4px 8px',
+                      borderRadius: '12px',
                       fontWeight: 600
                     }}>
                       Current: v{updateInfo.current_version}
@@ -237,13 +237,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   </div>
 
                   {updateInfo.release_name && (
-                    <div style={{ fontSize: '13px', color: 'var(--text-primary)', marginTop: '6px', fontWeight: 500 }}>
+                    <div style={{ fontSize: '14px', color: 'var(--text-primary)', marginTop: '8px', fontWeight: 500 }}>
                       {updateInfo.release_name}
                     </div>
                   )}
 
                   {updateInfo.published_at && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       <Calendar size={12} />
                       Published {new Date(updateInfo.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
                     </div>
@@ -251,16 +251,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
                   {updateInfo.release_notes && (
                     <div style={{
-                      marginTop: '10px',
+                      marginTop: '8px',
                       fontSize: '12px',
                       color: 'var(--text-muted)',
                       maxHeight: '140px',
                       overflowY: 'auto',
                       whiteSpace: 'pre-wrap',
-                      background: 'rgba(0, 0, 0, 0.25)',
-                      padding: '10px 12px',
+                      background: 'var(--surface-sunken)',
+                      padding: '8px 12px',
                       borderRadius: '8px',
-                      lineHeight: '1.45',
                       border: '1px solid var(--border)'
                     }}>
                       {updateInfo.release_notes}
@@ -270,20 +269,20 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               </div>
             ) : (
               <div style={{
-                background: 'rgba(34, 197, 94, 0.08)',
-                border: '1px solid rgba(34, 197, 94, 0.25)',
-                borderRadius: '10px',
-                padding: '16px 18px',
+                background: 'rgba(var(--up-rgb), 0.08)',
+                border: '1px solid rgba(var(--up-rgb), 0.25)',
+                borderRadius: '12px',
+                padding: '16px 16px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '14px'
+                gap: '16px'
               }}>
-                <CheckCircle size={24} style={{ color: '#22c55e', flexShrink: 0 }} />
+                <CheckCircle size={24} style={{ color: 'var(--up)', flexShrink: 0 }} />
                 <div>
-                  <div style={{ fontWeight: 600, fontSize: '15px', color: '#22c55e' }}>
+                  <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--up)' }}>
                     Snoomp is up to date
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                     You are running the latest version (v{updateInfo.current_version}).
                   </div>
                 </div>
@@ -292,36 +291,36 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
             {updateInfo.warning && (
               <div style={{
-                fontSize: '11px',
-                color: 'var(--color-warn, #eab308)',
-                background: 'rgba(234, 179, 8, 0.1)',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                border: '1px solid rgba(234, 179, 8, 0.2)'
+                fontSize: '12px',
+                color: 'var(--warn)',
+                background: 'rgba(var(--warn-rgb), 0.1)',
+                padding: '8px 12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(var(--warn-rgb), 0.2)'
               }}>
                 {updateInfo.warning}
               </div>
             )}
 
             {/* Terminal Upgrade Options */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Stack size={14} style={{ color: 'var(--accent)' }} />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Stack size={16} style={{ color: 'var(--accent-text)' }} />
                 Upgrade Instructions
               </div>
 
               {/* Docker Compose Command */}
               <div style={{
-                background: 'rgba(0, 0, 0, 0.25)',
+                background: 'var(--surface-sunken)',
                 border: '1px solid var(--border)',
                 borderRadius: '8px',
-                padding: '10px 12px',
+                padding: '8px 12px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '6px'
+                gap: '8px'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <TerminalWindow size={12} /> Standard Docker Stack:
                   </span>
                   <button
@@ -331,13 +330,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '4px',
-                      fontSize: '11px',
-                      background: copiedDocker ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.06)',
-                      color: copiedDocker ? '#22c55e' : 'var(--text-primary)',
+                      fontSize: '12px',
+                      background: copiedDocker ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                      color: copiedDocker ? 'var(--up)' : 'var(--text-primary)',
                       border: '1px solid',
-                      borderColor: copiedDocker ? 'rgba(34, 197, 94, 0.4)' : 'var(--border)',
+                      borderColor: copiedDocker ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
                       borderRadius: '4px',
-                      padding: '2px 8px',
+                      padding: '4px 8px',
                       cursor: 'pointer'
                     }}
                   >
@@ -347,11 +346,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 </div>
                 <code style={{
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: '11px',
-                  color: 'var(--accent)',
-                  background: 'rgba(0, 0, 0, 0.35)',
-                  padding: '6px 8px',
-                  borderRadius: '5px',
+                  fontSize: '12px',
+                  color: 'var(--accent-text)',
+                  background: 'var(--surface-sunken)',
+                  padding: '8px 8px',
+                  borderRadius: '4px',
                   userSelect: 'all',
                   overflowX: 'auto',
                   whiteSpace: 'nowrap'
@@ -362,16 +361,16 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
               {/* Automated Turnkey Installer Command */}
               <div style={{
-                background: 'rgba(0, 0, 0, 0.25)',
+                background: 'var(--surface-sunken)',
                 border: '1px solid var(--border)',
                 borderRadius: '8px',
-                padding: '10px 12px',
+                padding: '8px 12px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: '6px'
+                gap: '8px'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                     <TerminalWindow size={12} /> Turnkey Linux Bootstrap:
                   </span>
                   <button
@@ -381,13 +380,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '4px',
-                      fontSize: '11px',
-                      background: copiedInstaller ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.06)',
-                      color: copiedInstaller ? '#22c55e' : 'var(--text-primary)',
+                      fontSize: '12px',
+                      background: copiedInstaller ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                      color: copiedInstaller ? 'var(--up)' : 'var(--text-primary)',
                       border: '1px solid',
-                      borderColor: copiedInstaller ? 'rgba(34, 197, 94, 0.4)' : 'var(--border)',
+                      borderColor: copiedInstaller ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
                       borderRadius: '4px',
-                      padding: '2px 8px',
+                      padding: '4px 8px',
                       cursor: 'pointer'
                     }}
                   >
@@ -397,11 +396,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 </div>
                 <code style={{
                   fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: '11px',
-                  color: 'var(--accent)',
-                  background: 'rgba(0, 0, 0, 0.35)',
-                  padding: '6px 8px',
-                  borderRadius: '5px',
+                  fontSize: '12px',
+                  color: 'var(--accent-text)',
+                  background: 'var(--surface-sunken)',
+                  padding: '8px 8px',
+                  borderRadius: '4px',
                   userSelect: 'all',
                   overflowX: 'auto',
                   whiteSpace: 'nowrap'
@@ -418,11 +417,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       <div style={{
         padding: '12px 20px',
         borderTop: '1px solid var(--border)',
-        background: 'rgba(255, 255, 255, 0.02)',
+        background: 'rgba(var(--overlay-rgb), 0.02)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: '10px'
+        gap: '12px'
       }}>
         <button
           type="button"
@@ -431,17 +430,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '8px',
             fontSize: '12px',
-            background: 'rgba(255, 255, 255, 0.06)',
+            background: 'rgba(var(--overlay-rgb), 0.06)',
             color: 'var(--text-primary)',
             border: '1px solid var(--border)',
-            borderRadius: '6px',
-            padding: '6px 12px',
+            borderRadius: '8px',
+            padding: '8px 12px',
             cursor: loading ? 'not-allowed' : 'pointer'
           }}
         >
-          <ArrowsClockwise size={14} className={loading ? 'spin' : ''} />
+          <ArrowsClockwise size={16} className={loading ? 'spin' : ''} />
           {loading ? 'Checking...' : 'Check Again'}
         </button>
 
@@ -454,12 +453,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               style={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: '5px',
+                gap: '4px',
                 fontSize: '12px',
-                color: 'var(--accent)',
+                color: 'var(--accent-text)',
                 textDecoration: 'none',
-                padding: '6px 10px',
-                borderRadius: '6px'
+                padding: '8px 12px',
+                borderRadius: '8px'
               }}
             >
               Release Notes <ArrowSquareOut size={12} />
@@ -471,11 +470,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             style={{
               fontSize: '12px',
               background: 'var(--accent)',
-              color: '#0c0d12',
+              color: 'var(--btn-primary-text)',
               fontWeight: 600,
               border: 'none',
-              borderRadius: '6px',
-              padding: '6px 14px',
+              borderRadius: '8px',
+              padding: '8px 16px',
               cursor: 'pointer'
             }}
           >

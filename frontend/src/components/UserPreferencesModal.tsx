@@ -410,17 +410,17 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   };
 
   const field: React.CSSProperties = {
-    width: '100%', padding: '10px 12px', background: 'var(--bg-secondary)',
+    width: '100%', padding: '8px 12px', background: 'var(--bg-secondary)',
     border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)',
-    color: 'var(--text-primary)', fontSize: '13px',
+    color: 'var(--text-primary)', fontSize: '14px',
   };
   const card: React.CSSProperties = {
     background: 'var(--bg-void)', padding: 'var(--space-4)',
     borderRadius: 'var(--radius-md)', border: '1px solid var(--border)',
   };
   const legend: React.CSSProperties = {
-    fontSize: '13px', fontWeight: 700, display: 'flex',
-    alignItems: 'center', gap: '6px', marginBottom: 'var(--space-2)',
+    fontSize: '14px', fontWeight: 700, display: 'flex',
+    alignItems: 'center', gap: '8px', marginBottom: 'var(--space-2)',
   };
 
   const numberField = (
@@ -444,7 +444,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
         style={{ ...field, fontFamily: 'var(--font-mono)' }}
       />
       {opts.hint && (
-        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>{opts.hint}</div>
+        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{opts.hint}</div>
       )}
     </div>
   );
@@ -462,12 +462,12 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
           {/* Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-4)', gap: 'var(--space-3)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
-              <div style={{ padding: '8px', borderRadius: 'var(--radius-md)', background: 'var(--accent-dim)', color: 'var(--accent)', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              <div style={{ padding: '8px', borderRadius: 'var(--radius-md)', background: 'var(--accent-dim)', color: 'var(--accent-text)', flexShrink: 0 }}>
                 <Sliders size={20} aria-hidden="true" />
               </div>
               <div style={{ minWidth: 0 }}>
-                <h3 id="pref-modal-title" style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                <h3 id="pref-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
                   Preferences
                 </h3>
                 <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -476,7 +476,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
               </div>
             </div>
             <IconButton
-              icon={<X size={18} />}
+              icon={<X size={20} />}
               variant="neutral"
               size="sm"
               title="Close preferences"
@@ -487,7 +487,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
           {!canEdit && (
             <div role="status" style={{ ...card, borderColor: 'var(--border)', marginBottom: 'var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <Info size={14} aria-hidden="true" />
+              <Info size={16} aria-hidden="true" />
               These settings are instance-wide. Only an admin can change them.
             </div>
           )}
@@ -508,15 +508,15 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   aria-controls={`pref-panel-${tab.id}`}
                   onClick={() => setActiveTab(tab.id)}
                   style={{
-                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
-                    padding: '7px 8px', borderRadius: 'var(--radius-sm)', fontSize: '12px', fontWeight: 600,
+                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
+                    padding: '8px 8px', borderRadius: 'var(--radius-sm)', fontSize: '12px', fontWeight: 600,
                     whiteSpace: 'nowrap', cursor: 'pointer', border: 'none',
                     background: isActive ? 'var(--bg-secondary)' : 'transparent',
-                    color: isActive ? 'var(--accent)' : 'var(--text-secondary)',
+                    color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
                     transition: 'background-color var(--t-fast), color var(--t-fast)',
                   }}
                 >
-                  <Icon size={14} aria-hidden="true" />
+                  <Icon size={16} aria-hidden="true" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -537,8 +537,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 fontSize: '12px', display: 'flex', gap: '8px', alignItems: 'flex-start',
               }}
             >
-              {error ? <WarningCircle size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />
-                : <CheckCircle size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} />}
+              {error ? <WarningCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 0 }} />
+                : <CheckCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 0 }} />}
               <span>{error || notice}</span>
             </div>
           )}
@@ -563,7 +563,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       alignItems: 'center',
                     }}
                   >
-                    <CheckCircle size={14} aria-hidden="true" />
+                    <CheckCircle size={16} aria-hidden="true" />
                     <span>{accountNotice}</span>
                   </div>
                 )}
@@ -580,7 +580,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       alignItems: 'center',
                     }}
                   >
-                    <WarningCircle size={14} aria-hidden="true" />
+                    <WarningCircle size={16} aria-hidden="true" />
                     <span>{accountError}</span>
                   </div>
                 )}
@@ -591,19 +591,19 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>
                         User Information
                       </div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         Username and active role permissions.
                       </div>
                     </div>
                     <span
                       style={{
-                        padding: '3px 8px',
+                        padding: '4px 8px',
                         borderRadius: 'var(--radius-sm)',
                         fontSize: '12px',
                         fontWeight: 700,
                         textTransform: 'uppercase',
                         background: 'var(--surface-raised)',
-                        color: 'var(--accent)',
+                        color: 'var(--accent-text)',
                         border: '1px solid var(--border)',
                       }}
                     >
@@ -619,13 +619,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', marginBottom: '4px' }}>
                     Password Recovery Email
                   </div>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0', lineHeight: 1.5 }}>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0' }}>
                     Used to receive password reset links if you forget your credentials.
                   </p>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                     <div>
-                      <label htmlFor="account-email" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                      <label htmlFor="account-email" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-secondary)' }}>
                         Email Address
                       </label>
                       <input
@@ -636,7 +636,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         onChange={e => setAccountEmail(e.target.value)}
                         style={{
                           width: '100%',
-                          padding: '9px 12px',
+                          padding: '8px 12px',
                           borderRadius: 'var(--radius-sm)',
                           border: '1px solid var(--border)',
                           background: 'var(--bg-secondary)',
@@ -650,13 +650,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', marginBottom: '4px' }}>
                         Change Password (Optional)
                       </div>
-                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0', lineHeight: 1.5 }}>
+                      <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0' }}>
                         Leave blank if you only wish to update your recovery email address.
                       </p>
 
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-3)' }}>
                         <div>
-                          <label htmlFor="account-password" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                          <label htmlFor="account-password" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-secondary)' }}>
                             New Password
                           </label>
                           <input
@@ -668,7 +668,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             onChange={e => setAccountPassword(e.target.value)}
                             style={{
                               width: '100%',
-                              padding: '9px 12px',
+                              padding: '8px 12px',
                               borderRadius: 'var(--radius-sm)',
                               border: '1px solid var(--border)',
                               background: 'var(--bg-secondary)',
@@ -678,7 +678,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           />
                         </div>
                         <div>
-                          <label htmlFor="account-confirm-password" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px', color: 'var(--text-secondary)' }}>
+                          <label htmlFor="account-confirm-password" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-secondary)' }}>
                             Confirm New Password
                           </label>
                           <input
@@ -690,7 +690,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             onChange={e => setAccountConfirmPassword(e.target.value)}
                             style={{
                               width: '100%',
-                              padding: '9px 12px',
+                              padding: '8px 12px',
                               borderRadius: 'var(--radius-sm)',
                               border: '1px solid var(--border)',
                               background: 'var(--bg-secondary)',
@@ -708,7 +708,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         onClick={handleSaveAccount}
                         disabled={savingAccount}
                         style={{
-                          padding: '10px 20px',
+                          padding: '8px 20px',
                           borderRadius: 'var(--radius-sm)',
                           background: 'var(--accent)',
                           border: 'none',
@@ -718,18 +718,18 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           cursor: savingAccount ? 'wait' : 'pointer',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '6px',
+                          gap: '8px',
                           minHeight: '44px',
                         }}
                       >
                         {savingAccount ? (
                           <>
-                            <CircleNotch size={14} className="spin" />
+                            <CircleNotch size={16} className="spin" />
                             <span>Saving...</span>
                           </>
                         ) : (
                           <>
-                            <FloppyDisk size={14} />
+                            <FloppyDisk size={16} />
                             <span>Save Account</span>
                           </>
                         )}
@@ -746,8 +746,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
 
                 <div style={{ ...card, background: 'var(--accent-dim)', borderColor: 'var(--accent-glow)' }}>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent)', display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '6px' }}>
-                    <Info size={14} aria-hidden="true" /> Global availability targets
+                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--accent-text)', display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                    <Info size={16} aria-hidden="true" /> Global availability targets
                   </div>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
                     Higher is better, so these must descend: Normal &gt; Warning &gt; Critical.
@@ -756,7 +756,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 </div>
 
                 <fieldset style={{ ...card, border: `1px solid ${slaError ? 'var(--color-down)' : 'var(--border)'}` }}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px' }}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
                     Availability thresholds (%)
                   </legend>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 'var(--space-3)' }}>
@@ -769,8 +769,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   </div>
 
                   {slaError ? (
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: '12px', color: 'var(--color-down)', display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <WarningCircle size={14} aria-hidden="true" /> {slaError}
+                    <div style={{ marginTop: 'var(--space-3)', fontSize: '12px', color: 'var(--color-down)', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <WarningCircle size={16} aria-hidden="true" /> {slaError}
                     </div>
                   ) : (
                     /* Derived from the same parsed numbers as the validator, so
@@ -796,8 +796,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
               <div id="pref-panel-appearance" role="tabpanel" aria-labelledby="pref-tab-appearance"
                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                 <fieldset style={card}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px' }}>
-                    <Palette size={14} aria-hidden="true" /> Chart series colours
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    <Palette size={16} aria-hidden="true" /> Chart series colours
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
                     Applied to the CPU, memory and disk series on every resource chart.
@@ -815,9 +815,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           disabled={!canEdit}
                           value={appearance[key]}
                           onChange={e => setAppearance(a => ({ ...a, [key]: e.target.value }))}
-                          style={{ width: '44px', height: '32px', padding: '2px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: canEdit ? 'pointer' : 'not-allowed', flexShrink: 0 }}
+                          style={{ width: '44px', height: '32px', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: canEdit ? 'pointer' : 'not-allowed', flexShrink: 0 }}
                         />
-                        <label htmlFor={`pref-${key}`} style={{ fontSize: '13px', color: 'var(--text-primary)', flex: 1 }}>
+                        <label htmlFor={`pref-${key}`} style={{ fontSize: '14px', color: 'var(--text-primary)', flex: 1 }}>
                           {label}
                         </label>
                         {/* Hex is editable too — colour pickers are awkward for
@@ -829,14 +829,14 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                           value={appearance[key]}
                           spellCheck={false}
                           onChange={e => setAppearance(a => ({ ...a, [key]: e.target.value }))}
-                          style={{ ...field, width: '110px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
+                          style={{ ...field, width: '112px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
                         />
                       </div>
                     ))}
                   </div>
 
                   <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Preview</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Preview</div>
                     <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '48px' }} role="img" aria-label="Preview of the three selected chart colours">
                       {[26, 42, 34, 48, 30, 44, 38].map((h, i) => (
                         <React.Fragment key={i}>
@@ -850,7 +850,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 </fieldset>
 
                 <fieldset style={card}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px' }}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
                     Your accent colour
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
@@ -866,7 +866,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         aria-pressed={accent.toLowerCase() === c}
                         onClick={() => onAccentChange(c)}
                         style={{
-                          width: '30px', height: '30px', borderRadius: '50%', background: c,
+                          width: '32px', height: '32px', borderRadius: '50%', background: c,
                           cursor: 'pointer', flexShrink: 0,
                           border: accent.toLowerCase() === c
                             ? '2px solid var(--text-primary)'
@@ -880,7 +880,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       type="color"
                       value={accent}
                       onChange={e => onAccentChange(e.target.value)}
-                      style={{ width: '44px', height: '32px', padding: '2px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: 'pointer' }}
+                      style={{ width: '44px', height: '32px', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: 'pointer' }}
                     />
                   </div>
                 </fieldset>
@@ -894,8 +894,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
                 {/* ── Apprise Notification Channels ── */}
                 <fieldset style={card}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <Bell size={14} aria-hidden="true" /> Notification Channels
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Bell size={16} aria-hidden="true" /> Notification Channels
                   </legend>
 
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
@@ -905,12 +905,12 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   {notificationsList.length === 0 ? (
                     <div style={{
                       padding: '16px',
-                      borderRadius: 'var(--radius-sm, 6px)',
+                      borderRadius: 'var(--radius-sm, 8px)',
                       background: 'var(--bg-secondary)',
                       border: '1px dashed var(--border)',
                       textAlign: 'center',
                       color: 'var(--text-muted)',
-                      fontSize: '13px',
+                      fontSize: '14px',
                       marginBottom: 'var(--space-3)',
                     }}>
                       No notification channels configured yet. Click "Setup Notification" below to add one.
@@ -924,28 +924,28 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'space-between',
-                            padding: '10px 14px',
-                            borderRadius: 'var(--radius-sm, 6px)',
+                            padding: '8px 16px',
+                            borderRadius: 'var(--radius-sm, 8px)',
                             background: 'var(--bg-secondary)',
                             border: '1px solid var(--border)',
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                             <div style={{
                               width: '8px',
                               height: '8px',
                               borderRadius: '50%',
-                              background: n.active !== false ? '#10b981' : '#6b7280',
+                              background: n.active !== false ? 'var(--up)' : '#6b7280',
                             }} />
-                            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                            <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                               {n.name}
                             </span>
                             <span style={{
-                              fontSize: '11px',
-                              padding: '2px 8px',
-                              borderRadius: '10px',
-                              background: 'rgba(59, 130, 246, 0.15)',
-                              color: 'var(--color-brand, #3b82f6)',
+                              fontSize: '12px',
+                              padding: '4px 8px',
+                              borderRadius: '12px',
+                              background: 'rgba(var(--accent-rgb), 0.15)',
+                              color: 'var(--accent-text)',
                               textTransform: 'uppercase',
                               fontWeight: 700,
                               letterSpacing: '0.04em',
@@ -954,11 +954,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             </span>
                             {n.is_default && (
                               <span style={{
-                                fontSize: '10px',
-                                padding: '1px 6px',
+                                fontSize: '12px',
+                                padding: '0px 8px',
                                 borderRadius: '4px',
-                                background: 'rgba(16, 185, 129, 0.15)',
-                                color: '#10b981',
+                                background: 'rgba(var(--up-rgb), 0.15)',
+                                color: 'var(--up)',
                                 fontWeight: 600,
                               }}>
                                 DEFAULT
@@ -978,7 +978,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '4px',
-                                padding: '4px 10px',
+                                padding: '4px 12px',
                                 borderRadius: '4px',
                                 border: '1px solid var(--border)',
                                 background: 'var(--bg-card)',
@@ -1006,30 +1006,30 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      gap: '8px',
                       padding: '8px 16px',
-                      borderRadius: 'var(--radius-sm, 6px)',
+                      borderRadius: 'var(--radius-sm, 8px)',
                       border: 'none',
-                      background: 'var(--color-brand, #3b82f6)',
+                      background: 'var(--accent)',
                       color: '#fff',
-                      fontSize: '13px',
+                      fontSize: '14px',
                       fontWeight: 600,
                       cursor: canEdit ? 'pointer' : 'not-allowed',
                       opacity: canEdit ? 1 : 0.6,
                     }}
                   >
-                    <Plus size={14} />
+                    <Plus size={16} />
                     Setup Notification
                   </button>
                 </fieldset>
 
                 {/* ── Global Discord Relay (Optional) ── */}
                 <fieldset style={card}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px' }}>
-                    <Bell size={14} aria-hidden="true" /> Global Discord Relay (Instance-wide)
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    <Bell size={16} aria-hidden="true" /> Global Discord Relay (Instance-wide)
                   </legend>
 
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: canEdit ? 'pointer' : 'not-allowed', marginBottom: 'var(--space-3)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '12px', cursor: canEdit ? 'pointer' : 'not-allowed', marginBottom: 'var(--space-3)' }}>
                     <input
                       type="checkbox"
                       disabled={!canEdit}
@@ -1037,7 +1037,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       onChange={e => setDiscord(d => ({ ...d, enabled: e.target.checked }))}
                       style={{ width: '16px', height: '16px', flexShrink: 0 }}
                     />
-                    <span style={{ fontSize: '13px', color: 'var(--text-primary)', fontWeight: 600 }}>
+                    <span style={{ fontSize: '14px', color: 'var(--text-primary)', fontWeight: 600 }}>
                       Send an alert when a monitor changes state
                     </span>
                   </label>
@@ -1085,7 +1085,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   </div>
 
                   {(discord.webhook_critical === REDACTED || discord.webhook_warning === REDACTED) && (
-                    <p style={{ fontSize: '11.5px', color: 'var(--text-muted)', marginTop: 'var(--space-3)', marginBottom: 0 }}>
+                    <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: 'var(--space-3)', marginBottom: 0 }}>
                       A stored webhook is shown as {REDACTED}. Leave it as-is to keep it, or paste a new URL to replace it.
                     </p>
                   )}
@@ -1096,16 +1096,16 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       onClick={handleTestDiscord}
                       disabled={!canEdit || !discord.enabled || testing}
                       style={{
-                        display: 'inline-flex', alignItems: 'center', gap: '6px',
-                        padding: '8px 14px', borderRadius: 'var(--radius-sm)',
+                        display: 'inline-flex', alignItems: 'center', gap: '8px',
+                        padding: '8px 16px', borderRadius: 'var(--radius-sm)',
                         border: '1px solid var(--border)', background: 'var(--bg-secondary)',
                         color: 'var(--text-primary)', fontSize: '12px', fontWeight: 600,
                         cursor: (!canEdit || !discord.enabled || testing) ? 'not-allowed' : 'pointer',
                       }}
                     >
                       {testing
-                        ? <><CircleNotch size={14} className="spin" aria-hidden="true" /> Sending...</>
-                        : <><PaperPlaneTilt size={14} aria-hidden="true" /> Send test alert</>}
+                        ? <><CircleNotch size={16} className="spin" aria-hidden="true" /> Sending...</>
+                        : <><PaperPlaneTilt size={16} aria-hidden="true" /> Send test alert</>}
                     </button>
                     <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                       Save first: the test uses the stored webhook.
@@ -1128,7 +1128,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
 
                 <fieldset style={card}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px' }}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
                     New monitor defaults
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
@@ -1174,8 +1174,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 </fieldset>
 
                 <fieldset style={{ ...card, border: `1px solid ${thresholdError ? 'var(--color-down)' : 'var(--border)'}` }}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 6px' }}>
-                    <Warning size={14} aria-hidden="true" /> Fleet alarm thresholds
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    <Warning size={16} aria-hidden="true" /> Fleet alarm thresholds
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
                     Applied to every monitor that has not set its own. Leave a field blank to disable
@@ -1193,8 +1193,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     )}
                   </div>
                   {thresholdError && (
-                    <div style={{ marginTop: 'var(--space-3)', fontSize: '12px', color: 'var(--color-down)', display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <WarningCircle size={14} aria-hidden="true" /> {thresholdError}
+                    <div style={{ marginTop: 'var(--space-3)', fontSize: '12px', color: 'var(--color-down)', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                      <WarningCircle size={16} aria-hidden="true" /> {thresholdError}
                     </div>
                   )}
                 </fieldset>
@@ -1228,22 +1228,22 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 {backupMsg && (
                   <div style={{
                     marginBottom: 'var(--space-4)',
-                    padding: '12px 14px',
+                    padding: '12px 16px',
                     borderRadius: 'var(--radius-sm)',
-                    fontSize: '13px',
+                    fontSize: '14px',
                     display: 'flex',
                     alignItems: 'flex-start',
-                    gap: '10px',
-                    background: backupMsg.type === 'success' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                    gap: '12px',
+                    background: backupMsg.type === 'success' ? 'rgba(var(--up-rgb), 0.1)' : 'rgba(var(--down-rgb), 0.1)',
                     color: backupMsg.type === 'success' ? 'var(--color-up, #22c55e)' : 'var(--color-down, #ef4444)',
-                    border: `1px solid ${backupMsg.type === 'success' ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)'}`,
+                    border: `1px solid ${backupMsg.type === 'success' ? 'rgba(var(--up-rgb), 0.2)' : 'rgba(var(--down-rgb), 0.2)'}`,
                   }}>
-                    {backupMsg.type === 'success' ? <CheckCircle size={18} style={{ flexShrink: 0, marginTop: '1px' }} /> : <WarningCircle size={18} style={{ flexShrink: 0, marginTop: '1px' }} />}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    {backupMsg.type === 'success' ? <CheckCircle size={20} style={{ flexShrink: 0, marginTop: '1px' }} /> : <WarningCircle size={20} style={{ flexShrink: 0, marginTop: '1px' }} />}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       <span>{backupMsg.text}</span>
                       {backupMsg.type === 'success' && (
-                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                          Press <kbd style={{ background: 'var(--surface)', padding: '1px 5px', borderRadius: '3px', border: '1px solid var(--border)', fontSize: '10px' }}>Ctrl + J</kbd> (or <kbd style={{ background: 'var(--surface)', padding: '1px 5px', borderRadius: '3px', border: '1px solid var(--border)', fontSize: '10px' }}>Cmd + Option + L</kbd>) in your browser to view the saved file.
+                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                          Press <kbd style={{ background: 'var(--surface)', padding: '0px 4px', borderRadius: '4px', border: '1px solid var(--border)', fontSize: '12px' }}>Ctrl + J</kbd> (or <kbd style={{ background: 'var(--surface)', padding: '0px 4px', borderRadius: '4px', border: '1px solid var(--border)', fontSize: '12px' }}>Cmd + Option + L</kbd>) in your browser to view the saved file.
                         </span>
                       )}
                     </div>
@@ -1261,7 +1261,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                       Export Instance Data
                     </legend>
-                    <p style={{ margin: '0 0 var(--space-3)', fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <p style={{ margin: '0 0 var(--space-3)', fontSize: '14px', color: 'var(--text-secondary)' }}>
                       Export all targets, notification channels, status pages, and system settings into a portable, database-agnostic JSON file.
                     </p>
                     <div style={{
@@ -1276,7 +1276,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       fontSize: '12px',
                       color: 'var(--text-secondary)'
                     }}>
-                      <Info size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <Info size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
                       <span>
                         <strong>Save Destination:</strong> Automatically saved to your local computer's <strong>Downloads</strong> folder as <code>snoomp-backup-YYYY-MM-DD.json</code>.
                       </span>
@@ -1289,7 +1289,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: '8px',
-                        padding: '9px 16px',
+                        padding: '8px 16px',
                         borderRadius: 'var(--radius-sm)',
                         background: 'var(--surface)',
                         border: '1px solid var(--border)',
@@ -1314,13 +1314,13 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                       Import / Restore Data
                     </legend>
-                    <p style={{ margin: '0 0 var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                    <p style={{ margin: '0 0 var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)' }}>
                       Restore instance configuration from an exported JSON file. Choose between merging with existing data or completely replacing all configurations.
                     </p>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                       <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>
                           Backup File (.json)
                         </label>
                         <input
@@ -1337,7 +1337,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             background: 'var(--surface)',
                             border: '1px solid var(--border)',
                             borderRadius: 'var(--radius-sm)',
-                            padding: '6px 10px',
+                            padding: '8px 12px',
                             width: '100%',
                             boxSizing: 'border-box',
                           }}
@@ -1345,11 +1345,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       </div>
 
                       <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '6px' }}>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>
                           Restore Mode
                         </label>
                         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
                             <input
                               type="radio"
                               name="restoreMode"
@@ -1359,7 +1359,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             />
                             <span><strong>Merge</strong> (Upsert without deleting other items)</span>
                           </label>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', cursor: 'pointer' }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
                             <input
                               type="radio"
                               name="restoreMode"
@@ -1381,7 +1381,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: '8px',
-                            padding: '9px 16px',
+                            padding: '8px 16px',
                             borderRadius: 'var(--radius-sm)',
                             background: importMode === 'replace' ? 'var(--color-down, #ef4444)' : 'var(--accent)',
                             border: 'none',
@@ -1421,18 +1421,18 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      gap: '8px',
                       fontSize: '12px',
-                      background: 'rgba(255, 255, 255, 0.06)',
+                      background: 'rgba(var(--overlay-rgb), 0.06)',
                       color: 'var(--text-primary)',
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius-sm)',
-                      padding: '7px 14px',
+                      padding: '8px 16px',
                       cursor: checkingUpdates ? 'not-allowed' : 'pointer',
                       fontWeight: 600
                     }}
                   >
-                    <ArrowsClockwise size={14} className={checkingUpdates ? 'spin' : ''} />
+                    <ArrowsClockwise size={16} className={checkingUpdates ? 'spin' : ''} />
                     {checkingUpdates ? 'Checking...' : 'Check for Updates'}
                   </button>
                 </div>
@@ -1449,38 +1449,38 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     border: '1px dashed var(--border)',
                     borderRadius: 'var(--radius-md)'
                   }}>
-                    <CircleNotch size={24} className="spin" style={{ color: 'var(--accent)' }} />
+                    <CircleNotch size={24} className="spin" style={{ color: 'var(--accent-text)' }} />
                     <div style={{ fontSize: '14px' }}>Checking GitHub releases repository...</div>
                   </div>
                 ) : updateError && !updateData ? (
                   <div style={{
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.25)',
+                    background: 'rgba(var(--down-rgb), 0.08)',
+                    border: '1px solid rgba(var(--down-rgb), 0.25)',
                     borderRadius: 'var(--radius-md)',
                     padding: '16px',
                     display: 'flex',
                     alignItems: 'flex-start',
                     gap: '12px'
                   }}>
-                    <Warning size={20} style={{ color: '#ef4444', flexShrink: 0, marginTop: '2px' }} />
+                    <Warning size={20} style={{ color: 'var(--down)', flexShrink: 0, marginTop: '4px' }} />
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: '14px', color: '#ef4444' }}>Unable to verify updates</div>
+                      <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--down)' }}>Unable to verify updates</div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{updateError}</div>
                     </div>
                   </div>
                 ) : updateData ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     {updateData.has_update ? (
                       <div style={{
-                        background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.12), rgba(99, 102, 241, 0.08))',
-                        border: '1px solid rgba(56, 189, 248, 0.3)',
+                        background: 'linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.08))',
+                        border: '1px solid rgba(var(--accent-rgb), 0.3)',
                         borderRadius: 'var(--radius-md)',
                         padding: '16px',
                         display: 'flex',
                         alignItems: 'flex-start',
-                        gap: '14px'
+                        gap: '16px'
                       }}>
-                        <ArrowCircleUp size={24} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: '2px' }} />
+                        <ArrowCircleUp size={24} style={{ color: 'var(--accent-text)', flexShrink: 0, marginTop: '4px' }} />
                         <div style={{ flex: 1 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
@@ -1488,39 +1488,38 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             </span>
                             <span style={{
                               fontSize: '12px',
-                              background: 'rgba(56, 189, 248, 0.2)',
-                              color: 'var(--accent)',
-                              padding: '2px 8px',
-                              borderRadius: '10px',
+                              background: 'rgba(var(--accent-rgb), 0.2)',
+                              color: 'var(--accent-text)',
+                              padding: '4px 8px',
+                              borderRadius: '12px',
                               fontWeight: 600
                             }}>
                               Current: v{updateData.current_version}
                             </span>
                           </div>
                           {updateData.release_name && (
-                            <div style={{ fontSize: '14px', color: 'var(--text-primary)', marginTop: '6px', fontWeight: 500 }}>
+                            <div style={{ fontSize: '14px', color: 'var(--text-primary)', marginTop: '8px', fontWeight: 500 }}>
                               {updateData.release_name}
                             </div>
                           )}
                           {updateData.release_notes && (
                             <div style={{
-                              marginTop: '10px',
+                              marginTop: '8px',
                               fontSize: '12px',
                               color: 'var(--text-muted)',
                               maxHeight: '120px',
                               overflowY: 'auto',
                               whiteSpace: 'pre-wrap',
-                              background: 'rgba(0, 0, 0, 0.25)',
-                              padding: '10px 12px',
+                              background: 'var(--surface-sunken)',
+                              padding: '8px 12px',
                               borderRadius: 'var(--radius-sm)',
-                              lineHeight: '1.45',
                               border: '1px solid var(--border)'
                             }}>
                               {updateData.release_notes}
                             </div>
                           )}
                           {updateData.html_url && (
-                            <div style={{ marginTop: '10px' }}>
+                            <div style={{ marginTop: '8px' }}>
                               <a
                                 href={updateData.html_url}
                                 target="_blank"
@@ -1530,7 +1529,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                                   alignItems: 'center',
                                   gap: '4px',
                                   fontSize: '12px',
-                                  color: 'var(--accent)',
+                                  color: 'var(--accent-text)',
                                   textDecoration: 'none'
                                 }}
                               >
@@ -1542,20 +1541,20 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       </div>
                     ) : (
                       <div style={{
-                        background: 'rgba(34, 197, 94, 0.08)',
-                        border: '1px solid rgba(34, 197, 94, 0.25)',
+                        background: 'rgba(var(--up-rgb), 0.08)',
+                        border: '1px solid rgba(var(--up-rgb), 0.25)',
                         borderRadius: 'var(--radius-md)',
                         padding: '16px',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '14px'
+                        gap: '16px'
                       }}>
-                        <CheckCircle size={24} style={{ color: '#22c55e', flexShrink: 0 }} />
+                        <CheckCircle size={24} style={{ color: 'var(--up)', flexShrink: 0 }} />
                         <div>
-                          <div style={{ fontWeight: 600, fontSize: '14px', color: '#22c55e' }}>
+                          <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--up)' }}>
                             Snoomp is up to date
                           </div>
-                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                             You are running the latest version (v{updateData.current_version}).
                           </div>
                         </div>
@@ -1564,10 +1563,10 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
                     {/* Upgrade Instructions Box */}
                     <div style={{
-                      background: 'var(--bg-elevated, rgba(255, 255, 255, 0.02))',
+                      background: 'var(--bg-elevated, rgba(var(--overlay-rgb), 0.02))',
                       border: '1px solid var(--border)',
                       borderRadius: 'var(--radius-md)',
-                      padding: '14px',
+                      padding: '16px',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: '12px'
@@ -1577,9 +1576,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       </div>
 
                       {/* Docker Command */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                             <TerminalWindow size={12} /> Standard Docker Stack:
                           </span>
                           <button
@@ -1595,12 +1594,12 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                               alignItems: 'center',
                               gap: '4px',
                               fontSize: '12px',
-                              background: copiedDockerCmd ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.06)',
-                              color: copiedDockerCmd ? '#22c55e' : 'var(--text-primary)',
+                              background: copiedDockerCmd ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                              color: copiedDockerCmd ? 'var(--up)' : 'var(--text-primary)',
                               border: '1px solid',
-                              borderColor: copiedDockerCmd ? 'rgba(34, 197, 94, 0.4)' : 'var(--border)',
+                              borderColor: copiedDockerCmd ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
                               borderRadius: '4px',
-                              padding: '2px 8px',
+                              padding: '4px 8px',
                               cursor: 'pointer'
                             }}
                           >
@@ -1611,9 +1610,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         <code style={{
                           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                           fontSize: '12px',
-                          color: 'var(--accent)',
-                          background: 'rgba(0, 0, 0, 0.3)',
-                          padding: '6px 8px',
+                          color: 'var(--accent-text)',
+                          background: 'var(--surface-sunken)',
+                          padding: '8px 8px',
                           borderRadius: '4px',
                           userSelect: 'all',
                           overflowX: 'auto',
@@ -1624,9 +1623,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       </div>
 
                       {/* Turnkey Installer Command */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
                             <TerminalWindow size={12} /> Turnkey Linux Bootstrap:
                           </span>
                           <button
@@ -1642,12 +1641,12 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                               alignItems: 'center',
                               gap: '4px',
                               fontSize: '12px',
-                              background: copiedInstallerCmd ? 'rgba(34, 197, 94, 0.15)' : 'rgba(255, 255, 255, 0.06)',
-                              color: copiedInstallerCmd ? '#22c55e' : 'var(--text-primary)',
+                              background: copiedInstallerCmd ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                              color: copiedInstallerCmd ? 'var(--up)' : 'var(--text-primary)',
                               border: '1px solid',
-                              borderColor: copiedInstallerCmd ? 'rgba(34, 197, 94, 0.4)' : 'var(--border)',
+                              borderColor: copiedInstallerCmd ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
                               borderRadius: '4px',
-                              padding: '2px 8px',
+                              padding: '4px 8px',
                               cursor: 'pointer'
                             }}
                           >
@@ -1658,9 +1657,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         <code style={{
                           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                           fontSize: '12px',
-                          color: 'var(--accent)',
-                          background: 'rgba(0, 0, 0, 0.3)',
-                          padding: '6px 8px',
+                          color: 'var(--accent-text)',
+                          background: 'var(--surface-sunken)',
+                          padding: '8px 8px',
                           borderRadius: '4px',
                           userSelect: 'all',
                           overflowX: 'auto',
@@ -1675,7 +1674,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
                 {/* Open Source & Icon Attribution */}
                 <div style={{
-                  padding: '12px 14px',
+                  padding: '12px 16px',
                   background: 'var(--bg-elevated)',
                   border: '1px solid var(--border)',
                   borderRadius: 'var(--radius-md)',
@@ -1688,7 +1687,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   gap: '8px'
                 }}>
                   <span>Icon attribution: <strong>Phosphor Icons</strong> (MIT License) &amp; <strong>Iconamoon</strong> by Denis Sazonov (CC-BY-4.0).</span>
-                  <a href="https://iconamoon.com" target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', textDecoration: 'none' }}>
+                  <a href="https://iconamoon.com" target="_blank" rel="noreferrer" style={{ color: 'var(--accent-text)', textDecoration: 'none' }}>
                     iconamoon.com &rarr;
                   </a>
                 </div>
@@ -1699,7 +1698,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', alignItems: 'center' }}>
               {loading && <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginRight: 'auto' }}>Loading...</span>}
               <button type="button" onClick={onClose}
-                style={{ padding: '11px 18px', borderRadius: 'var(--radius-sm)', background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}>
+                style={{ padding: '12px 16px', borderRadius: 'var(--radius-sm)', background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}>
                 {canEdit ? 'Cancel' : 'Close'}
               </button>
               {canEdit && activeTab !== 'account' && activeTab !== 'tags' && activeTab !== 'backup' && activeTab !== 'updates' && (
@@ -1709,12 +1708,12 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                      a disabled button gives no clue why it is disabled. */
                   aria-disabled={saving || Boolean(blockingError)}
                   style={{
-                    padding: '11px 22px', borderRadius: 'var(--radius-sm)',
+                    padding: '12px 24px', borderRadius: 'var(--radius-sm)',
                     background: blockingError ? 'var(--surface-raised)' : 'var(--accent)',
                     border: blockingError ? '1px solid var(--border)' : 'none',
                     color: blockingError ? 'var(--text-muted)' : '#fff',
                     cursor: saving ? 'wait' : 'pointer',
-                    fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px',
+                    fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px',
                   }}
                 >
                   {saving

@@ -89,19 +89,19 @@ export default class ErrorBoundary extends React.Component<Props, State> {
             maxWidth: '640px',
             width: '100%',
             background: 'var(--bg-elevated, #181a24)',
-            border: '1px solid var(--border, rgba(255,255,255,0.12))',
+            border: '1px solid var(--border, rgba(var(--overlay-rgb), 0.12))',
             borderRadius: '16px',
             padding: '28px 32px',
           }}
         >
           <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>Snoomp stopped rendering</h1>
 
-          <p style={{ margin: '10px 0 0', fontSize: '14px', lineHeight: 1.6, color: 'var(--text-secondary, #8b92aa)' }}>
+          <p style={{ margin: '8px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
             The interface hit an error it could not recover from. Monitoring is unaffected: checks keep
             running on the server, and no data was lost.
           </p>
 
-          <p style={{ margin: '14px 0 0', fontSize: '14px', lineHeight: 1.6, color: 'var(--text-secondary, #8b92aa)' }}>
+          <p style={{ margin: '12px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
             Reload first. If it happens again straight away, the deployed frontend is likely out of date.
             Replace <code style={{ fontFamily: 'var(--font-mono, monospace)' }}>frontend/dist</code> next to
             the server executable and restart it.
@@ -109,16 +109,15 @@ export default class ErrorBoundary extends React.Component<Props, State> {
 
           <pre
             style={{
-              margin: '18px 0 0',
-              padding: '12px 14px',
+              margin: '16px 0 0',
+              padding: '12px 16px',
               maxHeight: '180px',
               overflow: 'auto',
               background: 'var(--bg-void, #08090d)',
-              border: '1px solid var(--border, rgba(255,255,255,0.12))',
+              border: '1px solid var(--border, rgba(var(--overlay-rgb), 0.12))',
               borderRadius: '8px',
               fontFamily: 'var(--font-mono, monospace)',
-              fontSize: '11.5px',
-              lineHeight: 1.5,
+              fontSize: '12px',
               color: 'var(--color-down, #f85149)',
               whiteSpace: 'pre-wrap',
               wordBreak: 'break-word',
@@ -127,7 +126,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
             {error.name}: {error.message}
           </pre>
 
-          <div style={{ display: 'flex', gap: '10px', marginTop: '20px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
             <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
               Reload Snoomp
             </button>

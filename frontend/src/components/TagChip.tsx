@@ -162,7 +162,7 @@ export const TagChip: React.FC<TagChipProps> = ({
     fontSize: '12px',
     fontWeight: 500,
     lineHeight: '22px',
-    borderRadius: '6px',
+    borderRadius: '8px',
     border: `1px solid ${colorDef.border}`,
     backgroundColor: colorDef.bg,
     color: colorDef.text,
@@ -191,7 +191,7 @@ export const TagChip: React.FC<TagChipProps> = ({
         padding: 0,
         display: 'inline-flex',
         alignItems: 'center',
-        fontSize: '11px',
+        fontSize: '12px',
         opacity: 0.7,
         marginLeft: '4px'
       }}

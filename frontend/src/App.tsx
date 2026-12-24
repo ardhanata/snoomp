@@ -4,7 +4,7 @@ import './styles/dashboard.css';
 import './styles/toast.css';
 import PublicStatusPage from './components/PublicStatusPage';
 import Dialog from './components/Dialog';
-import { SnoompLogo } from './components/SnoompLogo';
+import { SnoompLogo, SnoompLoader } from './components/SnoompLogo';
 import type { SlaTrend } from './components/ExecutiveDashboard';
 import MonitorRow from './components/MonitorRow';
 import IconButton from './components/IconButton';
@@ -67,8 +67,8 @@ const LatencyChart = React.lazy(() =>
 
 /* Reserves the chart's height so the detail pane doesn't jump while the chunk loads. */
 const ChartSkeleton = ({ height = 190 }: { height?: number }) => (
-  <div style={{ height, display: 'grid', placeItems: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-    Loading chart…
+  <div style={{ height, display: 'grid', placeItems: 'center' }}>
+    <SnoompLoader label="Loading chart…" />
   </div>
 );
 
@@ -1652,10 +1652,9 @@ function App() {
 
     return (
       <div className="signin-screen">
-        {/* Header: SnoompLogo mark (34x22px) and wordmark "snoomp" 20px/800 */}
+        <div className="signin-panel">
         <header className="signin-header">
-          <SnoompLogo size={34} showText={false} color="currentColor" />
-          <span className="signin-header-wordmark">snoomp</span>
+          <SnoompLogo variant="full" width={200} />
         </header>
 
         {/* Form Column: max-width 400px, left-aligned at 48px from edge */}
@@ -1967,9 +1966,15 @@ function App() {
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
           </button>
         </footer>
+        </div>
+
+        {/* data-theme keeps the logo in its dark-background colours */}
+        <div className="signin-art" data-theme="dark" aria-hidden="true">
+          <SnoompLogo width={1000} />
+        </div>
       </div>
     );
   }
@@ -1977,7 +1982,7 @@ function App() {
   return (
     <div className="app-root" style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
       {/* Accessible high-contrast skip link in both dark and light themes (WCAG 1.4.3) */}
-      <a href="#main-content" style={{ position: 'absolute', top: '-999px', left: '12px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '2px solid var(--accent)', padding: '8px 14px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '14px', zIndex: 10000, boxShadow: '0 4px 12px var(--shadow)' }} onFocus={e => e.currentTarget.style.top = '12px'} onBlur={e => e.currentTarget.style.top = '-999px'}>Skip to main content</a>
+      <a href="#main-content" style={{ position: 'absolute', top: '-1000px', left: '12px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '2px solid var(--accent)', padding: '8px 16px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '14px', zIndex: 10000, boxShadow: '0 4px 12px var(--shadow)' }} onFocus={e => e.currentTarget.style.top = '12px'} onBlur={e => e.currentTarget.style.top = '-999px'}>Skip to main content</a>
       {toastMsg && (
         <div role="status" aria-live="polite" className="toast-notification">
           {toastMsg}
@@ -2000,7 +2005,7 @@ function App() {
             aria-controls="sidebar-nav"
             onClick={() => setSidebarOpen(o => !o)}
           >
-            {sidebarOpen ? <X size={18} aria-hidden="true" /> : <List size={18} aria-hidden="true" />}
+            {sidebarOpen ? <X size={20} aria-hidden="true" /> : <List size={20} aria-hidden="true" />}
           </button>
         )}
 
@@ -2009,19 +2014,15 @@ function App() {
           href="#"
           className="navbar-logo"
           aria-label="Snoomp Dashboard Home"
-          style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none' }}
           onClick={(e) => { e.preventDefault(); setSelectedMonitor(null); setView('dashboard'); }}
         >
-          <SnoompLogo size={34} showText={false} color="var(--accent)" />
-          <span style={{ fontFamily: 'var(--font-header)', fontSize: '20px', fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--text)' }}>
-            snoomp
-          </span>
+          <SnoompLogo variant="ui" width={128} className="is-ui" />
+          <SnoompLogo width={44} className="is-mark" />
         </a>
 
         <div className="navbar-spacer" />
 
-        <div className="navbar-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {/* Nav links: Cockpit, Executive summary, Status pages, HCP storage */}
+        <div className="nav-links">
           <button
             type="button"
             className={`top-nav-link ${view === 'dashboard' && !selectedMonitor ? 'active' : ''}`}
@@ -2054,9 +2055,12 @@ function App() {
           >
             HCP storage
           </button>
+        </div>
+
+        <div className="navbar-actions">
 
           {/* Static Live dot indicator */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginLeft: '4px', marginRight: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginLeft: '4px', marginRight: '4px' }}>
             <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--up)' }} aria-hidden="true" />
             <span>Live</span>
           </div>
@@ -2069,7 +2073,7 @@ function App() {
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             style={{ marginRight: '8px' }}
           >
-            {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
           </button>
 
           {/* User avatar */}
@@ -2104,22 +2108,22 @@ function App() {
               }}>
                 <button
                   onClick={() => { setShowProfileMenu(false); setShowPreferencesModal(true); }}
-                  style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+                  style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '14px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(var(--overlay-rgb), 0.05)'}
                   onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                 >
-                  <Sliders size={14} /> User Preferences
+                  <Sliders size={16} /> User Preferences
                 </button>
                 <button
                   onClick={() => { setShowProfileMenu(false); setShowUpdateModal(true); }}
-                  style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
+                  style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '14px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(var(--overlay-rgb), 0.05)'}
                   onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                 >
-                  <ArrowCircleUp size={14} style={{ color: hasUpdate ? 'var(--accent)' : 'inherit' }} />
+                  <ArrowCircleUp size={16} style={{ color: hasUpdate ? 'var(--accent-text)' : 'inherit' }} />
                   <span>Check for Updates</span>
                   {hasUpdate && (
-                    <span style={{ marginLeft: 'auto', background: 'var(--accent)', color: 'var(--panel)', fontSize: '12px', fontWeight: 700, padding: '1px 6px', borderRadius: '8px' }}>
+                    <span style={{ marginLeft: 'auto', background: 'var(--accent)', color: 'var(--panel)', fontSize: '12px', fontWeight: 700, padding: '0px 8px', borderRadius: '8px' }}>
                       NEW
                     </span>
                   )}
@@ -2127,8 +2131,8 @@ function App() {
                 <div style={{ height: '1px', background: 'var(--border)', margin: '4px 0' }} />
                 <button
                   onClick={() => { setShowProfileMenu(false); handleLogout(); }}
-                  style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '13px', color: 'var(--color-down)' }}
-                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(237, 66, 69, 0.1)'}
+                  style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '14px', color: 'var(--color-down)' }}
+                  onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(var(--down-rgb), 0.1)'}
                   onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                 >
                   Log Out
@@ -2140,8 +2144,8 @@ function App() {
       </nav>
 
       {stats.monitoring?.running === false && (
-        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 20px', background: 'var(--panel)', borderBottom: '2px solid var(--color-down)', color: 'var(--text)', fontSize: '13px' }}>
-          <Warning size={18} weight="fill" style={{ color: 'var(--color-down)', flexShrink: 0 }} aria-hidden="true" />
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 20px', background: 'var(--panel)', borderBottom: '2px solid var(--color-down)', color: 'var(--text)', fontSize: '14px' }}>
+          <Warning size={20} weight="fill" style={{ color: 'var(--color-down)', flexShrink: 0 }} aria-hidden="true" />
           <span>
             <strong>Snoomp has stopped checking.</strong>{' '}
             {stats.monitoring.last_check
@@ -2157,8 +2161,7 @@ function App() {
          ───────────────────────────────────── */}
       {initialLoading ? (
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px' }}>
-          <div style={{ width: '40px', height: '40px', border: '3px solid var(--border)', borderTopColor: 'var(--accent)', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-          <div style={{ color: 'var(--text-muted)', fontSize: '14px', fontWeight: 500 }}>Initializing dashboard…</div>
+          <SnoompLoader label="Initializing dashboard…" width={96} />
         </div>
       ) : (
         <div className="app-layout">
@@ -2183,14 +2186,14 @@ function App() {
                       background: 'var(--accent)',
                       color: 'var(--btn-primary-text)',
                       border: 'none',
-                      borderRadius: '6px',
+                      borderRadius: '8px',
                       fontWeight: 600,
                       fontSize: '14px',
                       cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: '6px'
+                      gap: '8px'
                     }}
                     onClick={() => { setEditingMonitor(null); setIsModalOpen(true); setView('dashboard'); }}
                   >
@@ -2202,7 +2205,7 @@ function App() {
               {/* Search */}
               <div style={{ padding: '0 var(--sidebar-gutter)', marginBottom: '8px' }}>
                 <div style={{ position: 'relative', width: '100%' }}>
-                  <MagnifyingGlass size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', pointerEvents: 'none' }} />
+                  <MagnifyingGlass size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)', pointerEvents: 'none' }} />
                   <input
                     type="search"
                     aria-label="Search monitors"
@@ -2214,10 +2217,10 @@ function App() {
                       height: '36px',
                       background: 'var(--panel)',
                       border: '1px solid var(--field)',
-                      borderRadius: '6px',
+                      borderRadius: '8px',
                       paddingLeft: '32px',
-                      paddingRight: '10px',
-                      fontSize: '13px',
+                      paddingRight: '12px',
+                      fontSize: '14px',
                       color: 'var(--text)',
                       outline: 'none',
                       boxSizing: 'border-box'
@@ -2252,7 +2255,7 @@ function App() {
               </div>
 
               {/* Sidebar filters: one row with Filters disclosure and Group by select */}
-              <div style={{ padding: '0 var(--sidebar-gutter)', marginBottom: '10px' }}>
+              <div style={{ padding: '0 var(--sidebar-gutter)', marginBottom: '8px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                   <button
                     type="button"
@@ -2263,11 +2266,11 @@ function App() {
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      gap: '8px',
                       background: 'transparent',
                       border: 'none',
                       color: 'var(--text)',
-                      fontSize: '13px',
+                      fontSize: '14px',
                       fontWeight: 500,
                       cursor: 'pointer',
                       padding: '4px 0'
@@ -2282,13 +2285,13 @@ function App() {
                     />
                     <span>Filters</span>
                     {activeFilterCount > 0 && (
-                      <span style={{ fontSize: '11px', background: 'var(--panel2)', color: 'var(--accent-text)', padding: '1px 6px', borderRadius: '10px', fontWeight: 600 }}>
+                      <span style={{ fontSize: '12px', background: 'var(--panel2)', color: 'var(--accent-text)', padding: '0px 8px', borderRadius: '12px', fontWeight: 600 }}>
                         {activeFilterCount}
                       </span>
                     )}
                   </button>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <label htmlFor="sidebar-group-by-select" style={{ fontSize: '12px', color: 'var(--muted)', whiteSpace: 'nowrap' }}>
                       Group by
                     </label>
@@ -2304,9 +2307,10 @@ function App() {
                       style={{
                         width: 'auto',
                         flexShrink: 0,
-                        padding: '3px 8px',
+                        minHeight: '32px',
+                        padding: '4px 8px',
                         fontSize: '12px',
-                        borderRadius: '6px',
+                        borderRadius: '8px',
                         background: 'var(--panel)',
                         border: '1px solid var(--field)',
                         color: 'var(--text)'
@@ -2320,9 +2324,9 @@ function App() {
                 </div>
 
                 {filtersOpen && (
-                  <div id="sidebar-filter-panel" style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '10px', padding: '10px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '6px' }}>
+                  <div id="sidebar-filter-panel" style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '8px' }}>
                     <div>
-                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '6px' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                         System or application group
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -2331,7 +2335,7 @@ function App() {
                           className={`filter-chip ${!selectedGroupTag ? 'active' : ''}`}
                           onClick={() => setSelectedGroupTag(null)}
                           aria-pressed={!selectedGroupTag}
-                          style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--border)', background: !selectedGroupTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+                          style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedGroupTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
                         >
                           All systems
                         </button>
@@ -2349,7 +2353,7 @@ function App() {
                     </div>
 
                     <div>
-                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '6px' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                         Environment
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -2358,7 +2362,7 @@ function App() {
                           className={`filter-chip ${!selectedEnvTag ? 'active' : ''}`}
                           onClick={() => setSelectedEnvTag(null)}
                           aria-pressed={!selectedEnvTag}
-                          style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--border)', background: !selectedEnvTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+                          style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedEnvTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
                         >
                           All environments
                         </button>
@@ -2376,7 +2380,7 @@ function App() {
                     </div>
 
                     <div>
-                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '6px' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                         Site
                       </div>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
@@ -2385,7 +2389,7 @@ function App() {
                           className={`filter-chip ${!selectedSiteTag ? 'active' : ''}`}
                           onClick={() => setSelectedSiteTag(null)}
                           aria-pressed={!selectedSiteTag}
-                          style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '6px', border: '1px solid var(--border)', background: !selectedSiteTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+                          style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedSiteTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
                         >
                           All sites
                         </button>
@@ -2407,15 +2411,15 @@ function App() {
 
               {/* Batch Action Bar */}
               {isBatchMode && (
-                <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--accent-glow)', padding: '11px 12px', borderRadius: '11px', margin: '8px 12px 4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--accent-glow)', padding: '12px 12px', borderRadius: '12px', margin: '8px 12px 4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent)' }}>
+                    <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent-text)' }}>
                       {selectedMonitorIds.length} Selected
                     </span>
                     <button
                       type="button"
                       className="secondary"
-                      style={{ fontSize: '12px', padding: '2px 8px' }}
+                      style={{ fontSize: '12px', padding: '4px 8px' }}
                       onClick={() => {
                         if (selectedMonitorIds.length === filteredMonitors.length && filteredMonitors.length > 0) {
                           setSelectedMonitorIds([]);
@@ -2429,25 +2433,25 @@ function App() {
                   </div>
 
                   {selectedMonitorIds.length > 0 && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                       <button
                         type="button"
                         onClick={() => setIsBatchEditModalOpen(true)}
-                        style={{ fontSize: '12px', padding: '6px 8px', background: 'var(--accent-dim)', color: 'var(--accent)', border: '1px solid var(--accent-glow)', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                        style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--accent-dim)', color: 'var(--accent-text)', border: '1px solid var(--accent-glow)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                       >
                         <PencilSimple size={12} /> Batch Edit
                       </button>
                       <button
                         type="button"
                         onClick={handleBatchToggleEnabled}
-                        style={{ fontSize: '12px', padding: '6px 8px', background: 'var(--surface-raised)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                        style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--surface-raised)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                       >
                         <Power size={12} /> Enable/Disable
                       </button>
                       <button
                         type="button"
                         onClick={handleBatchDelete}
-                        style={{ fontSize: '12px', padding: '6px 8px', background: 'var(--color-down-glow)', color: 'var(--color-down)', border: '1px solid var(--border)', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', gridColumn: 'span 2', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                        style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--color-down-glow)', color: 'var(--color-down)', border: '1px solid var(--border)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', gridColumn: 'span 2', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                       >
                         <Trash size={12} /> Delete Selected ({selectedMonitorIds.length})
                       </button>
@@ -2469,11 +2473,11 @@ function App() {
                             onClick={clearAllFilters}
                             style={{
                               fontSize: '12px',
-                              padding: '4px 11px',
-                              borderRadius: '6px',
+                              padding: '4px 12px',
+                              borderRadius: '8px',
                               background: 'var(--bg-elevated)',
                               border: '1px solid var(--border)',
-                              color: 'var(--accent)',
+                              color: 'var(--accent-text)',
                               cursor: 'pointer'
                             }}
                           >
@@ -2550,7 +2554,7 @@ function App() {
                           aria-label={`Toggle ${groupName} group`}
                         >
                           <div className={`group-header-title ${isCollapsed ? 'collapsed' : ''}`}>
-                            <CaretDown size={11} />
+                            <CaretDown size={12} />
                             <span>{groupName}</span>
                           </div>
                           <span className="group-count-badge">
@@ -2578,14 +2582,15 @@ function App() {
                   style={{
                     background: hasUpdate ? 'var(--accent-dim)' : 'var(--bg-elevated)',
                     border: `1px solid ${hasUpdate ? 'var(--accent)' : 'var(--border)'}`,
-                    padding: '2px 8px',
+                    minHeight: '28px',
+                    padding: '4px 8px',
                     borderRadius: '12px',
                     fontWeight: 600,
-                    color: 'var(--accent)',
+                    color: 'var(--accent-text)',
                     cursor: 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '5px',
+                    gap: '4px',
                     transition: 'all 0.15s ease'
                   }}
                   onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--accent)'; }}
@@ -2594,8 +2599,8 @@ function App() {
                   {hasUpdate && (
                     <span
                       style={{
-                        width: '6px',
-                        height: '6px',
+                        width: '8px',
+                        height: '8px',
                         borderRadius: '50%',
                         background: 'var(--accent)',
                         boxShadow: '0 0 6px var(--accent)'
@@ -2603,7 +2608,7 @@ function App() {
                     />
                   )}
                   <span>{appVersion}</span>
-                  {hasUpdate && <span style={{ fontSize: '10px', opacity: 0.9 }}>• Update</span>}
+                  {hasUpdate && <span style={{ fontSize: '12px', opacity: 0.9 }}>• Update</span>}
                 </button>
               </div>
             </aside>
@@ -2641,7 +2646,7 @@ function App() {
                 <div className="status-pages-header">
                   <div>
                     <h2>Status Pages</h2>
-                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       Create public-facing status pages for your monitors
                     </p>
                   </div>
@@ -2649,14 +2654,14 @@ function App() {
                     <button
                       className="secondary"
                       onClick={() => getPdf('/api/reports/fleet.pdf', 'statusPages')}
-                      style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
                     >
-                      <Printer size={14} aria-hidden="true" />
+                      <Printer size={16} aria-hidden="true" />
                       {downloadingPdf === 'statusPages' ? 'Building PDF…' : 'Download PDF'}
                     </button>
                     {role !== 'viewer' && (
-                      <button onClick={() => openSpModal()}>
-                        <Plus size={14} /> New Status Page
+                      <button type="button" className="primary" onClick={() => openSpModal()}>
+                        <Plus size={16} /> New Status Page
                       </button>
                     )}
                   </div>
@@ -2671,7 +2676,7 @@ function App() {
                     <p>Create a public status page to share your system health with users, customers, or stakeholders (no login required).</p>
                     {role !== 'viewer' && (
                       <button onClick={() => openSpModal()} style={{ marginTop: '20px' }}>
-                        <Plus size={14} /> Create First Status Page
+                        <Plus size={16} /> Create First Status Page
                       </button>
                     )}
                   </div>
@@ -2681,7 +2686,7 @@ function App() {
                       <div key={page.id} className="sp-card">
                         <div className="sp-card-name">{page.name}</div>
                         <div className="sp-card-slug">
-                          <Globe size={10} />
+                          <Globe size={12} />
                           /status/{page.slug}
                         </div>
                         {page.description && (
@@ -2696,7 +2701,7 @@ function App() {
                             style={{ fontSize: '12px', color: 'var(--text-muted)' }}
                           />
                           <IconButton
-                            icon={copiedSlug === page.slug ? <Check size={13} /> : <Copy size={13} />}
+                            icon={copiedSlug === page.slug ? <Check size={16} /> : <Copy size={16} />}
                             variant={copiedSlug === page.slug ? 'success' : 'cyan'}
                             size="sm"
                             onClick={() => copyPublicUrl(page.slug)}
@@ -2704,7 +2709,7 @@ function App() {
                             aria-label="Copy public URL"
                           />
                           <IconButton
-                            icon={<ArrowSquareOut size={13} />}
+                            icon={<ArrowSquareOut size={16} />}
                             variant="cyan"
                             size="sm"
                             onClick={() => window.open(`/status/${page.slug}`, '_blank')}
@@ -2717,12 +2722,12 @@ function App() {
                           <span className="sp-monitor-count">
                             {page.monitor_ids.length} monitor{page.monitor_ids.length !== 1 ? 's' : ''}
                           </span>
-                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                             {page.is_public && <span className="sp-public-badge">Public</span>}
                             {role !== 'viewer' && (
                               <>
                                 <IconButton
-                                  icon={<PencilSimple size={13} />}
+                                  icon={<PencilSimple size={16} />}
                                   variant="accent"
                                   size="sm"
                                   onClick={() => openSpModal(page)}
@@ -2730,7 +2735,7 @@ function App() {
                                   aria-label="Edit Status Page"
                                 />
                                 <IconButton
-                                  icon={<Trash size={13} />}
+                                  icon={<Trash size={16} />}
                                   variant="danger"
                                   size="sm"
                                   onClick={() => handleDeleteStatusPage(page.id)}
@@ -2769,9 +2774,9 @@ function App() {
                             style={{
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: '6px',
-                              padding: '2px 8px',
-                              borderRadius: '6px',
+                              gap: '8px',
+                              padding: '4px 8px',
+                              borderRadius: '8px',
                               background: 'var(--panel2)',
                               border: '1px solid var(--border)',
                               fontSize: '12px',
@@ -2793,12 +2798,12 @@ function App() {
                           </div>
                         );
                       })()}
-                      <h1 style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text)', margin: 0, lineHeight: 1.2 }}>
+                      <h1 style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text)', margin: 0 }}>
                         {sm.name}
                       </h1>
                     </div>
                     {/* Meta line: host:port and latency in mono, then tag chips */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', flexWrap: 'wrap' }}>
                       <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--muted)' }}>
                         {sm.type?.toLowerCase().startsWith('http') ? (
                           <a
@@ -2819,7 +2824,7 @@ function App() {
                         )}
                       </div>
                       {sm.tags && sm.tags.length > 0 && (
-                        <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                           {normalizeTags(sm.tags).map((t: string) => (
                             <TagChip key={t} tag={t} isLight={theme === 'light'} tagColorsMap={instanceSettings.appearance?.tag_colors} />
                           ))}
@@ -2837,18 +2842,18 @@ function App() {
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '6px',
-                            padding: '6px 14px',
+                            gap: '8px',
+                            padding: '8px 16px',
                             fontSize: '14px',
                             fontWeight: 600,
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             height: '36px',
                             minHeight: '36px'
                           }}
                           onClick={() => handleRefreshMonitor(sm.id)}
                           title="Trigger immediate check"
                         >
-                          <Icon icon={ArrowsClockwise} size={14} />
+                          <Icon icon={ArrowsClockwise} size={16} />
                           <span>Check now</span>
                         </button>
 
@@ -2858,18 +2863,18 @@ function App() {
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: '6px',
-                            padding: '6px 14px',
+                            gap: '8px',
+                            padding: '8px 16px',
                             fontSize: '14px',
                             fontWeight: 500,
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             height: '36px',
                             minHeight: '36px'
                           }}
                           onClick={() => handleToggleMonitor(sm)}
                           title={sm.enabled ? 'Pause monitor' : 'Resume monitor'}
                         >
-                          <Icon icon={sm.enabled ? Pause : Play} size={14} />
+                          <Icon icon={sm.enabled ? Pause : Play} size={16} />
                           <span>{sm.enabled ? 'Pause' : 'Resume'}</span>
                         </button>
                       </>
@@ -2878,7 +2883,7 @@ function App() {
                     <div style={{ position: 'relative' }} ref={detailMenuRef}>
                       <IconButton
                         ref={detailMenuBtnRef}
-                        icon={<Icon icon={DotsThreeVertical} size={16} />}
+                        icon={<Icon icon={DotsThreeVertical} size={20} weight="bold" />}
                         variant="neutral"
                         size="md"
                         title="More actions"
@@ -2906,7 +2911,7 @@ function App() {
                               setTimeout(() => setShareState('idle'), 2500);
                             }}
                           >
-                            <Icon icon={shareState === 'copied' ? Check : Copy} size={14} />
+                            <Icon icon={shareState === 'copied' ? Check : Copy} size={16} />
                             <span>{shareState === 'copied' ? 'Link copied' : 'Copy link'}</span>
                           </button>
 
@@ -2919,7 +2924,7 @@ function App() {
                               handleGenerateReport(sm, 168);
                             }}
                           >
-                            <Icon icon={FileText} size={14} />
+                            <Icon icon={FileText} size={16} />
                             <span>Availability report (7 days)</span>
                           </button>
 
@@ -2932,7 +2937,7 @@ function App() {
                               handleGenerateUtilizationReport(sm, 168);
                             }}
                           >
-                            <Icon icon={Pulse} size={14} />
+                            <Icon icon={Pulse} size={16} />
                             <span>Utilization report (7 days)</span>
                           </button>
 
@@ -2948,7 +2953,7 @@ function App() {
                                   setIsModalOpen(true);
                                 }}
                               >
-                                <Icon icon={PencilSimple} size={14} />
+                                <Icon icon={PencilSimple} size={16} />
                                 <span>Edit monitor</span>
                               </button>
 
@@ -2964,7 +2969,7 @@ function App() {
                                   handleDeleteMonitor(sm.id);
                                 }}
                               >
-                                <Icon icon={Trash} size={14} />
+                                <Icon icon={Trash} size={16} />
                                 <span>Delete monitor</span>
                               </button>
                             </>
@@ -2993,7 +2998,7 @@ function App() {
                         className="heartbeat-timeline"
                         role="img"
                         aria-label={summaryText}
-                        style={{ display: 'flex', gap: '2px', height: '28px', width: '100%' }}
+                        style={{ display: 'flex', gap: '4px', height: '28px', width: '100%' }}
                       >
                         {heartbeats.map((hb: any, i: number) => (
                           <div
@@ -3020,18 +3025,18 @@ function App() {
                 {/* Host Resource Metrics (snmp, ssh, push) */}
                 {isHostMetricType && sm.metrics && (
                   <>
-                    <div className="system-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' }}>
+                    <div className="system-metrics-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '16px' }}>
                       {/* Resources panel */}
                       <div className="system-panel" style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px' }}>
                         <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: '0 0 16px 0' }}>Resources</h2>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                           {/* CPU Row */}
                           {(() => {
                             const pct = sm.metrics.cpu_percent ?? 0;
                             const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
                             return (
                               <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '6px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
                                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
                                     <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>CPU</span>
                                     {sm.metrics.cpu_cores != null && (
@@ -3050,7 +3055,7 @@ function App() {
                                   aria-valuemin={0}
                                   aria-valuemax={100}
                                   aria-label="CPU usage"
-                                  style={{ height: '6px', background: 'var(--track)', borderRadius: '3px', overflow: 'hidden' }}
+                                  style={{ height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
                                 >
                                   <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
                                 </div>
@@ -3064,7 +3069,7 @@ function App() {
                             const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
                             return (
                               <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '6px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
                                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
                                     <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Memory</span>
                                     {sm.metrics.ram_total_gb != null && (
@@ -3083,7 +3088,7 @@ function App() {
                                   aria-valuemin={0}
                                   aria-valuemax={100}
                                   aria-label="Memory usage"
-                                  style={{ height: '6px', background: 'var(--track)', borderRadius: '3px', overflow: 'hidden' }}
+                                  style={{ height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
                                 >
                                   <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
                                 </div>
@@ -3097,7 +3102,7 @@ function App() {
                             const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
                             return (
                               <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '6px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
                                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
                                     <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Disk</span>
                                     {sm.metrics.disk_total_gb != null && (
@@ -3116,7 +3121,7 @@ function App() {
                                   aria-valuemin={0}
                                   aria-valuemax={100}
                                   aria-label="Disk usage"
-                                  style={{ height: '6px', background: 'var(--track)', borderRadius: '3px', overflow: 'hidden' }}
+                                  style={{ height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
                                 >
                                   <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
                                 </div>
@@ -3132,7 +3137,7 @@ function App() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                           <div>
                             <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Uptime</div>
-                            <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '2px' }}>Since last reboot</div>
+                            <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>Since last reboot</div>
                           </div>
                           <div style={{ fontFamily: 'var(--font-mono)', fontSize: '14px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
                             {formatUptime(sm.metrics.uptime)}
@@ -3164,9 +3169,9 @@ function App() {
                               <table className="volumes-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
                                 <thead>
                                   <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--muted)' }}>
-                                    <th scope="col" style={{ padding: '6px 0', fontWeight: 500 }}>Mount</th>
-                                    <th scope="col" style={{ padding: '6px 12px', fontWeight: 500, width: '150px' }}>Used</th>
-                                    <th scope="col" style={{ padding: '6px 0', fontWeight: 500, textAlign: 'right', width: '70px' }}>Size</th>
+                                    <th scope="col" style={{ padding: '8px 0', fontWeight: 500 }}>Mount</th>
+                                    <th scope="col" style={{ padding: '8px 12px', fontWeight: 500, width: '152px' }}>Used</th>
+                                    <th scope="col" style={{ padding: '8px 0', fontWeight: 500, textAlign: 'right', width: '72px' }}>Size</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -3177,18 +3182,18 @@ function App() {
                                     return (
                                       <tr key={idx} style={{ borderBottom: idx < visibleDisks.length - 1 ? '1px solid var(--border)' : 'none' }}>
                                         <td style={{ padding: '8px 0', verticalAlign: 'middle' }}>
-                                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                             <span style={{ fontWeight: 600, color: 'var(--text)' }} title={dk.mount}>
                                               {dk.mount}
                                             </span>
                                             {isNfs && (
-                                              <span style={{ fontSize: '10px', background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--muted)', padding: '1px 5px', borderRadius: '4px', fontWeight: 500 }}>
+                                              <span style={{ fontSize: '12px', background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--muted)', padding: '0px 4px', borderRadius: '4px', fontWeight: 500 }}>
                                                 NFS
                                               </span>
                                             )}
                                           </div>
                                           {dk.filesystem && (
-                                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--muted)', marginTop: '2px', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={dk.filesystem}>
+                                            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--muted)', marginTop: '4px', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={dk.filesystem}>
                                               {dk.filesystem}
                                             </div>
                                           )}
@@ -3201,7 +3206,7 @@ function App() {
                                               aria-valuemin={0}
                                               aria-valuemax={100}
                                               aria-label={`${dk.mount} used`}
-                                              style={{ flex: 1, height: '6px', background: 'var(--track)', borderRadius: '3px', overflow: 'hidden' }}
+                                              style={{ flex: 1, height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
                                             >
                                               <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
                                             </div>
@@ -3226,24 +3231,24 @@ function App() {
 
                     {/* Slow connection latency phase diagnostics (SSH >= 1000ms) */}
                     {sm.type === 'ssh' && sm.response_time_ms >= 1000 && sm.metrics?.timing?.connect_ms != null && (
-                      <details style={{ marginTop: '16px', background: 'var(--panel)', border: '1px solid var(--warn)', borderRadius: '12px', padding: '14px 18px' }}>
+                      <details style={{ marginTop: '16px', background: 'var(--panel)', border: '1px solid var(--warn)', borderRadius: '12px', padding: '12px 16px' }}>
                         <summary style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', userSelect: 'none' }}>
-                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <Pulse size={14} aria-hidden="true" />
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                            <Pulse size={16} aria-hidden="true" />
                             Latency Phase Diagnostics (Slow Check)
                           </span>
-                          <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--warn)', fontFamily: 'var(--font-mono)' }}>
+                          <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)', fontFamily: 'var(--font-mono)' }}>
                             Bottleneck: {sm.metrics.timing.bottleneck}
                           </span>
                         </summary>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginTop: '12px' }}>
-                          <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '6px', padding: '10px 12px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px', marginTop: '12px' }}>
+                          <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
                             <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Phase 1: TCP Handshake &amp; Auth</div>
                             <div style={{ fontSize: '16px', fontWeight: 600, fontFamily: 'var(--font-mono)', color: sm.metrics.timing.connect_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
                               {sm.metrics.timing.connect_ms} ms
                             </div>
                           </div>
-                          <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '6px', padding: '10px 12px' }}>
+                          <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
                             <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Phase 2: Remote Shell Execution</div>
                             <div style={{ fontSize: '16px', fontWeight: 600, fontFamily: 'var(--font-mono)', color: sm.metrics.timing.exec_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
                               {sm.metrics.timing.exec_ms} ms
@@ -3259,16 +3264,16 @@ function App() {
                         <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
                             <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: 0 }}>Resource history</h2>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '12px', color: 'var(--muted)' }}>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: '12px', color: 'var(--muted)' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                                 <span style={{ width: '12px', height: '2px', background: 'var(--c1)', borderRadius: '1px' }} aria-hidden="true" />
                                 <span>CPU</span>
                               </div>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                                 <span style={{ width: '12px', height: '2px', background: 'var(--c2)', borderRadius: '1px' }} aria-hidden="true" />
                                 <span>Memory</span>
                               </div>
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                                 <span style={{ width: '12px', height: '2px', background: 'var(--c3)', borderRadius: '1px' }} aria-hidden="true" />
                                 <span>Disk</span>
                               </div>
@@ -3314,17 +3319,17 @@ function App() {
                     <div className="db-diagnostics-section">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <Database size={16} style={{ color: 'var(--accent)' }} />
+                          <Database size={16} style={{ color: 'var(--accent-text)' }} />
                           <h2 style={{ fontSize: '14px', fontWeight: '700', color: 'var(--text-primary)', letterSpacing: '0.3px', margin: 0 }}>
                             Engine Diagnostics
                           </h2>
-                          <span style={{ fontSize: '11px', color: 'var(--text-muted)', background: 'var(--accent-dim)', padding: '2px 8px', borderRadius: '11px', fontWeight: '500' }}>
+                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', background: 'var(--accent-dim)', padding: '4px 8px', borderRadius: '12px', fontWeight: '500' }}>
                             {dbEngineStatus?.type?.toUpperCase() || 'LIVE'}
                           </span>
                         </div>
                         <button
                           className="secondary"
-                          style={{ fontSize: '12px', padding: '5px 12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', borderRadius: '6px', transition: 'all 0.2s ease' }}
+                          style={{ fontSize: '12px', padding: '4px 12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', borderRadius: '8px', transition: 'all 0.2s ease' }}
                           onClick={() => fetchDbEngineStatus(sm.id)}
                           disabled={dbEngineLoading}
                         >
@@ -3336,51 +3341,51 @@ function App() {
                       {dbEngineStatus ? (
                         <div>
                           {/* Stat cards row */}
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '11px', marginBottom: '16px' }}>
-                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '11px', padding: '12px', textAlign: 'center' }}>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Total Size</div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
+                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Total Size</div>
                               <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
                                 {dbEngineStatus.info?.storage_size_mb ? (dbEngineStatus.info.storage_size_mb > 1024 ? `${(dbEngineStatus.info.storage_size_mb / 1024).toFixed(1)} GB` : `${dbEngineStatus.info.storage_size_mb} MB`) : 'n/a'}
                               </div>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>{dbEngineStatus.info?.database_count || 'n/a'} databases</div>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{dbEngineStatus.info?.database_count || 'n/a'} databases</div>
                             </div>
-                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '11px', padding: '12px', textAlign: 'center' }}>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Connections</div>
+                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Connections</div>
                               <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
                                 {dbEngineStatus.info?.active_connections ?? 'n/a'}
                                 <span style={{ fontSize: '12px', fontWeight: '400', color: 'var(--text-muted)' }}> / {dbEngineStatus.info?.max_connections ?? 'n/a'}</span>
                               </div>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>active / max</div>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>active / max</div>
                             </div>
-                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '11px', padding: '12px', textAlign: 'center' }}>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Shared Buffers</div>
+                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Shared Buffers</div>
                               <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
                                 {dbEngineStatus.info?.shared_buffers || 'n/a'}
                               </div>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>cache: {dbEngineStatus.info?.effective_cache_size || 'n/a'}</div>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>cache: {dbEngineStatus.info?.effective_cache_size || 'n/a'}</div>
                             </div>
-                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '11px', padding: '12px', textAlign: 'center' }}>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Uptime</div>
+                            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Uptime</div>
                               <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
                                 {dbEngineStatus.info?.uptime_seconds ? `${Math.floor(dbEngineStatus.info.uptime_seconds / 86400)}d` : 'n/a'}
                               </div>
-                              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                                 {dbEngineStatus.info?.uptime_seconds ? `${Math.floor((dbEngineStatus.info.uptime_seconds % 86400) / 3600)}h ${Math.floor((dbEngineStatus.info.uptime_seconds % 3600) / 60)}m` : 'since boot'}
                               </div>
                             </div>
                           </div>
 
                           {/* Version banner */}
-                          <div style={{ background: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 14px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
-                            <HardDrives size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          <div style={{ background: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+                            <HardDrives size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
                             <span style={{ color: 'var(--text-muted)' }}>Engine:</span>
-                            <span style={{ color: 'var(--text-primary)', fontWeight: '500', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>
+                            <span style={{ color: 'var(--text-primary)', fontWeight: '500', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>
                               {dbEngineStatus.info?.version || 'Unknown'}
                             </span>
                           </div>
 
                           {/* Tab selector */}
-                          <div role="tablist" aria-label="Engine diagnostics tabs" style={{ display: 'flex', gap: '4px', marginBottom: '14px', background: 'var(--bg-secondary)', borderRadius: '8px', padding: '3px', border: '1px solid var(--border)' }}>
+                          <div role="tablist" aria-label="Engine diagnostics tabs" style={{ display: 'flex', gap: '4px', marginBottom: '12px', background: 'var(--bg-secondary)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border)' }}>
                             {[
                               { key: 'slow_queries', label: 'Active & Slow Queries', count: dbEngineStatus.slow_queries?.length },
                               { key: 'tables', label: sm.type.toLowerCase() === 'db' ? 'Databases' : 'Collections', count: dbEngineStatus.tables?.length },
@@ -3394,11 +3399,11 @@ function App() {
                                 aria-controls={`tabpanel-${tab.key}`}
                                 type="button"
                                 style={{
-                                  flex: 1, padding: '7px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer',
+                                  flex: 1, padding: '8px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer',
                                   background: dbActiveTab === tab.key ? 'var(--bg-elevated)' : 'transparent',
-                                  color: dbActiveTab === tab.key ? 'var(--accent)' : 'var(--text-secondary)',
+                                  color: dbActiveTab === tab.key ? 'var(--accent-text)' : 'var(--text-secondary)',
                                   border: dbActiveTab === tab.key ? '1px solid var(--border)' : '1px solid transparent',
-                                  borderRadius: '6px',
+                                  borderRadius: '8px',
                                   transition: 'all 0.2s ease',
                                 }}
                                 onClick={() => setDbActiveTab(tab.key as "slow_queries" | "tables" | "tablespaces")}
@@ -3415,21 +3420,21 @@ function App() {
                                 <div style={{ padding: '24px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                                   <Pulse size={20} style={{ opacity: 0.3, marginBottom: '8px' }} />
                                   <div>No slow queries or idle connection leaks found</div>
-                                  <div style={{ fontSize: '11px', marginTop: '4px', opacity: 0.6 }}>All active queries completing within normal response time</div>
+                                  <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.6 }}>All active queries completing within normal response time</div>
                                 </div>
                               ) : (
                                 <table style={{ width: '100%', minWidth: '940px', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
                                   <caption className="sr-only">Active database connections and slow queries</caption>
                                   <thead>
                                     <tr style={{ background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 1 }}>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>PID</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>User</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Client IP</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>App Name</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Database</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>State</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Duration</th>
-                                      <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Query Statement</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>PID</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>User</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Client IP</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>App Name</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Database</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>State</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Duration</th>
+                                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Query Statement</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -3439,16 +3444,16 @@ function App() {
                                       const durStr = durSec >= 3600 ? `${Math.floor(durSec / 3600)}h ${Math.floor((durSec % 3600) / 60)}m` : durSec >= 60 ? `${Math.floor(durSec / 60)}m ${Math.floor(durSec % 60)}s` : `${durSec.toFixed(1)}s`;
                                       return (
                                         <tr key={i} style={{ borderBottom: '1px solid var(--border)', transition: 'background 0.15s', background: isLong ? 'var(--surface-raised)' : 'transparent', borderLeft: isLong ? '3px solid var(--color-down)' : '3px solid transparent' }}>
-                                          <td style={{ padding: '7px 11px', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>{sq.pid}</td>
-                                          <td style={{ padding: '7px 11px', fontWeight: '500' }}>{sq.usename}</td>
-                                          <td style={{ padding: '7px 11px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--accent)' }}>{sq.client_addr || 'local'}</td>
-                                          <td style={{ padding: '7px 11px', fontSize: '11px', color: 'var(--text-secondary)' }}>{sq.application_name || 'n/a'}</td>
-                                          <td style={{ padding: '7px 11px', fontSize: '11px', color: 'var(--text-secondary)' }}>{sq.datname || 'n/a'}</td>
-                                          <td style={{ padding: '7px 11px' }}>
+                                          <td style={{ padding: '8px 12px', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>{sq.pid}</td>
+                                          <td style={{ padding: '8px 12px', fontWeight: '500' }}>{sq.usename}</td>
+                                          <td style={{ padding: '8px 12px', fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--accent-text)' }}>{sq.client_addr || 'local'}</td>
+                                          <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-secondary)' }}>{sq.application_name || 'n/a'}</td>
+                                          <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-secondary)' }}>{sq.datname || 'n/a'}</td>
+                                          <td style={{ padding: '8px 12px' }}>
                                             {/* Neutral surface tint with semantic color text and indicator dot (WCAG AA >= 4.5:1, fixes P0.2) */}
                                             <span style={{
-                                              fontSize: '11px',
-                                              padding: '2px 8px',
+                                              fontSize: '12px',
+                                              padding: '4px 8px',
                                               borderRadius: '4px',
                                               fontWeight: '600',
                                               background: 'var(--surface-raised)',
@@ -3456,11 +3461,11 @@ function App() {
                                               color: sq.state === 'active' ? 'var(--color-up)' : 'var(--color-warning)',
                                               display: 'inline-flex',
                                               alignItems: 'center',
-                                              gap: '5px'
+                                              gap: '4px'
                                             }}>
                                               <span style={{
-                                                width: '6px',
-                                                height: '6px',
+                                                width: '8px',
+                                                height: '8px',
                                                 borderRadius: '50%',
                                                 background: sq.state === 'active' ? 'var(--color-up)' : 'var(--color-warning)',
                                                 flexShrink: 0
@@ -3468,16 +3473,16 @@ function App() {
                                               {sq.state}
                                             </span>
                                           </td>
-                                          <td style={{ padding: '7px 11px', fontWeight: '600', fontFamily: 'var(--font-mono)', fontSize: '11px', color: isLong ? 'var(--color-down)' : durSec > 30 ? 'var(--color-warning)' : 'var(--color-up)' }}>
+                                          <td style={{ padding: '8px 12px', fontWeight: '600', fontFamily: 'var(--font-mono)', fontSize: '12px', color: isLong ? 'var(--color-down)' : durSec > 30 ? 'var(--color-warning)' : 'var(--color-up)' }}>
                                             {durStr}
                                           </td>
-                                          <td style={{ padding: '7px 11px', minWidth: '320px' }}>
+                                          <td style={{ padding: '8px 12px', minWidth: '320px' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                               <div
                                                 tabIndex={0}
                                                 style={{
                                                   fontFamily: 'var(--font-mono)',
-                                                  fontSize: '11px',
+                                                  fontSize: '12px',
                                                   color: 'var(--text-primary)',
                                                   whiteSpace: 'nowrap',
                                                   overflowX: 'auto',
@@ -3503,12 +3508,12 @@ function App() {
                                                   setTimeout(() => { btn.innerText = 'Copy'; }, 1500);
                                                 }}
                                                 style={{
-                                                  fontSize: '11px',
-                                                  padding: '3px 8px',
+                                                  fontSize: '12px',
+                                                  padding: '4px 8px',
                                                   background: 'var(--bg-elevated)',
                                                   border: '1px solid var(--border)',
                                                   borderRadius: '4px',
-                                                  color: 'var(--accent)',
+                                                  color: 'var(--accent-text)',
                                                   cursor: 'pointer',
                                                   whiteSpace: 'nowrap',
                                                   flexShrink: 0
@@ -3534,23 +3539,23 @@ function App() {
                                 <caption className="sr-only">Database and collection sizes</caption>
                                 <thead>
                                   <tr style={{ background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 1 }}>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>#</th>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{sm.type.toLowerCase() === 'db' ? 'Database Name' : 'Collection'}</th>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'right' }}>Size</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>#</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{sm.type.toLowerCase() === 'db' ? 'Database Name' : 'Collection'}</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'right' }}>Size</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {dbEngineStatus.tables?.map((tbl: any, i: number) => {
                                     return (
                                       <tr key={i} style={{ borderBottom: '1px solid var(--border)', background: 'transparent', transition: 'background 0.15s' }}>
-                                        <td style={{ padding: '7px 11px', fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{i + 1}</td>
-                                        <td style={{ padding: '7px 11px', fontWeight: '400', color: 'var(--text-primary)' }}>
-                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                            <Database size={11} style={{ color: 'var(--text-muted)', opacity: 0.4, flexShrink: 0 }} />
+                                        <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{i + 1}</td>
+                                        <td style={{ padding: '8px 12px', fontWeight: '400', color: 'var(--text-primary)' }}>
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                            <Database size={12} style={{ color: 'var(--text-muted)', opacity: 0.4, flexShrink: 0 }} />
                                             {tbl.table_name}
                                           </span>
                                         </td>
-                                        <td style={{ padding: '7px 11px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: '500' }}>{tbl.total_size}</td>
+                                        <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: '500' }}>{tbl.total_size}</td>
                                       </tr>
                                     );
                                   })}
@@ -3566,25 +3571,25 @@ function App() {
                                 <caption className="sr-only">Storage tablespace allocations</caption>
                                 <thead>
                                   <tr style={{ background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 1 }}>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>#</th>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Tablespace Name</th>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Location / Path</th>
-                                    <th scope="col" style={{ padding: '8px 11px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'right' }}>Total Size</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>#</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Tablespace Name</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Location / Path</th>
+                                    <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'right' }}>Total Size</th>
                                   </tr>
                                 </thead>
                                 <tbody>
                                   {dbEngineStatus.tablespaces && dbEngineStatus.tablespaces.length > 0 ? (
                                     dbEngineStatus.tablespaces.map((ts: any, i: number) => (
                                       <tr key={i} style={{ borderBottom: '1px solid var(--border)', background: 'transparent' }}>
-                                        <td style={{ padding: '7px 11px', fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{i + 1}</td>
-                                        <td style={{ padding: '7px 11px', fontWeight: '600', color: 'var(--text-primary)' }}>
-                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                            <HardDrive size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                                        <td style={{ padding: '8px 12px', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{i + 1}</td>
+                                        <td style={{ padding: '8px 12px', fontWeight: '600', color: 'var(--text-primary)' }}>
+                                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                                            <HardDrive size={12} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
                                             {ts.tablespace_name}
                                           </span>
                                         </td>
-                                        <td style={{ padding: '7px 11px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-secondary)' }}>{ts.location}</td>
-                                        <td style={{ padding: '7px 11px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '11px', fontWeight: '600', color: 'var(--accent)' }}>{ts.size}</td>
+                                        <td style={{ padding: '8px 12px', fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text-secondary)' }}>{ts.location}</td>
+                                        <td style={{ padding: '8px 12px', textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: '600', color: 'var(--accent-text)' }}>{ts.size}</td>
                                       </tr>
                                     ))
                                   ) : (
@@ -3600,8 +3605,8 @@ function App() {
                           )}
                         </div>
                       ) : (
-                        <div style={{ padding: '30px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
-                          <Database size={24} style={{ opacity: 0.15, marginBottom: '11px' }} />
+                        <div style={{ padding: '32px 0', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
+                          <Database size={24} style={{ opacity: 0.15, marginBottom: '12px' }} />
                           <div>{dbEngineLoading ? 'Querying database engine…' : 'Click Refresh to load live engine diagnostics'}</div>
                         </div>
                       )}
@@ -3631,9 +3636,9 @@ function App() {
                               className="secondary"
                               aria-pressed={resourceHours === t.value}
                               style={{
-                                fontSize: '12px', padding: '2px 8px', borderRadius: 'var(--radius-sm)',
+                                fontSize: '12px', padding: '4px 8px', borderRadius: 'var(--radius-sm)',
                                 background: resourceHours === t.value ? 'var(--accent-dim)' : 'transparent',
-                                color: resourceHours === t.value ? 'var(--accent)' : 'var(--text-muted)',
+                                color: resourceHours === t.value ? 'var(--accent-text)' : 'var(--text-muted)',
                                 border: resourceHours === t.value ? '1px solid var(--accent)' : '1px solid transparent',
                                 cursor: 'pointer',
                                 fontWeight: resourceHours === t.value ? 600 : 400,
@@ -3726,10 +3731,10 @@ curl -X POST -H "Content-Type: application/json" \\
                 {/* Executive Header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border)', paddingBottom: '16px' }}>
                   <div>
-                    <h1 style={{ fontSize: '24px', fontWeight: 800, fontFamily: 'var(--font-header)', letterSpacing: '-0.8px', margin: 0 }}>
+                    <h1 style={{ fontSize: '28px', fontWeight: 700, fontFamily: 'var(--font-header)', letterSpacing: '-0.02em', margin: 0 }}>
                       Cockpit
                     </h1>
-                    <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       Real-time fleet operations and incident triage. Select an endpoint to inspect detailed telemetry.
                     </p>
                   </div>
@@ -3737,9 +3742,9 @@ curl -X POST -H "Content-Type: application/json" \\
                     className="secondary"
                     disabled={downloadingPdf === 'fleet'}
                     onClick={() => getPdf('/api/reports/fleet.pdf', 'fleet')}
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
                   >
-                    <FileText size={14} /> {downloadingPdf === 'fleet' ? 'Building PDF…' : 'Download PDF'}
+                    <FileText size={16} /> {downloadingPdf === 'fleet' ? 'Building PDF…' : 'Download PDF'}
                   </button>
                 </div>
 
@@ -3747,8 +3752,8 @@ curl -X POST -H "Content-Type: application/json" \\
                 {(() => {
                   const hasDown = downCount > 0;
                   const hasWarn = !hasDown && (warnCount > 0 || homeStats.slowCount > 0);
-                  const bannerBg = hasDown ? 'rgba(237, 66, 69, 0.1)' : (hasWarn ? 'var(--color-warning-glow)' : 'rgba(59, 165, 92, 0.1)');
-                  const bannerBorder = hasDown ? '1px solid rgba(237, 66, 69, 0.25)' : (hasWarn ? '1px solid var(--color-warning)' : '1px solid rgba(59, 165, 92, 0.25)');
+                  const bannerBg = hasDown ? 'rgba(var(--down-rgb), 0.1)' : (hasWarn ? 'var(--color-warning-glow)' : 'rgba(var(--up-rgb), 0.1)');
+                  const bannerBorder = hasDown ? '1px solid rgba(var(--down-rgb), 0.25)' : (hasWarn ? '1px solid var(--color-warning)' : '1px solid rgba(var(--up-rgb), 0.25)');
                   const dotColor = hasDown ? 'var(--color-down)' : (hasWarn ? 'var(--color-warning)' : 'var(--color-up)');
                   const dotGlow = hasDown ? '0 0 8px var(--color-down)' : (hasWarn ? '0 0 8px var(--color-warning)' : '0 0 8px var(--color-up-glow)');
                   const title = hasDown
@@ -3778,10 +3783,10 @@ curl -X POST -H "Content-Type: application/json" \\
                         animation: 'ripple 2s infinite'
                       }} />
                       <div>
-                        <h2 style={{ margin: 0, fontWeight: 700, fontSize: '15px', color: 'var(--text-primary)' }}>
+                        <h2 style={{ margin: 0, fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
                           {title}
                         </h2>
-                        <p style={{ margin: '2px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
+                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
                           {desc}
                         </p>
                       </div>
@@ -3790,35 +3795,35 @@ curl -X POST -H "Content-Type: application/json" \\
                 })()}
 
                 {/* KPI cards grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-                  <div className="metric-card" style={{ padding: '16px 20px' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-up)' }} />
-                      Global Uptime (24h)
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '16px', marginBottom: '24px' }}>
+                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
+                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-up)' }} />
+                      Uptime, last 24 hours
                     </span>
                     <div style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '8px', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.5px' }}>
                       {homeStats.avgUptime.toFixed(2)}%
                     </div>
                   </div>
 
-                  <div className="metric-card" style={{ padding: '16px 20px' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--text-muted)' }} />
-                      Monitored Hosts
+                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
+                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--text-muted)' }} />
+                      Monitored hosts
                     </span>
                     <div style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '8px', fontFamily: 'var(--font-mono)', letterSpacing: '-0.5px' }}>
                       {filteredMonitors.length}
                     </div>
-                    <span className="radial-sub">{homeStats.enabled} enabled / {homeStats.paused} paused</span>
+                    <span className="radial-sub" style={{ textAlign: 'left' }}>{homeStats.enabled} enabled / {homeStats.paused} paused</span>
                   </div>
 
-                  <div className="metric-card" style={{ padding: '16px 20px' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
+                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <div style={{
-                        width: 6, height: 6, borderRadius: '50%',
+                        width: 8, height: 8, borderRadius: '50%',
                         background: downCount > 0 ? 'var(--color-down)' : ((warnCount > 0 || homeStats.slowCount > 0) ? 'var(--color-warning)' : 'var(--text-muted)')
                       }} />
-                      Active Incidents &amp; Alerts
+                      Open alerts
                     </span>
                     <div style={{
                       fontSize: '28px', fontWeight: 600,
@@ -3827,17 +3832,17 @@ curl -X POST -H "Content-Type: application/json" \\
                     }}>
                       {downCount > 0 ? downCount : (warnCount || homeStats.slowCount)}
                     </div>
-                    <span className="radial-sub">
+                    <span className="radial-sub" style={{ textAlign: 'left' }}>
                       {downCount > 0
                         ? 'Monitors unreachable or returning errors'
                         : ((warnCount > 0 || homeStats.slowCount > 0) ? 'Monitors exceeding latency or threshold limits' : 'No service disruptions')}
                     </span>
                   </div>
 
-                  <div className="metric-card" style={{ padding: '16px 20px' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--color-warning)' }} />
-                      Avg Response Time
+                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
+                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-warning)' }} />
+                      Average response
                     </span>
                     <div style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '8px', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.5px' }}>
                       {numberFmt.format(homeStats.avgLatency)} ms
@@ -3846,12 +3851,12 @@ curl -X POST -H "Content-Type: application/json" \\
                 </div>
 
                 {/* Outages & Hosts Overview Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px', marginBottom: '24px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '20px', marginBottom: '24px' }}>
                   {/* Active Incidents / Outages */}
                   <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
-                    <h3 style={{ margin: '0 0 14px', fontSize: '15px', fontWeight: 700 }}>Outages &amp; Alerts</h3>
+                    <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.01em' }}>Outages and alerts</h3>
                     {homeStats.outages.length === 0 ? (
-                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
                         No active outages or alerts detected.
                       </div>
                     ) : (
@@ -3874,7 +3879,7 @@ curl -X POST -H "Content-Type: application/json" \\
                                 <span className="outage-row-host">
                                   {m.host} ({m.type.toUpperCase()})
                                   {timing && (
-                                    <span style={{ marginLeft: '6px', color: 'var(--color-warning)', fontWeight: 500 }}>
+                                    <span style={{ marginLeft: '8px', color: 'var(--color-warning)', fontWeight: 500 }}>
                                       · Connect: {timing.connect_ms}ms, Exec: {timing.exec_ms}ms ({timing.bottleneck})
                                     </span>
                                   )}
@@ -3890,8 +3895,8 @@ curl -X POST -H "Content-Type: application/json" \\
 
                   {/* Quick Monitors Table */}
                   <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
-                    <h3 style={{ margin: '0 0 14px', fontSize: '15px', fontWeight: 700 }}>Infrastructure Overview</h3>
-                    <div style={{ maxHeight: '200px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.01em' }}>Infrastructure overview</h3>
+                    <div style={{ maxHeight: '200px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {filteredMonitors.map(m => (
                         <button
                           key={m.id}
@@ -3927,7 +3932,7 @@ curl -X POST -H "Content-Type: application/json" \\
                 {/* Recent Incidents list */}
                 {incidents.length > 0 && (
                   <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
-                    <div className="section-title" style={{ marginBottom: '12px' }}>Recent Incidents Log</div>
+                    <div className="section-title" style={{ marginBottom: '12px' }}>Recent incidents</div>
                     <div className="incidents-list" style={{ maxHeight: '200px', overflowY: 'auto' }}>
                       {incidents.map((inc: any) => (
                         <div key={inc.id} className="incident-row" style={{ padding: '8px 4px' }}>
@@ -4008,7 +4013,7 @@ curl -X POST -H "Content-Type: application/json" \\
         <Dialog isOpen={showSpModal} onClose={() => setShowSpModal(false)} aria-labelledby="sp-modal-title" className="modal-content" style={{ width: '540px', padding: '24px', borderRadius: '24px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lg)' }}>
           <div className="modal-header" style={{ marginBottom: '20px' }}>
             <div>
-              <span style={{ fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--text-muted)', fontWeight: 700 }}>Status Page Configuration</span>
+              <span style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--text-muted)', fontWeight: 700 }}>Status Page Configuration</span>
               <h3 id="sp-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700, fontFamily: 'var(--font-header)' }}>{editingPage ? 'Edit Status Page' : 'New Status Page'}</h3>
             </div>
             <IconButton
@@ -4028,7 +4033,7 @@ curl -X POST -H "Content-Type: application/json" \\
               type="text" placeholder="e.g. Production Status"
               value={spForm.name}
               onChange={e => setSpForm(p => ({ ...p, name: e.target.value }))}
-              style={{ borderRadius: '11px', padding: '11px 14px' }}
+              style={{ borderRadius: '12px', padding: '12px 16px' }}
             />
           </div>
 
@@ -4040,12 +4045,12 @@ curl -X POST -H "Content-Type: application/json" \\
                 type="text" placeholder="e.g. production"
                 value={spForm.slug}
                 onChange={e => setSpForm(p => ({ ...p, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))}
-                style={{ borderRadius: '11px', padding: '11px 14px' }}
+                style={{ borderRadius: '12px', padding: '12px 16px' }}
               />
             </div>
             <div className="form-group" style={{ flex: 1 }}>
               <label htmlFor="sp-page-visibility" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Visibility</label>
-              <select id="sp-page-visibility" value={spForm.is_public ? 'public' : 'private'} onChange={e => setSpForm(p => ({ ...p, is_public: e.target.value === 'public' }))} style={{ borderRadius: '11px', padding: '11px 14px' }}>
+              <select id="sp-page-visibility" value={spForm.is_public ? 'public' : 'private'} onChange={e => setSpForm(p => ({ ...p, is_public: e.target.value === 'public' }))} style={{ borderRadius: '12px', padding: '12px 16px' }}>
                 <option value="public">Public (no login)</option>
                 <option value="private">Private</option>
               </select>
@@ -4059,12 +4064,12 @@ curl -X POST -H "Content-Type: application/json" \\
               rows={2} placeholder="Optional description shown on the status page"
               value={spForm.description}
               onChange={e => setSpForm(p => ({ ...p, description: e.target.value }))}
-              style={{ resize: 'vertical', borderRadius: '11px', padding: '11px 14px' }}
+              style={{ resize: 'vertical', borderRadius: '12px', padding: '12px 16px' }}
             />
           </div>
 
           <div className="form-group" style={{ marginBottom: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '11px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <label htmlFor="sp-monitor-search" style={{ margin: 0, fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Monitors to Display</label>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <input
@@ -4073,12 +4078,12 @@ curl -X POST -H "Content-Type: application/json" \\
                   placeholder="Search monitors…"
                   value={spSearch}
                   onChange={e => setSpSearch(e.target.value)}
-                  style={{ padding: '6px 12px', fontSize: '12px', width: '160px', borderRadius: '8px' }}
+                  style={{ padding: '8px 12px', fontSize: '12px', width: '160px', borderRadius: '8px' }}
                 />
                 <button
                   type="button"
                   className="secondary"
-                  style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '8px' }}
+                  style={{ padding: '8px 12px', fontSize: '12px', borderRadius: '8px' }}
                   onClick={() => {
                     const filteredIds = monitors
                       .filter(m => (m.name + (m.host || '')).toLowerCase().includes(spSearch.toLowerCase()))
@@ -4103,7 +4108,7 @@ curl -X POST -H "Content-Type: application/json" \\
               {monitors.length === 0 ? (
                 <div style={{ padding: '20px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px' }}>
                   No monitors available yet. Add a monitor first or{' '}
-                  <button type="button" onClick={fetchMonitorsDirectly} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600, padding: 0, font: 'inherit' }}>
+                  <button type="button" onClick={fetchMonitorsDirectly} style={{ background: 'none', border: 'none', color: 'var(--accent-text)', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600, padding: 0, font: 'inherit' }}>
                     click to reload
                   </button>
                 </div>
@@ -4115,7 +4120,7 @@ curl -X POST -H "Content-Type: application/json" \\
                 monitors
                   .filter(m => (m.name + (m.host || '')).toLowerCase().includes(spSearch.toLowerCase()))
                   .map(m => (
-                    <label key={m.id} className="sp-monitor-check" style={{ display: 'flex', alignItems: 'center', gap: '11px', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', transition: 'background 0.15s' }}>
+                    <label key={m.id} className="sp-monitor-check" style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', borderRadius: '8px', cursor: 'pointer', transition: 'background 0.15s' }}>
                       <input
                         type="checkbox"
                         checked={spForm.monitor_ids.includes(m.id)}
@@ -4129,7 +4134,7 @@ curl -X POST -H "Content-Type: application/json" \\
                         style={{ margin: 0 }}
                       />
                       <div className={`status-dot ${m.status || 'off'}`} style={{ width: '8px', height: '8px', flexShrink: 0, borderRadius: '50%' }} />
-                      <span style={{ fontWeight: 600, fontSize: '13px' }}>{m.name}</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px' }}>{m.name}</span>
                       <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{m.host}</span>
                     </label>
                   ))
@@ -4185,7 +4190,7 @@ curl -X POST -H "Content-Type: application/json" \\
                 if (!reportData) handleGenerateReport(reportTarget, reportRange);
               }}
             >
-              <FileText size={14} style={{ marginRight: '6px' }} />
+              <FileText size={16} style={{ marginRight: '8px' }} />
               Availability & SLA
             </button>
             <button
@@ -4198,14 +4203,14 @@ curl -X POST -H "Content-Type: application/json" \\
                 if (!utilizationData) handleGenerateUtilizationReport(reportTarget, reportRange);
               }}
             >
-              <Pulse size={14} style={{ marginRight: '6px' }} />
+              <Pulse size={16} style={{ marginRight: '8px' }} />
               Metric Utilization
             </button>
           </div>
 
           <div style={{ marginBottom: '16px' }}>
-            <div style={{ fontWeight: '700', fontSize: '15px', color: 'var(--text-primary)' }}>{reportTarget.name}</div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>{reportTarget.host} ({reportTarget.type.toUpperCase()})</div>
+            <div style={{ fontWeight: '700', fontSize: '14px', color: 'var(--text-primary)' }}>{reportTarget.name}</div>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{reportTarget.host} ({reportTarget.type.toUpperCase()})</div>
           </div>
 
           <div className="form-group" style={{ marginBottom: '16px' }}>
@@ -4222,7 +4227,7 @@ curl -X POST -H "Content-Type: application/json" \\
                   handleGenerateUtilizationReport(reportTarget, hours);
                 }
               }}
-              style={{ width: '100%', padding: '10px' }}
+              style={{ width: '100%', padding: '12px' }}
             >
               <option value={24}>Last 24 Hours</option>
               <option value={168}>Last 7 Days</option>
@@ -4240,22 +4245,22 @@ curl -X POST -H "Content-Type: application/json" \\
             ) : reportData ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {/* Stats Summary Preview */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '11px' }}>
-                  <div style={{ background: 'var(--surface-raised)', padding: '11px', borderRadius: '6px', textAlign: 'center', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
+                  <div style={{ background: 'var(--surface-raised)', padding: '12px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border)' }}>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Uptime</div>
-                    <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--color-up)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--color-up)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
                       {reportData.uptimePct.toFixed(2)}%
                     </div>
                   </div>
-                  <div style={{ background: 'var(--surface-raised)', padding: '11px', borderRadius: '6px', textAlign: 'center', border: '1px solid var(--border)' }}>
+                  <div style={{ background: 'var(--surface-raised)', padding: '12px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border)' }}>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>MTTR</div>
-                    <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
                       {reportData.mttrMin} Mins
                     </div>
                   </div>
-                  <div style={{ background: 'var(--surface-raised)', padding: '11px', borderRadius: '6px', textAlign: 'center', border: '1px solid var(--border)' }}>
+                  <div style={{ background: 'var(--surface-raised)', padding: '12px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border)' }}>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>MTBF</div>
-                    <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
                       {reportData.mtbfHours} Hours
                     </div>
                   </div>
@@ -4265,7 +4270,7 @@ curl -X POST -H "Content-Type: application/json" \\
                   Total outages in period: <span style={{ fontWeight: '700', color: reportData.failures > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>{reportData.failures}</span>
                 </div>
 
-                <div className="form-actions" style={{ marginTop: '11px' }}>
+                <div className="form-actions" style={{ marginTop: '12px' }}>
                   <button className="secondary" onClick={() => setShowReportModal(false)}>Close</button>
                   <button
                     type="button"
@@ -4276,7 +4281,7 @@ curl -X POST -H "Content-Type: application/json" \\
                       'monitor',
                     )}
                   >
-                    <DownloadSimple size={14} aria-hidden="true" />
+                    <DownloadSimple size={16} aria-hidden="true" />
                     {downloadingPdf === 'monitor' ? 'Building PDF…' : 'Download Availability PDF'}
                   </button>
                 </div>
@@ -4291,14 +4296,14 @@ curl -X POST -H "Content-Type: application/json" \\
                 Aggregating resource metrics and analyzing saturation...
               </div>
             ) : utilizationData ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {!utilizationData.has_metrics ? (
                   <div style={{ padding: '24px 16px', textAlign: 'center', background: 'var(--surface-raised)', borderRadius: '8px', border: '1px solid var(--border)' }}>
                     <Cpu size={28} style={{ color: 'var(--text-muted)', marginBottom: '8px', opacity: 0.7 }} />
                     <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-primary)', marginBottom: '4px' }}>
                       No Metric Telemetry Available
                     </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto', lineHeight: '1.4' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto' }}>
                       {utilizationData.message || 'This monitor does not collect system resource telemetry. Metric utilization reports are available for SSH, SNMP, Push, and Database monitors.'}
                     </div>
                   </div>
@@ -4307,10 +4312,10 @@ curl -X POST -H "Content-Type: application/json" \\
                     {/* Capacity Verdict Banner */}
                     <div className={`report-verdict-banner ${utilizationData.verdict_level}`}>
                       <div>
-                        <div style={{ fontSize: '13px', fontWeight: '700', color: 'var(--text-primary)' }}>
+                        <div style={{ fontSize: '14px', fontWeight: '700', color: 'var(--text-primary)' }}>
                           {utilizationData.verdict}
                         </div>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                           {utilizationData.verdict_summary}
                         </div>
                       </div>
@@ -4320,34 +4325,34 @@ curl -X POST -H "Content-Type: application/json" \\
                     </div>
 
                     {/* KPI 3-Card Summary */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '11px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
                       <div className="report-metric-card" style={{ textAlign: 'center' }}>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>CPU Utilization</div>
-                        <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '3px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>CPU Utilization</div>
+                        <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px' }}>
                           {utilizationData.cpu ? `${utilizationData.cpu.avg}%` : 'N/A'}
                         </div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                           {utilizationData.cpu ? `Peak: ${utilizationData.cpu.max}% · p95: ${utilizationData.cpu.p95}%` : 'No readings'}
                         </div>
                       </div>
 
                       <div className="report-metric-card" style={{ textAlign: 'center' }}>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Memory (RAM)</div>
-                        <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '3px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Memory (RAM)</div>
+                        <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px' }}>
                           {utilizationData.memory ? `${utilizationData.memory.avg}%` : 'N/A'}
                         </div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                           {utilizationData.memory ? `Peak: ${utilizationData.memory.max}%` : 'No readings'}
                           {utilizationData.host_info?.ram_total_gb ? ` · ${utilizationData.host_info.ram_total_gb} GB` : ''}
                         </div>
                       </div>
 
                       <div className="report-metric-card" style={{ textAlign: 'center' }}>
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Storage / Disk</div>
-                        <div style={{ fontSize: '18px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '3px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Storage / Disk</div>
+                        <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px' }}>
                           {utilizationData.disk ? `${utilizationData.disk.avg}%` : 'N/A'}
                         </div>
-                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                           {utilizationData.disk ? `Peak: ${utilizationData.disk.max}%` : 'No readings'}
                           {utilizationData.partitions?.length ? ` · ${utilizationData.partitions.length} vols` : ''}
                         </div>
@@ -4356,11 +4361,11 @@ curl -X POST -H "Content-Type: application/json" \\
 
                     {/* Partitions list if present */}
                     {utilizationData.partitions && utilizationData.partitions.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                           Volume Breakdown
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '110px', overflowY: 'auto' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '112px', overflowY: 'auto' }}>
                           {utilizationData.partitions.slice(0, 4).map((p: any, idx: number) => (
                             <div key={idx} className="report-partition-row">
                               <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{p.mount}</span>
@@ -4389,7 +4394,7 @@ curl -X POST -H "Content-Type: application/json" \\
                   </>
                 )}
 
-                <div className="form-actions" style={{ marginTop: '11px' }}>
+                <div className="form-actions" style={{ marginTop: '12px' }}>
                   <button className="secondary" onClick={() => setShowReportModal(false)}>Close</button>
                   <button
                     type="button"
@@ -4400,7 +4405,7 @@ curl -X POST -H "Content-Type: application/json" \\
                       'utilization',
                     )}
                   >
-                    <DownloadSimple size={14} aria-hidden="true" />
+                    <DownloadSimple size={16} aria-hidden="true" />
                     {downloadingPdf === 'utilization' ? 'Building PDF…' : 'Download Utilization PDF'}
                   </button>
                 </div>

@@ -283,43 +283,43 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           border: '1px solid var(--border-color)'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div
             style={{
               width: '36px',
               height: '36px',
               borderRadius: '8px',
-              background: 'rgba(59, 130, 246, 0.12)',
+              background: 'rgba(var(--accent-rgb), 0.12)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: 'var(--accent)'
+              color: 'var(--accent-text)'
             }}
           >
             <Pulse size={20} aria-hidden="true" />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+              <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                 Data Stream Telemetry {hcpEndpointName ? `(${hcpEndpointName})` : ''}
               </span>
               <span
                 style={{
-                  fontSize: '10px',
+                  fontSize: '12px',
                   fontWeight: 700,
                   letterSpacing: '0.06em',
                   textTransform: 'uppercase',
-                  padding: '2px 8px',
+                  padding: '4px 8px',
                   borderRadius: '4px',
-                  background: 'rgba(59, 130, 246, 0.15)',
-                  color: 'var(--accent)',
-                  border: '1px solid rgba(59, 130, 246, 0.3)'
+                  background: 'rgba(var(--accent-rgb), 0.15)',
+                  color: 'var(--accent-text)',
+                  border: '1px solid rgba(var(--accent-rgb), 0.3)'
                 }}
               >
                 READ-ONLY MONITORING
               </span>
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
               Read-only MAPI node statistics, non-mutating HTTP HEAD reachability checks, and access log telemetry. Zero write or configuration operations are performed on the platform.
             </div>
           </div>
@@ -327,7 +327,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           {/* Time range selector */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(255,255,255,0.03)', padding: '2px 4px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(var(--overlay-rgb), 0.03)', padding: '4px 4px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
             {[1, 6, 24, 48, 168].map(h => (
               <button
                 key={h}
@@ -335,9 +335,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 onClick={() => setTimeRangeHours(h)}
                 className={`filter-chip ${timeRangeHours === h ? 'active' : ''}`}
                 style={{
-                  fontSize: '11px',
+                  fontSize: '12px',
                   padding: '4px 8px',
-                  borderRadius: '6px',
+                  borderRadius: '8px',
                   fontWeight: timeRangeHours === h ? 600 : 400
                 }}
               >
@@ -351,10 +351,10 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
             className="secondary"
             onClick={() => fetchTelemetry(true)}
             disabled={refreshing || loading}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', padding: '6px 12px' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 12px' }}
             title="Refresh stream metrics"
           >
-            <ArrowsClockwise size={13} className={refreshing ? 'spin' : ''} aria-hidden="true" />
+            <ArrowsClockwise size={16} className={refreshing ? 'spin' : ''} aria-hidden="true" />
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
         </div>
@@ -364,18 +364,18 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
       {statusMessage && (
         <div
           style={{
-            padding: '10px 16px',
+            padding: '8px 16px',
             borderRadius: '8px',
-            background: 'rgba(59, 130, 246, 0.1)',
-            border: '1px solid rgba(59, 130, 246, 0.3)',
+            background: 'rgba(var(--accent-rgb), 0.1)',
+            border: '1px solid rgba(var(--accent-rgb), 0.3)',
             color: 'var(--text-primary)',
-            fontSize: '13px',
+            fontSize: '14px',
             display: 'flex',
             alignItems: 'center',
             gap: '8px'
           }}
         >
-          <Pulse size={14} className="spin" color="var(--accent)" />
+          <Pulse size={16} className="spin" color="var(--accent-text)" />
           <span>{statusMessage}</span>
         </div>
       )}
@@ -386,36 +386,36 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           type="button"
           onClick={() => setActiveTab('overview')}
           className={`filter-chip ${activeTab === 'overview' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: activeTab === 'overview' ? 600 : 500 }}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'overview' ? 600 : 500 }}
         >
-          <ChartBar size={15} />
+          <ChartBar size={16} />
           <span>1. Platform Overview</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('streams')}
           className={`filter-chip ${activeTab === 'streams' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: activeTab === 'streams' ? 600 : 500 }}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'streams' ? 600 : 500 }}
         >
-          <Stack size={15} />
+          <Stack size={16} />
           <span>2. Tenant &amp; Namespace Streams ({tenantStreams.length})</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('nodes')}
           className={`filter-chip ${activeTab === 'nodes' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: activeTab === 'nodes' ? 600 : 500 }}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'nodes' ? 600 : 500 }}
         >
-          <HardDrives size={15} />
+          <HardDrives size={16} />
           <span>3. Node Health (Nodes 101-104)</span>
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('investigation')}
           className={`filter-chip ${activeTab === 'investigation' ? 'active' : ''}`}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: activeTab === 'investigation' ? 600 : 500 }}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 16px', minHeight: '40px', borderRadius: '8px', fontSize: '14px', fontWeight: activeTab === 'investigation' ? 600 : 500 }}
         >
-          <Lightning size={15} />
+          <Lightning size={16} />
           <span>4. Probes &amp; Investigation</span>
         </button>
       </div>
@@ -426,11 +426,11 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
       {activeTab === 'overview' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {/* Top KPI Metric Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px' }}>
             {/* KPI 1: Requests Rate */}
             <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Pulse size={14} color="var(--accent)" />
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Pulse size={16} color="var(--accent-text)" />
                 <span>Request Rate</span>
               </div>
               <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
@@ -440,32 +440,32 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   ? `${overviewData.total_requests_per_sec} req/s`
                   : '0.00 req/s'}
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                 Window: last {timeRangeHours} hours
               </div>
             </div>
 
             {/* KPI 2: Status Mix Breakdown */}
             <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Lightning size={14} color="var(--color-up)" />
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Lightning size={16} color="var(--color-up)" />
                 <span>Status Mix (2xx / 4xx / 5xx)</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', fontVariantNumeric: 'tabular-nums' }}>
-                <span style={{ fontSize: '18px', fontWeight: 700, color: 'var(--color-up)' }}>
+                <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--color-up)' }}>
                   {overviewData?.traffic?.share_2xx_percent ?? overviewData?.rate_2xx_percent ?? 100}%
                 </span>
-                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>/</span>
+                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>/</span>
                 <span style={{ fontSize: '16px', fontWeight: 600, color: (overviewData?.traffic?.share_4xx_percent ?? overviewData?.rate_4xx_percent ?? 0) > 0 ? 'var(--color-warning)' : 'var(--text-muted)' }}>
                   {overviewData?.traffic?.share_4xx_percent ?? overviewData?.rate_4xx_percent ?? 0}%
                 </span>
-                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>/</span>
+                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>/</span>
                 <span style={{ fontSize: '16px', fontWeight: 600, color: (overviewData?.traffic?.share_5xx_percent ?? overviewData?.rate_5xx_percent ?? 0) > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>
                   {overviewData?.traffic?.share_5xx_percent ?? overviewData?.rate_5xx_percent ?? 0}%
                 </span>
               </div>
               {/* Mini Status Bar */}
-              <div style={{ width: '100%', height: '5px', borderRadius: '3px', background: 'rgba(255,255,255,0.1)', overflow: 'hidden', display: 'flex', marginTop: '8px' }}>
+              <div style={{ width: '100%', height: '4px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.1)', overflow: 'hidden', display: 'flex', marginTop: '8px' }}>
                 <div style={{ width: `${overviewData?.traffic?.share_2xx_percent ?? overviewData?.rate_2xx_percent ?? 100}%`, background: 'var(--color-up)' }} />
                 <div style={{ width: `${overviewData?.traffic?.share_4xx_percent ?? overviewData?.rate_4xx_percent ?? 0}%`, background: 'var(--color-warning)' }} />
                 <div style={{ width: `${overviewData?.traffic?.share_5xx_percent ?? overviewData?.rate_5xx_percent ?? 0}%`, background: 'var(--color-down)' }} />
@@ -474,8 +474,8 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
 
             {/* KPI 3: Latency & Bandwidth */}
             <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Clock size={14} color="var(--color-warning)" />
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Clock size={16} color="var(--color-warning)" />
                 <span>p95 Latency &amp; Bandwidth</span>
               </div>
               <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
@@ -485,15 +485,15 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   ? `${overviewData.p95_latency_ms} ms`
                   : 'N/A'}
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
                 Throughput: {overviewData?.cluster_nodes?.frontend_mb_per_sec ?? overviewData?.total_bandwidth_mb_sec ?? 0.0} MB/s
               </div>
             </div>
 
             {/* KPI 4: Synthetic Probes Pass Rate */}
             <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <ShieldWarning size={14} color="var(--accent)" />
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <ShieldWarning size={16} color="var(--accent-text)" />
                 <span>Synthetic Reachability</span>
               </div>
               <div style={{ fontSize: '24px', fontWeight: 700, color: (overviewData?.probe?.pass_rate_percent ?? overviewData?.probe_pass_rate_percent ?? 100) >= 95 ? 'var(--color-up)' : 'var(--color-warning)', fontVariantNumeric: 'tabular-nums' }}>
@@ -503,7 +503,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   ? `${overviewData.probe_pass_rate_percent}%`
                   : '100%'}
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                 {probesData?.total_probes ? `${probesData.total_probes} read-only HEAD checks` : 'No recent probe runs'}
               </div>
             </div>
@@ -513,9 +513,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           <div
             style={{
               padding: '16px 20px',
-              borderRadius: '10px',
-              background: flaggedTenants.length > 0 ? 'rgba(239, 68, 68, 0.06)' : 'rgba(16, 185, 129, 0.05)',
-              border: flaggedTenants.length > 0 ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid rgba(16, 185, 129, 0.2)',
+              borderRadius: '12px',
+              background: flaggedTenants.length > 0 ? 'rgba(var(--down-rgb), 0.06)' : 'rgba(var(--up-rgb), 0.05)',
+              border: flaggedTenants.length > 0 ? '1px solid rgba(var(--down-rgb), 0.25)' : '1px solid rgba(var(--up-rgb), 0.2)',
               display: 'flex',
               flexDirection: 'column',
               gap: '12px'
@@ -524,9 +524,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 {flaggedTenants.length > 0 ? (
-                  <Warning size={18} color="var(--color-down)" />
+                  <Warning size={20} color="var(--color-down)" />
                 ) : (
-                  <CheckCircle size={18} color="var(--color-up)" />
+                  <CheckCircle size={20} color="var(--color-up)" />
                 )}
                 <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                   {flaggedTenants.length > 0
@@ -534,7 +534,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                     : 'System Status: All Monitored Tenants & MAPI Endpoints Healthy'}
                 </span>
               </div>
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                 Rule FR-5: MAPI Permission &amp; Readability Sentinel
               </div>
             </div>
@@ -544,7 +544,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)' }}>
                   Tenants where system-level credentials receive HTTP 403 (administrationAllowed=false) or 5xx server responses:
                 </p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '10px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
                   {flaggedTenants.map((ft: any, idx: number) => {
                     const statusCode = ft.status_code || (ft.reason && ft.reason.includes('403') ? 403 : 503);
                     const tenantTitle = ft.tenant_name || ft.name || 'Tenant';
@@ -552,30 +552,30 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                       <div
                         key={idx}
                         style={{
-                          padding: '10px 14px',
+                          padding: '8px 16px',
                           borderRadius: '8px',
-                          background: 'rgba(0,0,0,0.3)',
-                          border: '1px solid rgba(239, 68, 68, 0.3)',
+                          background: 'var(--surface-sunken)',
+                          border: '1px solid rgba(var(--down-rgb), 0.3)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between'
                         }}
                       >
                         <div>
-                          <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                             {tenantTitle}
                           </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                             {ft.reason}
                           </div>
                         </div>
                         <span
                           style={{
-                            fontSize: '11px',
+                            fontSize: '12px',
                             fontWeight: 700,
-                            padding: '2px 8px',
+                            padding: '4px 8px',
                             borderRadius: '4px',
-                            background: statusCode === 403 ? 'rgba(245, 158, 11, 0.2)' : 'rgba(239, 68, 68, 0.2)',
+                            background: statusCode === 403 ? 'rgba(var(--warn-rgb), 0.2)' : 'rgba(var(--down-rgb), 0.2)',
                             color: statusCode === 403 ? 'var(--color-warning)' : 'var(--color-down)'
                           }}
                         >
@@ -597,7 +597,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           <div
             style={{
               padding: '16px 20px',
-              borderRadius: '10px',
+              borderRadius: '12px',
               background: 'var(--bg-card)',
               border: '1px solid var(--border-color)',
               display: 'flex',
@@ -615,15 +615,15 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 Poll live MAPI node health or execute non-mutating HTTP HEAD reachability checks across monitored namespaces
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
               <button
                 type="button"
                 className="secondary"
                 onClick={handlePollNodesNow}
                 disabled={pollingNodes}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
               >
-                <Cpu size={14} className={pollingNodes ? 'spin' : ''} />
+                <Cpu size={16} className={pollingNodes ? 'spin' : ''} />
                 <span>{pollingNodes ? 'Polling MAPI...' : 'Poll Nodes (Read-Only)'}</span>
               </button>
 
@@ -632,9 +632,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 className="primary"
                 onClick={handleRunProbesNow}
                 disabled={runningProbes}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
               >
-                <Lightning size={14} className={runningProbes ? 'spin' : ''} />
+                <Lightning size={16} className={runningProbes ? 'spin' : ''} />
                 <span>{runningProbes ? 'Checking...' : 'Check Reachability (HEAD)'}</span>
               </button>
             </div>
@@ -659,7 +659,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           >
             {/* Search Input */}
             <div style={{ position: 'relative', width: '280px' }}>
-              <MagnifyingGlass size={14} style={{ position: 'absolute', left: '10px', top: '10px', color: 'var(--text-muted)' }} />
+              <MagnifyingGlass size={16} style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-muted)' }} />
               <input
                 type="text"
                 placeholder="Search tenant or namespace..."
@@ -667,24 +667,24 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 onChange={e => setStreamSearch(e.target.value)}
                 style={{
                   width: '100%',
-                  padding: '7px 10px 7px 32px',
+                  padding: '8px 12px 8px 32px',
                   borderRadius: '8px',
-                  background: 'rgba(255,255,255,0.03)',
+                  background: 'rgba(var(--overlay-rgb), 0.03)',
                   border: '1px solid var(--border-color)',
                   color: 'var(--text-primary)',
-                  fontSize: '13px'
+                  fontSize: '14px'
                 }}
               />
             </div>
 
             {/* Status Mix Filter & Sort */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(255,255,255,0.03)', padding: '2px 4px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', background: 'rgba(var(--overlay-rgb), 0.03)', padding: '4px 4px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                 <button
                   type="button"
                   onClick={() => setStatusMixFilter('all')}
                   className={`filter-chip ${statusMixFilter === 'all' ? 'active' : ''}`}
-                  style={{ fontSize: '11px', padding: '4px 8px', borderRadius: '6px' }}
+                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '8px' }}
                 >
                   All Streams
                 </button>
@@ -692,7 +692,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   type="button"
                   onClick={() => setStatusMixFilter('errors')}
                   className={`filter-chip ${statusMixFilter === 'errors' ? 'active' : ''}`}
-                  style={{ fontSize: '11px', padding: '4px 8px', borderRadius: '6px' }}
+                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '8px' }}
                 >
                   Has Errors (4xx/5xx)
                 </button>
@@ -700,21 +700,21 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   type="button"
                   onClick={() => setStatusMixFilter('clean')}
                   className={`filter-chip ${statusMixFilter === 'clean' ? 'active' : ''}`}
-                  style={{ fontSize: '11px', padding: '4px 8px', borderRadius: '6px' }}
+                  style={{ fontSize: '12px', padding: '4px 8px', borderRadius: '8px' }}
                 >
                   Clean (0% 5xx)
                 </button>
               </div>
 
               {/* Sort By Dropdown */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <select
                   value={sortField}
                   onChange={e => setSortField(e.target.value as any)}
                   style={{
-                    padding: '6px 10px',
+                    padding: '8px 12px',
                     borderRadius: '8px',
-                    background: 'rgba(255,255,255,0.03)',
+                    background: 'rgba(var(--overlay-rgb), 0.03)',
                     border: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
                     fontSize: '12px'
@@ -730,10 +730,10 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   type="button"
                   className="secondary"
                   onClick={() => setSortAsc(!sortAsc)}
-                  style={{ padding: '6px 8px' }}
+                  style={{ padding: '8px 8px' }}
                   title="Toggle Ascending/Descending"
                 >
-                  <ArrowsDownUp size={14} />
+                  <ArrowsDownUp size={16} />
                 </button>
               </div>
             </div>
@@ -741,7 +741,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
 
           {/* Streams Table */}
           <div style={{ overflowX: 'auto', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
                   <th style={{ padding: '12px 16px', fontWeight: 600 }}>Tenant / Namespace</th>
@@ -761,15 +761,15 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                       <tr
                         key={idx}
                         style={{
-                          borderBottom: '1px solid rgba(255, 255, 255, 0.05)',
-                          background: has5xx ? 'rgba(239, 68, 68, 0.03)' : 'transparent'
+                          borderBottom: '1px solid rgba(var(--overlay-rgb), 0.05)',
+                          background: has5xx ? 'rgba(var(--down-rgb), 0.03)' : 'transparent'
                         }}
                       >
                         <td style={{ padding: '12px 16px' }}>
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                             {s.namespace_name}
                           </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                             Tenant: {s.tenant_name}
                           </div>
                         </td>
@@ -778,19 +778,19 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
                             {s.requests_per_sec} req/s
                           </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                             {(s.total_requests ?? 0).toLocaleString()} total
                           </div>
                         </td>
 
                         {/* Status Mix Bar */}
                         <td style={{ padding: '12px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '11px', marginBottom: '4px', fontVariantNumeric: 'tabular-nums' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px', fontVariantNumeric: 'tabular-nums' }}>
                             <span style={{ color: 'var(--color-up)' }}>{s.share_2xx_percent}%</span>
                             <span style={{ color: has4xx ? 'var(--color-warning)' : 'var(--text-muted)' }}>{s.share_4xx_percent}%</span>
                             <span style={{ color: has5xx ? 'var(--color-down)' : 'var(--text-muted)', fontWeight: has5xx ? 700 : 400 }}>{s.share_5xx_percent}%</span>
                           </div>
-                          <div style={{ width: '100%', height: '6px', borderRadius: '3px', background: 'rgba(255,255,255,0.1)', overflow: 'hidden', display: 'flex' }}>
+                          <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.1)', overflow: 'hidden', display: 'flex' }}>
                             <div style={{ width: `${s.share_2xx_percent}%`, background: 'var(--color-up)' }} />
                             <div style={{ width: `${s.share_4xx_percent}%`, background: 'var(--color-warning)' }} />
                             <div style={{ width: `${s.share_5xx_percent}%`, background: 'var(--color-down)' }} />
@@ -799,9 +799,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
 
                         <td style={{ padding: '12px 16px', fontVariantNumeric: 'tabular-nums' }}>
                           <div style={{ color: 'var(--text-primary)' }}>
-                            {s.p50_latency_ms} ms <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>(p50)</span>
+                            {s.p50_latency_ms} ms <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>(p50)</span>
                           </div>
-                          <div style={{ fontSize: '11px', color: s.p95_latency_ms > 200 ? 'var(--color-warning)' : 'var(--text-muted)' }}>
+                          <div style={{ fontSize: '12px', color: s.p95_latency_ms > 200 ? 'var(--color-warning)' : 'var(--text-muted)' }}>
                             {s.p95_latency_ms} ms <span style={{ color: 'var(--text-muted)' }}>(p95)</span>
                           </div>
                         </td>
@@ -810,7 +810,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                           <div style={{ color: 'var(--text-primary)' }}>
                             In: {s.mb_in} MB
                           </div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                             Out: {s.mb_out} MB
                           </div>
                         </td>
@@ -826,7 +826,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                                 headers: authHeaders
                               }).then(() => fetchTelemetry(true));
                             }}
-                            style={{ fontSize: '11px', padding: '4px 8px' }}
+                            style={{ fontSize: '12px', padding: '4px 8px' }}
                             title="Run non-mutating HTTP HEAD reachability probe on this namespace"
                           >
                             Check HEAD
@@ -847,7 +847,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                         <div>
                           <Stack size={24} style={{ opacity: 0.4, marginBottom: '8px' }} />
                           <div>No access log stream aggregates available for the selected period.</div>
-                          <div style={{ fontSize: '11px', marginTop: '4px' }}>
+                          <div style={{ fontSize: '12px', marginTop: '4px' }}>
                             Prepare an access log package via tab 4 or wait for scheduled log ingestion.
                           </div>
                         </div>
@@ -870,7 +870,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           <div
             style={{
               padding: '16px 20px',
-              borderRadius: '10px',
+              borderRadius: '12px',
               background: 'var(--bg-card)',
               border: '1px solid var(--border-color)',
               display: 'flex',
@@ -881,7 +881,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
             }}
           >
             <div>
-              <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                 HCP Node Telemetry &amp; Load Balancing (Nodes 101-104)
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -894,9 +894,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
               className="primary"
               onClick={handlePollNodesNow}
               disabled={pollingNodes}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
             >
-              <ArrowsClockwise size={14} className={pollingNodes ? 'spin' : ''} />
+              <ArrowsClockwise size={16} className={pollingNodes ? 'spin' : ''} />
               <span>{pollingNodes ? 'Polling MAPI...' : 'Poll Nodes (Read-Only)'}</span>
             </button>
           </div>
@@ -912,26 +912,26 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 <div
                   key={idx}
                   style={{
-                    padding: '18px',
+                    padding: '16px',
                     background: 'var(--panel)',
                     borderRadius: 'var(--radius-md)',
-                    border: (isHighCpu || isHighIo) ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid var(--border)'
+                    border: (isHighCpu || isHighIo) ? '1px solid rgba(var(--down-rgb), 0.4)' : '1px solid var(--border)'
                   }}
                 >
                   {/* Card Header */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <HardDrives size={18} color="var(--accent)" />
-                      <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                      <HardDrives size={20} color="var(--accent-text)" />
+                      <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
                         Node {node.node_number}
                       </span>
                     </div>
                     <span
                       style={{
-                        fontSize: '11px',
-                        padding: '3px 8px',
+                        fontSize: '12px',
+                        padding: '4px 8px',
                         borderRadius: '4px',
-                        background: 'rgba(16, 185, 129, 0.15)',
+                        background: 'rgba(var(--up-rgb), 0.15)',
                         color: 'var(--color-up)',
                         fontWeight: 600
                       }}
@@ -941,19 +941,19 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   </div>
 
                   {/* Address */}
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '16px', fontFamily: 'monospace' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '16px', fontFamily: 'monospace' }}>
                     {node.node_address || `10.200.0.${node.node_number}`}
                   </div>
 
                   {/* CPU Metric with Progress Bar */}
-                  <div style={{ marginBottom: '14px' }}>
+                  <div style={{ marginBottom: '12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
                       <span style={{ color: 'var(--text-muted)' }}>CPU Utilization</span>
                       <span style={{ fontWeight: 600, color: isHighCpu ? 'var(--color-down)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
                         {cpuTotal.toFixed(1)}% (usr: {(node.cpu_user || 0).toFixed(1)}%, sys: {(node.cpu_system || 0).toFixed(1)}%)
                       </span>
                     </div>
-                    <div style={{ width: '100%', height: '6px', borderRadius: '3px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                    <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.08)', overflow: 'hidden' }}>
                       <div
                         style={{
                           width: `${Math.min(100, cpuTotal)}%`,
@@ -965,34 +965,34 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   </div>
 
                   {/* I/O Wait Metric with Progress Bar */}
-                  <div style={{ marginBottom: '14px' }}>
+                  <div style={{ marginBottom: '12px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
                       <span style={{ color: 'var(--text-muted)' }}>I/O Wait</span>
                       <span style={{ fontWeight: 600, color: isHighIo ? 'var(--color-warning)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
                         {(node.io_wait || 0).toFixed(1)}%
                       </span>
                     </div>
-                    <div style={{ width: '100%', height: '6px', borderRadius: '3px', background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+                    <div style={{ width: '100%', height: '8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.08)', overflow: 'hidden' }}>
                       <div
                         style={{
                           width: `${Math.min(100, (node.io_wait || 0) * 2)}%`,
                           height: '100%',
-                          background: isHighIo ? 'var(--color-warning)' : 'rgba(59, 130, 246, 0.7)'
+                          background: isHighIo ? 'var(--color-warning)' : 'rgba(var(--accent-rgb), 0.7)'
                         }}
                       />
                     </div>
                   </div>
 
                   {/* Connection & Network Throughput */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', paddingTop: '12px', borderTop: '1px solid rgba(var(--overlay-rgb), 0.06)' }}>
                     <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Connections</div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Connections</div>
                       <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
                         {node.total_connections ?? (node.open_http_connections || 0) + (node.open_https_connections || 0)}
                       </div>
                     </div>
                     <div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Frontend MB/s</div>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Frontend MB/s</div>
                       <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
                         {node.frontend_mb_per_sec !== undefined ? `${node.frontend_mb_per_sec} MB/s` : '0.00 MB/s'}
                       </div>
@@ -1039,8 +1039,8 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
               <div>
-                <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <ShieldWarning size={18} color="var(--accent)" />
+                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <ShieldWarning size={20} color="var(--accent-text)" />
                   <span>Read-Only Synthetic Probes (HTTP HEAD Only)</span>
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -1053,9 +1053,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                 className="primary"
                 onClick={handleRunProbesNow}
                 disabled={runningProbes}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
               >
-                <Lightning size={14} className={runningProbes ? 'spin' : ''} />
+                <Lightning size={16} className={runningProbes ? 'spin' : ''} />
                 <span>{runningProbes ? 'Checking...' : 'Check Reachability (HEAD)'}</span>
               </button>
             </div>
@@ -1077,7 +1077,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                   {(probesData?.probes || []).slice(0, 8).map((p: any, idx: number) => {
                     const isOk = p.success || p.status_code === 200;
                     return (
-                      <tr key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                      <tr key={idx} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
                         <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
                           {p?.timestamp ? new Date(p.timestamp).toLocaleString(undefined, {
                             month: 'short',
@@ -1092,16 +1092,16 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                           {p.tenant_name} / {p.namespace_name}
                         </td>
                         <td style={{ padding: '8px 12px' }}>
-                          <span style={{ padding: '2px 6px', borderRadius: '4px', background: 'rgba(255,255,255,0.06)', fontFamily: 'monospace' }}>
+                          <span style={{ padding: '4px 8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.06)', fontFamily: 'monospace' }}>
                             {p.operation}
                           </span>
                         </td>
                         <td style={{ padding: '8px 12px' }}>
                           <span
                             style={{
-                              padding: '2px 6px',
+                              padding: '4px 8px',
                               borderRadius: '4px',
-                              background: isOk ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                              background: isOk ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--down-rgb), 0.15)',
                               color: isOk ? 'var(--color-up)' : 'var(--color-down)',
                               fontWeight: 700
                             }}
@@ -1112,7 +1112,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                         <td style={{ padding: '8px 12px', fontVariantNumeric: 'tabular-nums' }}>
                           {p.latency_ms} ms
                         </td>
-                        <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '11px' }}>
+                        <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontSize: '12px' }}>
                           {p.error_message || (p.status_code === 403 ? 'Restricted by tenant configuration (FR-5)' : 'Endpoint OK')}
                         </td>
                       </tr>
@@ -1134,9 +1134,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           <div
             style={{
               padding: '16px 20px',
-              borderRadius: '10px',
-              background: 'rgba(59, 130, 246, 0.05)',
-              border: '1px solid rgba(59, 130, 246, 0.2)',
+              borderRadius: '12px',
+              background: 'rgba(var(--accent-rgb), 0.05)',
+              border: '1px solid rgba(var(--accent-rgb), 0.2)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -1146,7 +1146,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           >
             <div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CloudArrowDown size={16} color="var(--accent)" />
+                <CloudArrowDown size={16} color="var(--accent-text)" />
                 <span>Asynchronous Access Log Ingest Pipeline</span>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -1159,9 +1159,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
               className="secondary"
               onClick={handlePrepareLogs}
               disabled={preparingLogs}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}
             >
-              <CloudArrowDown size={14} className={preparingLogs ? 'spin' : ''} />
+              <CloudArrowDown size={16} className={preparingLogs ? 'spin' : ''} />
               <span>{preparingLogs ? 'Processing...' : 'Prepare Access Logs'}</span>
             </button>
           </div>
@@ -1170,8 +1170,8 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
             {/* Top Clients by Volume & Errors */}
             <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Pulse size={16} color="var(--accent)" />
+              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Pulse size={16} color="var(--accent-text)" />
                 <span>Top Clients by Requests &amp; Errors</span>
               </div>
 
@@ -1181,8 +1181,8 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                     key={idx}
                     style={{
                       padding: '8px 12px',
-                      borderRadius: '6px',
-                      background: 'rgba(255,255,255,0.03)',
+                      borderRadius: '8px',
+                      background: 'rgba(var(--overlay-rgb), 0.03)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -1193,7 +1193,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                       <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
                         {c.client_ip}
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                         {(c.requests ?? c.total_requests ?? 0).toLocaleString()} requests
                       </div>
                     </div>
@@ -1201,7 +1201,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                       <div style={{ color: (c.errors ?? c.error_requests ?? 0) > 0 ? 'var(--color-down)' : 'var(--color-up)', fontWeight: 600 }}>
                         {c.errors ?? c.error_requests ?? 0} errors
                       </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                         {c.error_rate_percent ?? 0}% error rate
                       </div>
                     </div>
@@ -1217,7 +1217,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
 
             {/* 4xx & 413 Error Breakdown by Path (FR-7) */}
             <div style={{ padding: '16px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Warning size={16} color="var(--color-warning)" />
                 <span>4xx &amp; 413 Error Breakdown by Path</span>
               </div>
@@ -1228,9 +1228,9 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                     key={idx}
                     style={{
                       padding: '8px 12px',
-                      borderRadius: '6px',
-                      background: 'rgba(245, 158, 11, 0.05)',
-                      border: '1px solid rgba(245, 158, 11, 0.2)',
+                      borderRadius: '8px',
+                      background: 'rgba(var(--warn-rgb), 0.05)',
+                      border: '1px solid rgba(var(--warn-rgb), 0.2)',
                       fontSize: '12px'
                     }}
                   >
@@ -1242,7 +1242,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
                         {err.count}x
                       </span>
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                       User: {err.user_name || 'anonymous'} • Reason: {err.reason}
                     </div>
                   </div>
@@ -1258,8 +1258,8 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
 
           {/* Slowest Transfers with Throughput MB/s (FR-8) */}
           <div style={{ padding: '16px', overflowX: 'auto', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <Clock size={16} color="var(--accent)" />
+            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Clock size={16} color="var(--accent-text)" />
               <span>Slowest Transfers with Throughput (FR-8: Computed MB/s)</span>
             </div>
 
@@ -1276,7 +1276,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({
               </thead>
               <tbody>
                 {(investigationData?.slowest_transfers || []).slice(0, 6).map((t: any, idx: number) => (
-                  <tr key={idx} style={{ borderBottom: '1px solid rgba(255,255,255,0.04)' }}>
+                  <tr key={idx} style={{ borderBottom: '1px solid rgba(var(--overlay-rgb), 0.04)' }}>
                     <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>{t.client_ip}</td>
                     <td style={{ padding: '8px 12px', fontWeight: 600 }}>{t.tenant_name}/{t.namespace_name}</td>
                     <td style={{ padding: '8px 12px', color: 'var(--text-muted)', fontFamily: 'monospace', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

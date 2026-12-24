@@ -36,10 +36,10 @@ interface ExecutiveDashboardProps {
 const numberFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
 function domainIcon(domain: string) {
-  if (domain.includes('DB')) return <Database size={16} style={{ color: 'var(--accent)' }} aria-hidden="true" />;
-  if (domain.includes('HTTP')) return <Globe size={16} style={{ color: 'var(--accent)' }} aria-hidden="true" />;
-  if (domain.includes('SERVER')) return <HardDrives size={16} style={{ color: 'var(--accent)' }} aria-hidden="true" />;
-  return <Cpu size={16} style={{ color: 'var(--accent)' }} aria-hidden="true" />;
+  if (domain.includes('DB')) return <Database size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
+  if (domain.includes('HTTP')) return <Globe size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
+  if (domain.includes('SERVER')) return <HardDrives size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
+  return <Cpu size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />;
 }
 
 const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
@@ -128,9 +128,9 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               className="secondary"
               onClick={onPrint}
               disabled={downloadingPdf}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
             >
-              <Printer size={14} aria-hidden="true" />
+              <Printer size={16} aria-hidden="true" />
               {downloadingPdf ? 'Building PDF…' : 'Download PDF'}
             </button>
           )}
@@ -297,7 +297,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                       >
                         {pct.toFixed(1)}%
                       </span>
-                      <CaretRight size={14} aria-hidden="true" className="exec-domain-chevron" />
+                      <CaretRight size={16} aria-hidden="true" className="exec-domain-chevron" />
                     </span>
                   </button>
                 );

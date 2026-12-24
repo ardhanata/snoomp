@@ -49,28 +49,28 @@ def send_password_reset_email(to_email: str, reset_url: str) -> bool:
   <meta charset="utf-8">
   <title>Reset Password Snoomp</title>
 </head>
-<body style="margin: 0; padding: 24px; background-color: #0c0d12; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e2e8f0;">
+<body style="margin: 0; padding: 24px; background-color: #08101d; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #e2e8f0;">
   <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" style="max-width: 500px; background: #161822; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; padding: 32px;" border="0" cellspacing="0" cellpadding="0">
+        <table role="presentation" width="100%" style="max-width: 500px; background: #101a2b; border: 1px solid #263552; border-radius: 8px; padding: 32px;" border="0" cellspacing="0" cellpadding="0">
           <tr>
             <td>
               <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 700; color: #ffffff;">Snoomp Monitoring</h2>
-              <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #94a3b8;">
+              <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #a0a9bd;">
                 Halo, kami menerima permintaan reset password untuk akun Anda. Klik tombol di bawah untuk membuat password baru:
               </p>
               <div style="margin: 24px 0;">
-                <a href="{reset_url}" target="_blank" rel="noopener noreferrer" style="background-color: #3b82f6; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 6px; font-weight: 600; font-size: 14px; display: inline-block;">
+                <a href="{reset_url}" target="_blank" rel="noopener noreferrer" style="background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 600; font-size: 14px; display: inline-block;">
                   Reset Password
                 </a>
               </div>
-              <p style="margin: 0 0 16px 0; font-size: 12px; line-height: 1.5; color: #64748b;">
+              <p style="margin: 0 0 16px 0; font-size: 12px; line-height: 1.5; color: #a0a9bd;">
                 Atau salin tautan berikut ke browser Anda:<br>
-                <a href="{reset_url}" style="color: #60a5fa; word-break: break-all;">{reset_url}</a>
+                <a href="{reset_url}" style="color: #7aa7ff; word-break: break-all;">{reset_url}</a>
               </p>
               <hr style="border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 20px 0;">
-              <p style="margin: 0; font-size: 11px; line-height: 1.4; color: #475569;">
+              <p style="margin: 0; font-size: 12px; line-height: 1.4; color: #a0a9bd;">
                 Tautan ini kedaluwarsa dalam 1 jam. Jika Anda tidak melakukan permintaan ini, tidak ada tindakan yang diperlukan.
               </p>
             </td>

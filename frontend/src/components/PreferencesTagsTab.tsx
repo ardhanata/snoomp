@@ -151,8 +151,8 @@ export default function PreferencesTagsTab({
       </div>
 
       {/* Guidance Header */}
-      <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '12px', padding: '14px 16px', fontSize: '13px', color: 'var(--text)' }}>
-        <strong style={{ color: 'var(--accent-text)', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', fontSize: '14px' }}>
+      <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px 16px', fontSize: '14px', color: 'var(--text)' }}>
+        <strong style={{ color: 'var(--accent-text)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', fontSize: '14px' }}>
           <Icon icon={Tag} size={16} /> Tag Management &amp; Colours
         </strong>
         <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)' }}>
@@ -161,7 +161,7 @@ export default function PreferencesTagsTab({
       </div>
 
       {/* Add Tag Row */}
-      <div style={{ background: 'var(--panel)', padding: '12px 14px', borderRadius: '12px', border: '1px solid var(--border)', display: 'flex', gap: '8px', alignItems: 'center' }}>
+      <div style={{ background: 'var(--panel)', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border)', display: 'flex', gap: '8px', alignItems: 'center' }}>
         <label htmlFor="tag-new-name" className="sr-only">Add new tag</label>
         <input
           id="tag-new-name"
@@ -181,9 +181,9 @@ export default function PreferencesTagsTab({
             padding: '0 12px',
             background: 'var(--bg)',
             border: '1px solid var(--field)',
-            borderRadius: '6px',
+            borderRadius: '8px',
             color: 'var(--text)',
-            fontSize: '13px'
+            fontSize: '14px'
           }}
         />
         <button
@@ -192,8 +192,8 @@ export default function PreferencesTagsTab({
           disabled={!newTagName.trim()}
           style={{
             height: '36px',
-            padding: '0 14px',
-            borderRadius: '6px',
+            padding: '0 16px',
+            borderRadius: '8px',
             background: 'var(--accent)',
             color: 'var(--btn-primary-text)',
             border: 'none',
@@ -202,17 +202,17 @@ export default function PreferencesTagsTab({
             fontWeight: 600,
             display: 'flex',
             alignItems: 'center',
-            gap: '6px',
+            gap: '8px',
             opacity: newTagName.trim() ? 1 : 0.6
           }}
         >
-          <Icon icon={Plus} size={14} weight="bold" /> Add Tag
+          <Icon icon={Plus} size={16} weight="bold" /> Add Tag
         </button>
       </div>
 
       {/* Tag List */}
       <div style={{ background: 'var(--panel)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text)', marginBottom: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', marginBottom: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span>Fleet Tags ({tagSummaryList.length})</span>
           {savedNotice && (
             <span style={{ fontSize: '12px', color: 'var(--up)', fontWeight: 600 }}>
@@ -222,11 +222,11 @@ export default function PreferencesTagsTab({
         </div>
 
         {tagSummaryList.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '24px', color: 'var(--muted)', fontSize: '13px' }}>
+          <div style={{ textAlign: 'center', padding: '24px', color: 'var(--muted)', fontSize: '14px' }}>
             No tags found in system monitors. Use the input above to create a tag.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '340px', overflowY: 'auto', paddingRight: '4px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', maxHeight: '340px', overflowY: 'auto', paddingRight: '4px' }}>
             {tagSummaryList.map((tagItem) => {
               const isEditing = editingTagKey === tagItem.name;
               const normName = normalizeTag(tagItem.name);
@@ -244,9 +244,9 @@ export default function PreferencesTagsTab({
                     justifyContent: 'space-between', 
                     flexWrap: 'wrap',
                     gap: '12px',
-                    padding: '10px 14px', 
+                    padding: '8px 16px', 
                     background: 'var(--panel2)', 
-                    borderRadius: '6px', 
+                    borderRadius: '8px', 
                     border: '1px solid var(--border)' 
                   }}
                 >
@@ -262,9 +262,9 @@ export default function PreferencesTagsTab({
                           padding: '0 8px',
                           background: 'var(--bg)',
                           border: '1px solid var(--accent-text)',
-                          borderRadius: '6px',
+                          borderRadius: '8px',
                           color: 'var(--text)',
-                          fontSize: '13px',
+                          fontSize: '14px',
                           flex: 1
                         }}
                         autoFocus
@@ -284,7 +284,7 @@ export default function PreferencesTagsTab({
                           background: 'var(--accent)',
                           color: 'var(--btn-primary-text)',
                           border: 'none',
-                          borderRadius: '6px',
+                          borderRadius: '8px',
                           fontSize: '12px',
                           fontWeight: 600,
                           cursor: 'pointer'
@@ -297,8 +297,8 @@ export default function PreferencesTagsTab({
                         onClick={() => setEditingTagKey(null)}
                         style={{
                           height: '32px',
-                          padding: '0 10px',
-                          borderRadius: '6px',
+                          padding: '0 12px',
+                          borderRadius: '8px',
                           background: 'transparent',
                           color: 'var(--muted)',
                           border: '1px solid var(--border)',
@@ -312,7 +312,7 @@ export default function PreferencesTagsTab({
                   ) : (
                     <>
                       {/* Left: Chip & Usage Count */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <TagChip tag={tagItem.name} tagColorsMap={tagColorsMap} isLight={isLight} />
                         <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>
                           {tagItem.count} {tagItem.count === 1 ? 'monitor' : 'monitors'}
@@ -323,7 +323,7 @@ export default function PreferencesTagsTab({
                       <div
                         role="radiogroup"
                         aria-label={`Colour for ${tagItem.name}`}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
                       >
                         {/* Auto Option Button */}
                         <button
@@ -335,9 +335,9 @@ export default function PreferencesTagsTab({
                           style={{
                             height: '24px',
                             padding: '0 8px',
-                            fontSize: '11px',
+                            fontSize: '12px',
                             fontWeight: 600,
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             cursor: 'pointer',
                             background: isAuto ? 'var(--panel)' : 'transparent',
                             color: isAuto ? 'var(--text)' : 'var(--muted)',
@@ -381,7 +381,7 @@ export default function PreferencesTagsTab({
                               }}
                             >
                               {isSelected && (
-                                <Icon icon={Check} size={13} weight="bold" color={swatchColor} />
+                                <Icon icon={Check} size={16} weight="bold" color={swatchColor} />
                               )}
                             </button>
                           );
@@ -428,13 +428,13 @@ export default function PreferencesTagsTab({
                             }}
                           />
                           {isCustomColor && (
-                            <Icon icon={Check} size={13} weight="bold" color="var(--btn-primary-text)" style={{ pointerEvents: 'none' }} />
+                            <Icon icon={Check} size={16} weight="bold" color="var(--btn-primary-text)" style={{ pointerEvents: 'none' }} />
                           )}
                         </label>
                       </div>
 
                       {/* Right: Actions */}
-                      <div style={{ display: 'flex', gap: '6px' }}>
+                      <div style={{ display: 'flex', gap: '8px' }}>
                         <button
                           type="button"
                           onClick={() => {
@@ -446,7 +446,7 @@ export default function PreferencesTagsTab({
                           style={{
                             width: '28px',
                             height: '28px',
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             background: 'transparent',
                             border: '1px solid var(--border)',
                             color: 'var(--muted)',
@@ -456,7 +456,7 @@ export default function PreferencesTagsTab({
                             justifyContent: 'center'
                           }}
                         >
-                          <Icon icon={PencilSimple} size={14} />
+                          <Icon icon={PencilSimple} size={16} />
                         </button>
                         <button
                           type="button"
@@ -466,7 +466,7 @@ export default function PreferencesTagsTab({
                           style={{
                             width: '28px',
                             height: '28px',
-                            borderRadius: '6px',
+                            borderRadius: '8px',
                             background: 'transparent',
                             border: '1px solid var(--border)',
                             color: 'var(--down)',
@@ -476,7 +476,7 @@ export default function PreferencesTagsTab({
                             justifyContent: 'center'
                           }}
                         >
-                          <Icon icon={Trash} size={14} />
+                          <Icon icon={Trash} size={16} />
                         </button>
                       </div>
                     </>

@@ -153,7 +153,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
         return (
           <div key={panel.title} className="chart-section">
             <div className="section-title" style={{ marginBottom: 'var(--space-2)' }}>
-              <h3 style={{ fontSize: '13px', margin: 0, fontWeight: 600 }}>{panel.title}</h3>
+              <h3 style={{ fontSize: '14px', margin: 0, fontWeight: 600 }}>{panel.title}</h3>
             </div>
 
             <div className="chart-legend">

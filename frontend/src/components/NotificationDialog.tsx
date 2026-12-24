@@ -287,11 +287,11 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
   const fieldStyle: React.CSSProperties = {
     width: '100%',
     padding: '8px 12px',
-    borderRadius: 'var(--radius-sm, 6px)',
+    borderRadius: 'var(--radius-sm, 8px)',
     border: '1px solid var(--border)',
     background: 'var(--bg-secondary)',
     color: 'var(--text-primary)',
-    fontSize: '13px',
+    fontSize: '14px',
     boxSizing: 'border-box',
   };
 
@@ -331,7 +331,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           background: 'var(--bg-card)',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Bell size={18} style={{ color: 'var(--color-brand, #3b82f6)' }} />
+            <Bell size={20} style={{ color: 'var(--accent-text)' }} />
             <h3 id="notification-dialog-title" style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>
               {isEditing ? `Edit Notification` : `Setup Notification`}
             </h3>
@@ -350,12 +350,12 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
         <div style={{ padding: '20px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {error && (
             <div style={{
-              padding: '10px 14px',
-              borderRadius: '6px',
-              background: 'rgba(239, 68, 68, 0.15)',
-              border: '1px solid rgba(239, 68, 68, 0.3)',
-              color: '#ef4444',
-              fontSize: '13px',
+              padding: '8px 16px',
+              borderRadius: '8px',
+              background: 'rgba(var(--down-rgb), 0.15)',
+              border: '1px solid rgba(var(--down-rgb), 0.3)',
+              color: 'var(--down)',
+              fontSize: '14px',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
@@ -367,12 +367,12 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
           {testResult && (
             <div style={{
-              padding: '10px 14px',
-              borderRadius: '6px',
-              background: testResult.success ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-              border: `1px solid ${testResult.success ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-              color: testResult.success ? '#10b981' : '#ef4444',
-              fontSize: '13px',
+              padding: '8px 16px',
+              borderRadius: '8px',
+              background: testResult.success ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--down-rgb), 0.15)',
+              border: `1px solid ${testResult.success ? 'rgba(var(--up-rgb), 0.3)' : 'rgba(var(--down-rgb), 0.3)'}`,
+              color: testResult.success ? 'var(--up)' : 'var(--down)',
+              fontSize: '14px',
               display: 'flex',
               alignItems: 'center',
               gap: '8px',
@@ -467,7 +467,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   onChange={e => updateConfig('telegramBotToken', e.target.value)}
                   style={fieldStyle}
                 />
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   You can get a token from @BotFather on Telegram.
                 </span>
               </div>
@@ -481,7 +481,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   onChange={e => updateConfig('telegramChatID', e.target.value)}
                   style={fieldStyle}
                 />
-                <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   You can get your chat ID by messaging @userinfobot or @getidsbot.
                 </span>
               </div>
@@ -528,7 +528,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           {/* SMTP / Email */}
           {type === 'smtp' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={labelStyle}>Hostname *</label>
                   <input
@@ -552,7 +552,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={labelStyle}>Username</label>
                   <input
@@ -574,7 +574,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   />
                 </div>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={labelStyle}>From Email</label>
                   <input
@@ -597,7 +597,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   />
                 </div>
               </div>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={Boolean(config.smtpSecure)}
@@ -622,7 +622,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   style={fieldStyle}
                 />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
                   <label style={labelStyle}>Method</label>
                   <select
@@ -759,9 +759,9 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
           {/* Apprise (Universal Engine) */}
           {type === 'apprise' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                   <label style={{ ...labelStyle, marginBottom: 0 }}>Apprise Destination URI(s) *</label>
                   <button
                     type="button"
@@ -771,9 +771,9 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                       background: 'none',
                       border: '1px solid var(--border)',
                       borderRadius: '4px',
-                      padding: '2px 8px',
-                      fontSize: '11px',
-                      color: 'var(--accent)',
+                      padding: '4px 8px',
+                      fontSize: '12px',
+                      color: 'var(--accent-text)',
                       cursor: config.appriseURL ? 'pointer' : 'default',
                       display: 'flex',
                       alignItems: 'center',
@@ -788,10 +788,10 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
                 {/* Quick-Select Provider Presets */}
                 <div style={{ marginBottom: '8px' }}>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '5px', fontWeight: 500 }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '4px', fontWeight: 500 }}>
                     Quick Presets (click to append template):
                   </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                     {APPRISE_PRESETS.map(p => (
                       <button
                         key={p.label}
@@ -799,7 +799,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                         onClick={() => applyApprisePreset(p.template)}
                         style={{
                           fontSize: '12px',
-                          padding: '3px 7px',
+                          padding: '4px 8px',
                           borderRadius: '4px',
                           border: '1px solid var(--border)',
                           background: 'var(--bg-secondary)',
@@ -826,18 +826,18 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 {/* Validation Feedback Banner */}
                 {appriseValidation && (
                   <div style={{
-                    marginTop: '6px',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
+                    marginTop: '8px',
+                    padding: '8px 12px',
+                    borderRadius: '8px',
                     fontSize: '12px',
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '6px',
-                    background: appriseValidation.valid ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                    border: `1px solid ${appriseValidation.valid ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
-                    color: appriseValidation.valid ? '#10b981' : '#ef4444'
+                    gap: '8px',
+                    background: appriseValidation.valid ? 'rgba(var(--up-rgb), 0.1)' : 'rgba(var(--down-rgb), 0.1)',
+                    border: `1px solid ${appriseValidation.valid ? 'rgba(var(--up-rgb), 0.3)' : 'rgba(var(--down-rgb), 0.3)'}`,
+                    color: appriseValidation.valid ? 'var(--up)' : 'var(--down)'
                   }}>
-                    {appriseValidation.valid ? <CheckCircle size={14} /> : <Warning size={14} />}
+                    {appriseValidation.valid ? <CheckCircle size={16} /> : <Warning size={16} />}
                     <span>{appriseValidation.message}</span>
                     {appriseValidation.schemas && appriseValidation.schemas.length > 0 && (
                       <span style={{ marginLeft: 'auto', fontSize: '12px', opacity: 0.85 }}>
@@ -847,14 +847,14 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   </div>
                 )}
 
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '6px', lineHeight: '1.4' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
                   <span>Apprise supports 140+ services. You can combine multiple URLs separated by newlines or commas.</span>
                   <div style={{ marginTop: '4px' }}>
                     <a
                       href="https://github.com/caronc/apprise/wiki#notification-services"
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ color: 'var(--accent)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '3px' }}
+                      style={{ color: 'var(--accent-text)', textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                     >
                       Apprise Notification Services Wiki (140+ Providers) <ArrowSquareOut size={12} />
                     </a>
@@ -875,17 +875,17 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
               <div style={{
                 padding: '8px 12px',
-                borderRadius: '6px',
-                background: 'rgba(16, 185, 129, 0.08)',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
+                borderRadius: '8px',
+                background: 'rgba(var(--up-rgb), 0.08)',
+                border: '1px solid rgba(var(--up-rgb), 0.25)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
                 fontSize: '12px',
-                color: '#10b981',
+                color: 'var(--up)',
                 fontWeight: 500
               }}>
-                <CheckCircle size={15} />
+                <CheckCircle size={16} />
                 <span>Apprise Universal Engine active (in-process Python engine, 140+ providers supported)</span>
               </div>
             </div>
@@ -893,7 +893,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
           {/* Channel Assignment Toggles */}
           <div style={{ marginTop: '8px', paddingTop: '16px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={isDefault}
@@ -902,13 +902,13 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               />
               <div>
                 <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Default enabled</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   Automatically enabled for all newly created monitors.
                 </div>
               </div>
             </label>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13px', cursor: 'pointer' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={applyExisting}
@@ -917,7 +917,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               />
               <div>
                 <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Apply on all existing monitors</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   Enables this notification channel on every existing monitor immediately.
                 </div>
               </div>
@@ -927,7 +927,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
         {/* Footer Actions */}
         <div style={{
-          padding: '14px 20px',
+          padding: '12px 20px',
           borderTop: '1px solid var(--border)',
           display: 'flex',
           alignItems: 'center',
@@ -941,44 +941,44 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 onClick={handleDelete}
                 disabled={saving || testing}
                 style={{
-                  padding: '7px 14px',
-                  borderRadius: '6px',
-                  border: '1px solid rgba(239, 68, 68, 0.4)',
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  color: '#ef4444',
-                  fontSize: '13px',
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(var(--down-rgb), 0.4)',
+                  background: 'rgba(var(--down-rgb), 0.1)',
+                  color: 'var(--down)',
+                  fontSize: '14px',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '6px',
+                  gap: '8px',
                 }}
               >
-                <Trash size={14} />
+                <Trash size={16} />
                 Delete
               </button>
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <button
               type="button"
               onClick={handleTest}
               disabled={testing || saving}
               style={{
-                padding: '7px 14px',
-                borderRadius: '6px',
+                padding: '8px 16px',
+                borderRadius: '8px',
                 border: '1px solid var(--border)',
                 background: 'var(--bg-secondary)',
                 color: 'var(--text-primary)',
-                fontSize: '13px',
+                fontSize: '14px',
                 fontWeight: 500,
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '8px',
               }}
             >
-              {testing ? <CircleNotch size={14} className="spin" /> : <PaperPlaneTilt size={14} />}
+              {testing ? <CircleNotch size={16} className="spin" /> : <PaperPlaneTilt size={16} />}
               Test
             </button>
 
@@ -986,20 +986,20 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               type="submit"
               disabled={saving || testing}
               style={{
-                padding: '7px 18px',
-                borderRadius: '6px',
+                padding: '8px 16px',
+                borderRadius: '8px',
                 border: 'none',
-                background: 'var(--color-brand, #3b82f6)',
+                background: 'var(--accent)',
                 color: '#fff',
-                fontSize: '13px',
+                fontSize: '14px',
                 fontWeight: 600,
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
-                gap: '6px',
+                gap: '8px',
               }}
             >
-              {saving ? <CircleNotch size={14} className="spin" /> : <FloppyDisk size={14} />}
+              {saving ? <CircleNotch size={16} className="spin" /> : <FloppyDisk size={16} />}
               Save
             </button>
           </div>

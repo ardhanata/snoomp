@@ -49,8 +49,8 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
         {isBatchMode && (
           <div
             style={{
-              width: '14px',
-              height: '14px',
+              width: '16px',
+              height: '16px',
               border: '1px solid ' + (isSelected ? 'var(--accent)' : 'var(--field)'),
               borderRadius: '4px',
               background: isSelected ? 'var(--accent)' : 'transparent',
@@ -60,7 +60,7 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
               flexShrink: 0
             }}
           >
-            {isSelected && <Icon icon={Check} size={10} weight="bold" color="#ffffff" />}
+            {isSelected && <Icon icon={Check} size={12} weight="bold" color="#ffffff" />}
           </div>
         )}
         <div
@@ -75,7 +75,7 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
-            fontSize: '13px',
+            fontSize: '14px',
             fontWeight: isActive ? 600 : 500,
             color: 'var(--text)'
           }}

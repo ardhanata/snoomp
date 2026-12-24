@@ -43,6 +43,8 @@ from reportlab.platypus import (
     Paragraph, Spacer, Table, TableStyle,
 )
 
+from app.reports.brand import Logo
+
 # Color palette constants
 INK = colors.HexColor("#111418")
 MUTED = colors.HexColor("#57606a")
@@ -626,7 +628,9 @@ def _render(story: List, kind: str, title: str) -> bytes:
 def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
     """`right` may contain inline markup, so callers escape names in it. The rest is plain text."""
     left = [
-        Paragraph(f"SNOOMP · {kind.upper()}", S_KICKER),
+        Logo(80),
+        Spacer(1, 12),
+        Paragraph(kind.upper(), S_KICKER),
         Spacer(1, 2),
         Paragraph(escape(title), S_TITLE),
     ]

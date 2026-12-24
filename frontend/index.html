@@ -2,9 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 65%22><rect x=%225%22 y=%225%22 width=%2242%22 height=%2255%22 rx=%2214%22 stroke=%22%232563EB%22 stroke-width=%2210%22 fill=%22none%22/><rect x=%2253%22 y=%225%22 width=%2242%22 height=%2255%22 rx=%2214%22 stroke=%22%232563EB%22 stroke-width=%2210%22 fill=%22none%22/><line x1=%225%22 y1=%2232.5%22 x2=%2295%22 y2=%2232.5%22 stroke=%22%232563EB%22 stroke-width=%228%22/></svg>" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%22-256 -256 512 512%22><rect x=%22-256%22 y=%22-256%22 width=%22512%22 height=%22512%22 rx=%22112%22 fill=%22%232563EB%22/><path fill=%22%23fff%22 d=%22M-11.4 -57C-29.8 -73.9 -60.5 -112.5 -114.1 -112.5A110.9 112.5 0 0 0 -114.1 112.5C-50.4 112.5 -10.8 55.3 17.6 22.3C42.8 -7.2 75.4 -57.4 112.9 -57.4A57.4 57.4 0 0 1 112.9 57.4C81.7 57.4 58.6 25.7 46.7 14.8L11.4 57C29.8 73.9 60.5 112.5 114.1 112.5A110.9 112.5 0 0 0 114.1 -112.5C50.4 -112.5 10.8 -55.3 -17.6 -22.3C-42.8 7.2 -75.4 57.4 -112.9 57.4A57.4 57.4 0 0 1 -112.9 -57.4C-81.7 -57.4 -58.6 -25.7 -46.7 -14.8Z%22/></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta id="theme-color-meta" name="theme-color" content="#0c0d12" />
+    <meta id="theme-color-meta" name="theme-color" content="#08101d" />
     <title>Snoomp | Enterprise Health & Resource Monitor</title>
     <!-- Fonts: Plus Jakarta Sans (body), DM Sans (headers), Noto Sans Mono (data) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,15 +17,15 @@
           var t = localStorage.getItem('snoomp_theme') || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
           document.documentElement.setAttribute('data-theme', t);
           if (t === 'light') {
-            document.documentElement.style.backgroundColor = '#F4F6F8';
-            document.documentElement.style.color = '#181A1C';
+            document.documentElement.style.backgroundColor = '#f4f6fa';
+            document.documentElement.style.color = '#08101d';
             var meta = document.getElementById('theme-color-meta');
-            if (meta) meta.content = '#F4F6F8';
+            if (meta) meta.content = '#f4f6fa';
           } else {
-            document.documentElement.style.backgroundColor = '#0c0d12';
-            document.documentElement.style.color = '#f4f5fb';
+            document.documentElement.style.backgroundColor = '#08101d';
+            document.documentElement.style.color = '#eceef4';
             var meta = document.getElementById('theme-color-meta');
-            if (meta) meta.content = '#0c0d12';
+            if (meta) meta.content = '#08101d';
           }
         } catch(e) {}
       })();

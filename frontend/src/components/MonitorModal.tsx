@@ -567,21 +567,21 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               background: 'var(--surface-raised)',
               border: '1px dashed var(--border)',
               borderRadius: '8px',
-              padding: '12px 14px',
+              padding: '12px 16px',
               marginBottom: '16px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '6px'
+              gap: '8px'
             }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
                   Bulk Import {type.toUpperCase()} Monitors via CSV
                 </span>
-                <div style={{ display: 'flex', gap: '6px' }}>
+                <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     type="button"
                     className="secondary"
-                    style={{ fontSize: '12px', padding: '4px 11px', background: 'rgba(59,130,246,0.1)', color: 'var(--accent)', border: '1px solid rgba(59,130,246,0.2)' }}
+                    style={{ fontSize: '12px', padding: '4px 12px', background: 'rgba(var(--accent-rgb), 0.1)', color: 'var(--accent-text)', border: '1px solid rgba(var(--accent-rgb), 0.2)' }}
                     onClick={handleDownloadSampleCsv}
                   >
                     Download Template
@@ -590,7 +590,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     <button
                       type="button"
                       className="secondary"
-                      style={{ fontSize: '12px', padding: '4px 11px', background: 'rgba(239,68,68,0.15)', color: '#f87171', border: '1px solid rgba(239,68,68,0.3)' }}
+                      style={{ fontSize: '12px', padding: '4px 12px', background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--down)', border: '1px solid rgba(var(--down-rgb), 0.3)' }}
                       onClick={handleClearCsv}
                     >
                       ✕ Clear CSV
@@ -599,7 +599,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     <button
                       type="button"
                       className="secondary"
-                      style={{ fontSize: '12px', padding: '4px 11px' }}
+                      style={{ fontSize: '12px', padding: '4px 12px' }}
                       onClick={() => csvFileRef.current?.click()}
                       disabled={csvImporting}
                     >
@@ -617,26 +617,26 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               </div>
               {csvLoadedInfo ? (
                 <div style={{
-                  padding: '6px 11px',
+                  padding: '8px 12px',
                   borderRadius: '4px',
                   fontSize: '12px',
                   fontWeight: '600',
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
-                  color: '#34d399',
+                  background: 'rgba(var(--up-rgb), 0.15)',
+                  border: '1px solid rgba(var(--up-rgb), 0.3)',
+                  color: 'var(--up)',
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center'
                 }}>
                   <span>ℹ️ {csvLoadedInfo}</span>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'normal' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 'normal' }}>
                     Single-target inputs disabled during bulk import
                   </span>
                 </div>
               ) : (
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.4' }}>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                   <span style={{ fontWeight: '600' }}>Expected format (no headers):</span>
-                  <code style={{ display: 'block', background: 'rgba(0,0,0,0.2)', padding: '4px 8px', borderRadius: '4px', marginTop: '4px', fontFamily: 'var(--font-mono)', color: 'var(--accent)' }}>
+                  <code style={{ display: 'block', background: 'var(--surface-sunken)', padding: '4px 8px', borderRadius: '4px', marginTop: '4px', fontFamily: 'var(--font-mono)', color: 'var(--accent-text)' }}>
                     {getCsvFormatText()}
                   </code>
                   <span style={{ display: 'block', marginTop: '4px', color: 'var(--text-muted)' }}>
@@ -696,7 +696,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
           {/* Conditional Checker Fields */}
           {type === 'http' && (
-            <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '18px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+            <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <div className="form-group">
                 <label htmlFor="monitor-scheme">Scheme</label>
                 <select id="monitor-scheme" value={scheme} disabled={csvMonitors.length > 0} onChange={(e) => setScheme(e.target.value)}>
@@ -712,7 +712,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   <option value="PUT">PUT</option>
                 </select>
               </div>
-              <div className="form-group" style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '6px' }}>
+              <div className="form-group" style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
                 <input 
                   type="checkbox" 
                   disabled={csvMonitors.length > 0}
@@ -727,7 +727,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           )}
 
           {type === 'snmp' && (
-            <div className="form-group" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '18px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+            <div className="form-group" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <label htmlFor="monitor-snmp">SNMP Community String</label>
               <input 
                 id="monitor-snmp"
@@ -742,7 +742,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           )}
 
           {type === 'ssh' && (
-            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '18px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <div className="form-row">
                 <div className="form-group">
                   <label htmlFor="monitor-ssh-user">SSH Username</label>
@@ -786,7 +786,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           )}
 
           {type === 'dns' && (
-            <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '18px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+            <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <div className="form-group">
                 <label htmlFor="monitor-dns-type">Resolve Type</label>
                 <select id="monitor-dns-type" value={dnsType} disabled={csvMonitors.length > 0} onChange={(e) => setDnsType(e.target.value)}>
@@ -813,7 +813,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           )}
 
           {(type === 'db' || type === 'mongodb' || type === 'redis') && (
-            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '18px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <div className="form-group">
                 <label htmlFor="monitor-db-uri">
                   {type === 'db' ? 'PostgreSQL Connection URI *' : type === 'mongodb' ? 'MongoDB Connection URI *' : 'Redis Connection URI *'}
@@ -878,11 +878,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             return (
               <details
                 open={overrideCount > 0}
-                style={{ marginBottom: '18px', background: 'var(--surface-raised)', borderRadius: '8px', border: '1px solid var(--border)' }}
+                style={{ marginBottom: '16px', background: 'var(--surface-raised)', borderRadius: '8px', border: '1px solid var(--border)' }}
               >
-                <summary style={{ padding: '10px 12px', cursor: 'pointer', fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <summary style={{ padding: '8px 12px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   Alarm Thresholds
-                  <span style={{ fontSize: '11px', fontWeight: 500, color: overrideCount > 0 ? 'var(--accent)' : 'var(--text-muted)' }}>
+                  <span style={{ fontSize: '12px', fontWeight: 500, color: overrideCount > 0 ? 'var(--accent-text)' : 'var(--text-muted)' }}>
                     {overrideCount > 0
                       ? `${overrideCount} override${overrideCount === 1 ? '' : 's'}`
                       : 'inheriting fleet defaults'}
@@ -890,18 +890,18 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 </summary>
 
                 <div style={{ padding: '0 12px 12px' }}>
-                  <p style={{ fontSize: '11.5px', color: 'var(--text-muted)', margin: '0 0 12px' }}>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 12px' }}>
                     Leave blank to use the fleet value from Preferences. Set a value here to override
                     it for this monitor only.
                   </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' }}>
                     {fields.map(([key, label, unit]) => {
                       const inherited = globalThresholds?.[key];
                       return (
                         <div key={key}>
                           <label
                             htmlFor={`monitor-th-${key}`}
-                            style={{ fontSize: '11.5px', color: 'var(--text-secondary)', display: 'block', marginBottom: '3px' }}
+                            style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}
                           >
                             {label} ({unit})
                           </label>
@@ -922,7 +922,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     })}
                   </div>
                   {!reportsResources && (
-                    <p style={{ fontSize: '11px', color: 'var(--text-muted)', margin: '10px 0 0' }}>
+                    <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
                       {['db', 'mongodb', 'redis'].includes(type)
                         ? 'Database monitors report cache hit ratio and operation counts rather than host utilisation, so only latency ceilings apply here.'
                         : `${type.toUpperCase()} monitors do not report CPU, memory or disk, so only latency ceilings apply.`}
@@ -953,7 +953,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
                   Environment Tag:
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   {['prod', 'staging', 'dev'].map(env => {
                     const currentList = getCurrentTagsList();
                     const isActive = tagIncludes(currentList, env) || (env === 'staging' && tagIncludes(currentList, 'stag'));
@@ -965,11 +965,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         onClick={() => handleToggleEnvTag(env)}
                         style={{
                           fontSize: '12px',
-                          padding: '3px 11px',
-                          background: isActive ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.05)',
+                          padding: '4px 12px',
+                          background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
                           border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
                           borderRadius: '12px',
-                          color: isActive ? 'var(--accent)' : 'var(--text-primary)',
+                          color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
                           cursor: 'pointer',
                           fontWeight: isActive ? '600' : 'normal',
                           transition: 'all 0.15s ease'
@@ -986,7 +986,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
                   Site:
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }} role="group" aria-label="Site location">
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }} role="group" aria-label="Site location">
                   {SITE_TAGS.map(site => {
                     const isActive = tagIncludes(getCurrentTagsList(), site);
                     return (
@@ -999,11 +999,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         onClick={() => handleToggleSiteTag(site)}
                         style={{
                           fontSize: '12px',
-                          padding: '3px 11px',
-                          background: isActive ? 'rgba(59,130,246,0.2)' : 'rgba(255,255,255,0.05)',
+                          padding: '4px 12px',
+                          background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
                           border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
                           borderRadius: '12px',
-                          color: isActive ? 'var(--accent)' : 'var(--text-primary)',
+                          color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
                           cursor: 'pointer',
                           fontWeight: isActive ? '600' : 'normal',
                           transition: 'all 0.15s ease'
@@ -1022,7 +1022,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
                     Suggested System / Application Group Tags:
                   </span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {((existingTags && existingTags.length > 0) ? normalizeTags(existingTags.filter(t => !isReservedTag(t))) : ['soa', 'mis', 'db', 'http', 'server']).map(tag => {
                       const currentList = getCurrentTagsList();
                       const isActive = tagIncludes(currentList, tag);
@@ -1034,11 +1034,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                           onClick={() => handleToggleGroupTag(tag)}
                           style={{
                             fontSize: '12px',
-                            padding: '3px 11px',
-                            background: isActive ? 'rgba(59,130,246,0.15)' : 'rgba(255,255,255,0.04)',
+                            padding: '4px 12px',
+                            background: isActive ? 'rgba(var(--accent-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.04)',
                             border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
                             borderRadius: '12px',
-                            color: isActive ? 'var(--accent)' : 'var(--text-primary)',
+                            color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
                             cursor: 'pointer',
                             transition: 'all 0.15s ease'
                           }}
@@ -1067,16 +1067,16 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
           {/* Apprise Notification Channels Section */}
           <div style={{
-            padding: '14px',
-            background: 'rgba(59, 130, 246, 0.04)',
-            border: '1px solid rgba(59, 130, 246, 0.18)',
+            padding: '16px',
+            background: 'rgba(var(--accent-rgb), 0.04)',
+            border: '1px solid rgba(var(--accent-rgb), 0.18)',
             borderRadius: '8px',
             marginBottom: '20px'
           }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Bell size={16} style={{ color: 'var(--accent)' }} />
-                <span style={{ fontSize: '13.5px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                <Bell size={16} style={{ color: 'var(--accent-text)' }} />
+                <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                   Notifications
                 </span>
               </div>
@@ -1088,31 +1088,31 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   setIsNotifDialogOpen(true);
                 }}
                 style={{
-                  fontSize: '11.5px',
-                  padding: '3px 9px',
+                  fontSize: '12px',
+                  padding: '4px 8px',
                   display: 'flex',
                   alignItems: 'center',
                   gap: '4px',
                   cursor: 'pointer'
                 }}
               >
-                <Plus size={14} /> Setup Notification
+                <Plus size={16} /> Setup Notification
               </button>
             </div>
 
             {availableNotifications.length === 0 ? (
               <div style={{
-                padding: '10px 12px',
+                padding: '8px 12px',
                 fontSize: '12px',
                 color: 'var(--text-muted)',
                 background: 'var(--bg-secondary)',
-                borderRadius: '6px',
+                borderRadius: '8px',
                 border: '1px dashed var(--border)'
               }}>
                 Not available, please setup. Click "Setup Notification" to connect Discord, Telegram, Slack, Webhook, or Email.
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {availableNotifications.map(n => {
                   const isChecked = selectedNotificationIds.includes(n.id!);
                   return (
@@ -1122,10 +1122,10 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        padding: '6px 10px',
-                        borderRadius: '6px',
-                        background: isChecked ? 'rgba(59, 130, 246, 0.08)' : 'var(--bg-secondary)',
-                        border: isChecked ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid var(--border)',
+                        padding: '8px 12px',
+                        borderRadius: '8px',
+                        background: isChecked ? 'rgba(var(--accent-rgb), 0.08)' : 'var(--bg-secondary)',
+                        border: isChecked ? '1px solid rgba(var(--accent-rgb), 0.3)' : '1px solid var(--border)',
                         transition: 'all 0.15s ease'
                       }}
                     >
@@ -1136,14 +1136,14 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                           checked={isChecked}
                           onChange={() => handleToggleNotification(n.id!)}
                         />
-                        <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {n.name}
                         </span>
                         <span style={{
-                          fontSize: '10.5px',
-                          padding: '1px 6px',
+                          fontSize: '12px',
+                          padding: '0px 8px',
                           borderRadius: '4px',
-                          background: 'rgba(255, 255, 255, 0.06)',
+                          background: 'rgba(var(--overlay-rgb), 0.06)',
                           color: 'var(--text-secondary)',
                           textTransform: 'uppercase',
                           fontWeight: 600
@@ -1152,11 +1152,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         </span>
                         {n.is_default && (
                           <span style={{
-                            fontSize: '10px',
-                            padding: '1px 5px',
-                            borderRadius: '3px',
-                            background: 'rgba(16, 185, 129, 0.15)',
-                            color: '#10b981',
+                            fontSize: '12px',
+                            padding: '0px 4px',
+                            borderRadius: '4px',
+                            background: 'rgba(var(--up-rgb), 0.15)',
+                            color: 'var(--up)',
                             fontWeight: 600
                           }}>
                             Default
@@ -1173,13 +1173,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         style={{
                           background: 'transparent',
                           border: 'none',
-                          color: 'var(--accent)',
-                          fontSize: '11.5px',
+                          color: 'var(--accent-text)',
+                          fontSize: '12px',
                           cursor: 'pointer',
-                          padding: '2px 6px',
+                          padding: '4px 8px',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '3px'
+                          gap: '4px'
                         }}
                       >
                         Edit
@@ -1191,7 +1191,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             )}
 
             {/* Optional Advanced Custom Apprise URI toggle */}
-            <div style={{ marginTop: '10px' }}>
+            <div style={{ marginTop: '8px' }}>
               <button
                 type="button"
                 onClick={() => setShowAdvancedApprise(!showAdvancedApprise)}
@@ -1199,7 +1199,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   background: 'transparent',
                   border: 'none',
                   color: 'var(--text-muted)',
-                  fontSize: '11px',
+                  fontSize: '12px',
                   cursor: 'pointer',
                   padding: 0,
                   textDecoration: 'underline'
@@ -1218,9 +1218,9 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     placeholder="e.g. mailto://user:pass@host or slack://token/channel"
                     value={appriseUri}
                     onChange={(e) => setAppriseUri(e.target.value)}
-                    style={{ fontSize: '12px', border: '1px solid rgba(59,130,246,0.3)' }}
+                    style={{ fontSize: '12px', border: '1px solid rgba(var(--accent-rgb), 0.3)' }}
                   />
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px', display: 'block' }}>
+                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
                     Optional raw Apprise destination for this target only.
                   </span>
                 </div>
@@ -1241,14 +1241,14 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
           {testStatus !== 'idle' && (
             <div style={{
-              padding: '11px 12px',
-              borderRadius: '6px',
-              marginBottom: '15px',
-              fontSize: '13px',
+              padding: '12px 12px',
+              borderRadius: '8px',
+              marginBottom: '16px',
+              fontSize: '14px',
               fontWeight: '500',
-              background: testStatus === 'testing' ? 'rgba(59, 130, 246, 0.1)' : testStatus === 'success' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-              border: `1px solid ${testStatus === 'testing' ? '#3b82f6' : testStatus === 'success' ? '#10b981' : '#ef4444'}`,
-              color: testStatus === 'testing' ? '#93c5fd' : testStatus === 'success' ? '#34d399' : '#f87171'
+              background: testStatus === 'testing' ? 'rgba(var(--accent-rgb), 0.1)' : testStatus === 'success' ? 'rgba(var(--up-rgb), 0.1)' : 'rgba(var(--down-rgb), 0.1)',
+              border: `1px solid ${testStatus === 'testing' ? 'var(--accent)' : testStatus === 'success' ? 'var(--up)' : 'var(--down)'}`,
+              color: testStatus === 'testing' ? 'var(--accent-text)' : testStatus === 'success' ? 'var(--up)' : 'var(--down)'
             }}>
               {testStatus === 'testing' && 'Testing connection… Please wait.'}
               {testStatus === 'success' && `Connection Test Successful! ${testMessage}`}
@@ -1264,11 +1264,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               disabled={testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0}
               title={csvMonitors.length > 0 ? "Test Connection is disabled during CSV bulk import mode" : ""}
               style={{
-                background: 'rgba(59, 130, 246, 0.2)',
+                background: 'rgba(var(--accent-rgb), 0.2)',
                 border: '1px solid var(--accent)',
                 color: 'var(--text-primary)',
-                padding: '11px 18px',
-                borderRadius: '6px',
+                padding: '12px 16px',
+                borderRadius: '8px',
                 cursor: (testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0) ? 'not-allowed' : 'pointer',
                 opacity: (testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0) ? 0.5 : 1,
               fontWeight: '600'
@@ -1277,7 +1277,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             {testStatus === 'testing' ? 'Testing…' : 'Test Connection'}
           </button>
             
-            <div style={{ display: 'flex', gap: '11px' }}>
+            <div style={{ display: 'flex', gap: '12px' }}>
               <button type="button" className="secondary" onClick={onClose}>Cancel</button>
               <button type="submit" disabled={testStatus === 'testing'}>Save Monitor</button>
             </div>
