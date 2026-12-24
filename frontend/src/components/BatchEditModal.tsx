@@ -113,6 +113,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
 
   return (
     <Dialog
+      guardInput
       isOpen={isOpen}
       onClose={onClose}
       aria-labelledby="batch-modal-title"

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { plural } from '../utils/plural';
 import { Bell, Plus, X } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
@@ -311,7 +312,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         parsed.push(item);
       }
       setCsvMonitors(parsed);
-      setCsvLoadedInfo(`Loaded ${parsed.length} monitor(s) from CSV!`);
+      setCsvLoadedInfo(`Loaded ${plural(parsed.length, 'monitor')} from the CSV file.`);
       setCsvImporting(false);
       if (csvFileRef.current) csvFileRef.current.value = '';
     };
@@ -486,7 +487,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       })).then((results) => {
         const successes = results.filter(r => r.ok).length;
         const failures = results.length - successes;
-        const msg = `Bulk Import completed:\n${successes} monitor(s) created successfully.\n${failures} failed.`;
+        const msg = `Import finished: ${plural(successes, 'monitor')} created, ${failures} failed.`;
         if (onToast) onToast(msg); else alert(msg);
         handleClearCsv();
         onClose();
@@ -516,7 +517,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <Dialog isOpen={isOpen} onClose={onClose} aria-labelledby="monitor-modal-title" className="modal-content">
+    <Dialog guardInput isOpen={isOpen} onClose={onClose} aria-labelledby="monitor-modal-title" className="modal-content">
         <div className="modal-header">
           <h3 id="monitor-modal-title">{editingMonitor ? 'Edit Monitor Target' : 'Create Monitor Target'}</h3>
           <IconButton

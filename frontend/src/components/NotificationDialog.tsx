@@ -1,3 +1,4 @@
+import { confirmAction } from './ConfirmDialog';
 import React, { useState, useEffect } from 'react';
 import { X, PaperPlaneTilt, FloppyDisk, Trash, CircleNotch, CheckCircle, Warning, Bell, ArrowSquareOut } from '@phosphor-icons/react';
 import Dialog from './Dialog';
@@ -256,7 +257,11 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
   const handleDelete = async () => {
     if (!notification?.id) return;
-    if (!window.confirm(`Are you sure you want to delete notification channel "${name}"?`)) {
+    if (!(await confirmAction({
+      title: `Delete the channel "${name}"?`,
+      body: 'Monitors that use it will no longer send alerts there. This cannot be undone.',
+      action: 'Delete channel',
+    }))) {
       return;
     }
 
@@ -305,6 +310,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
   return (
     <Dialog
+      guardInput
       isOpen={isOpen}
       onClose={onClose}
       aria-labelledby="notification-dialog-title"

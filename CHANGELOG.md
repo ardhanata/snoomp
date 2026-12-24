@@ -27,9 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **Deleting asks in a window that names what is deleted** and says what is lost with it.
+- **Secondary buttons** have a normal size and show a background and shadow when pointed at. Buttons next to each other have the same height.
+- **Dates and times** have one format: 24 Dec 2026, 15:26.
 - **HCP probes send no credentials.** The management account was refused about 62,000 times a day. The probe now only checks whether HCP answers, and how fast.
 - **HCP probe results and node readings are kept for 14 days.** They were never deleted. After the upgrade older rows are removed, up to 200,000 per table each hour.
-- **HCP access logs are read in the background**, also when the page is closed, and only editors can start it. A connection that HCP drops is tried again for five minutes. The requests now have the format HCP expects: it refused them, and the page waited for a package that was never made. **Figures from logs read before this upgrade are deleted at start-up**, because they were wrong; read the logs again under Probes & access logs.
+- **HCP access logs are read in the background**, also when the page is closed, and only editors can start it. A connection that HCP drops is tried again for five minutes. The requests now have the format HCP expects: it refused them, and the page waited for a package that was never made. After reading, Snoomp removes the package it prepared from HCP, because HCP would offer the same one again; one prepared in the HCP console is left alone. Only the days asked for are counted. **Figures from logs read before this upgrade are deleted at start-up**, because they were wrong; read the logs again under Probes & access logs.
 - **New brand identity.** The double o in the logo is now an infinity. It appears in the header, on the sign-in page, on public status pages, in PDF reports and as the favicon, and it switches between the full logo, the interface version and the infinity alone by available width. Dark and light theme colours follow the logo; `#2563eb` stays the accent.
 - **4 px grid.** Every distance and element size in the web interface is a multiple of 4 px, and line heights are too. Text sizes are 12, 14, 16, 20, 28 and 44 px, so the former 9 to 11 px text is easier to read.
 - **Colours written into components** now come from the theme tokens, so tints, badges and code blocks fit the light theme.
@@ -41,6 +44,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 
 ### Fixed
+- **Icon buttons in the light theme** (edit, delete, copy, close, more) were almost invisible.
+- **The HCP page was cut off on phones, tablets and small laptops**, with no way to scroll to the rest. The Add HCP Tenant window opened in the corner.
+- **Back and Forward** move between pages, monitors and HCP views. Back used to leave Snoomp. Reloading or sharing the address keeps the HCP view that is open.
+- **Escape no longer throws away a form** that was filled in; it asks first.
+- **Resources of a server that reported nothing** read "No data" and not 0%.
+- **The cause of an outage** in the Cockpit is shown in full.
+- **Accessibility:** names for form fields without one, heading order, contrast of labels, a main landmark and title on public status pages, and focus returns to the button that opened a window.
+- **Full-page screenshots** by browser extensions stopped at the height of the window, because only a panel inside the page scrolled. The page itself scrolls now; the menu and the monitor list stay in view.
 - **HCP Data Streams & Node Health showed invented and wrong figures.**
   - Nodes: the address on the card was made up (`10.200.0.<node>`), the label always said ONLINE, and the overview left out nodes beyond the eighth reading. Cards show the real front-end address, when the node was read, whether it still reports, and its peaks in the chosen period.
   - Reachability: a refusal (HTTP 403) counted as a failure and only the last 100 probes were used, which gave about 2% for a cluster that answered 99.8%. Any answer below 500 now counts, over all probes. A probe without an answer no longer shows an invented HTTP 500 with "Endpoint OK".

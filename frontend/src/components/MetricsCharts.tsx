@@ -1,3 +1,4 @@
+import { formatDateTime, formatMoment, formatTime, formatTimeWithSeconds } from '../utils/time';
 import React, { useMemo } from 'react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
@@ -65,13 +66,13 @@ function ResourceHistoryChartImpl({ metricsHistory, resourceHours }: ResourceHis
           tickFormatter={(ts: number) => {
             const d = new Date(ts);
             return resourceHours > 24
-              ? d.toLocaleDateString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-              : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+              ? formatMoment(d)
+              : formatTime(d);
           }}
         />
         <YAxis stroke="var(--text-muted)" fontSize={10} unit="%" domain={[0, 100]} tick={AXIS_TICK} />
         <Tooltip
-          labelFormatter={(ts: any) => new Date(Number(ts)).toLocaleString()}
+          labelFormatter={(ts: any) => formatDateTime(Number(ts))}
           contentStyle={TOOLTIP_STYLE}
         />
         <Area type="monotone" dataKey="cpu" name="CPU" stroke="var(--c1)" fill="url(#gCpu)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
@@ -104,12 +105,7 @@ function LatencyChartImpl({ heartbeats, variant }: LatencyChartProps) {
 
   const data = useMemo(
     () => heartbeats.map((h: any) => ({
-      time: new Date(h.checked_at).toLocaleTimeString(
-        [],
-        v.withSeconds
-          ? { hour: '2-digit', minute: '2-digit', second: '2-digit' }
-          : { hour: '2-digit', minute: '2-digit' }
-      ),
+      time: (v.withSeconds ? formatTimeWithSeconds : formatTime)(h.checked_at),
       latency: v.clampZero ? (h.response_time_ms || 0) : h.response_time_ms,
     })),
     [heartbeats, v]

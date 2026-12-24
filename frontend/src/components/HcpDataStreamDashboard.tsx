@@ -12,6 +12,7 @@ import {
   Warning,
 } from '@phosphor-icons/react';
 import { ageOf, formatMoment } from '../utils/time';
+import { setUrlParams, useUrlParam } from '../utils/urlState';
 
 interface HcpDataStreamDashboardProps {
   token: string | null;
@@ -47,9 +48,9 @@ const ICON_BUTTON: React.CSSProperties = { display: 'inline-flex', alignItems: '
 const PATH: React.CSSProperties = { ...TD, fontFamily: 'var(--font-mono)', maxWidth: '360px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
 const TONES = {
-  up: { background: 'rgba(var(--up-rgb), 0.15)', color: 'var(--color-up)' },
-  warn: { background: 'rgba(var(--warn-rgb), 0.15)', color: 'var(--color-warning)' },
-  down: { background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--color-down)' },
+  up: { background: 'rgba(var(--up-rgb), 0.08)', color: 'var(--color-up)' },
+  warn: { background: 'rgba(var(--warn-rgb), 0.08)', color: 'var(--color-warning)' },
+  down: { background: 'rgba(var(--down-rgb), 0.08)', color: 'var(--color-down)' },
 };
 
 const Badge = ({ tone, children }: { tone: keyof typeof TONES; children: React.ReactNode }) => (
@@ -185,7 +186,7 @@ const Overview = ({ data }: { data: any }) => {
       <section style={PANEL}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: flagged.length ? '12px' : 0 }}>
           {flagged.length ? <Warning size={20} color="var(--color-warning)" aria-hidden="true" /> : <CheckCircle size={20} color="var(--color-up)" aria-hidden="true" />}
-          <h3 style={TITLE}>{flagged.length ? `Tenants to look at (${flagged.length})` : 'No tenant needs attention at the last sync'}</h3>
+          <h2 style={TITLE}>{flagged.length ? `Tenants to look at (${flagged.length})` : 'No tenant needs attention at the last sync'}</h2>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
           {flagged.map((t: any) => (
@@ -246,7 +247,7 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucke
         </div>
       </div>
       <Coverage coverage={data.coverage} />
-      <div style={{ ...PANEL, padding: 0, overflowX: 'auto' }}>
+      <div tabIndex={0} role="region" aria-label="Traffic by bucket" style={{ ...PANEL, padding: 0, overflowX: 'auto' }}>
         <table style={{ ...TABLE, fontSize: '14px' }}>
           <thead>
             <tr style={{ ...LINE, color: 'var(--text-muted)', fontSize: '12px' }}>
@@ -307,7 +308,7 @@ const Nodes = ({ data }: { data: any }) => (data.nodes.length ? (
     {data.nodes.map((n: any) => (
       <div key={n.node_number} style={{ ...PANEL, borderColor: n.reporting ? 'var(--border)' : 'rgba(var(--down-rgb), 0.4)' }}>
         <div style={{ ...ROW, marginBottom: '4px' }}>
-          <h3 style={TITLE}>Node {n.node_number}</h3>
+          <h2 style={TITLE}>Node {n.node_number}</h2>
           <Badge tone={n.reporting ? 'up' : 'down'}>{n.reporting ? 'Reporting' : 'Not reporting'}</Badge>
         </div>
         <p style={{ ...NOTE, marginBottom: '16px' }}>
@@ -332,7 +333,7 @@ const Probes = ({ data }: { data: any }) => (
         : 'No bucket was probed in the last hour.'}
     </p>
     {data.total ? (
-      <div style={{ overflowX: 'auto', maxHeight: '400px', overflowY: 'auto' }}>
+      <div tabIndex={0} role="region" aria-label="Last probe of each bucket" style={{ overflow: 'auto', maxHeight: '400px' }}>
         <table style={TABLE}>
           <thead>
             <tr style={{ ...LINE, color: 'var(--text-muted)' }}>
@@ -360,8 +361,8 @@ const Investigation = ({ data }: { data: any }) => (
   <>
     <Coverage coverage={data.coverage} />
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px' }}>
-      <section style={{ ...PANEL, minWidth: 0, overflowX: 'auto' }}>
-        <h3 style={{ ...TITLE, marginBottom: '8px' }}>Busiest clients</h3>
+      <section tabIndex={0} aria-label="Busiest clients" style={{ ...PANEL, minWidth: 0, overflowX: 'auto' }}>
+        <h2 style={{ ...TITLE, marginBottom: '8px' }}>Busiest clients</h2>
         {data.top_clients.length ? (
           <table style={TABLE}>
             <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>Address</th><th style={TH}>Requests</th><th style={TH}>Errors</th><th style={TH}>Sent</th></tr></thead>
@@ -370,7 +371,7 @@ const Investigation = ({ data }: { data: any }) => (
                 <tr key={c.client_ip} style={LINE}>
                   <td style={{ ...TD, fontFamily: 'var(--font-mono)' }}>{c.client_ip}</td>
                   <td style={TD}>{c.requests.toLocaleString()}</td>
-                  <td style={{ ...TD, color: c.errors ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.errors.toLocaleString()} ({c.error_rate_percent}%)</td>
+                  <td style={{ ...TD, color: c.errors ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.errors.toLocaleString()} ({c.errors && c.error_rate_percent < 0.1 ? '<0.1' : c.error_rate_percent}%)</td>
                   <td style={TD}>{c.mb_out.toLocaleString()} MB</td>
                 </tr>
               ))}
@@ -379,8 +380,8 @@ const Investigation = ({ data }: { data: any }) => (
         ) : <Empty>No clients in this period.</Empty>}
       </section>
 
-      <section style={{ ...PANEL, minWidth: 0, overflowX: 'auto' }}>
-        <h3 style={{ ...TITLE, marginBottom: '8px' }}>Most frequent errors</h3>
+      <section tabIndex={0} aria-label="Most frequent errors" style={{ ...PANEL, minWidth: 0, overflowX: 'auto' }}>
+        <h2 style={{ ...TITLE, marginBottom: '8px' }}>Most frequent errors</h2>
         {data.errors.length ? (
           <table style={TABLE}>
             <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>Status</th><th style={TH}>Bucket and user</th><th style={TH}>Count</th><th style={TH}>Latest example</th></tr></thead>
@@ -402,8 +403,8 @@ const Investigation = ({ data }: { data: any }) => (
       </section>
     </div>
 
-    <section style={{ ...PANEL, overflowX: 'auto' }}>
-      <h3 style={{ ...TITLE, marginBottom: '8px' }}>Slowest requests</h3>
+    <section tabIndex={0} aria-label="Slowest requests" style={{ ...PANEL, overflowX: 'auto' }}>
+      <h2 style={{ ...TITLE, marginBottom: '8px' }}>Slowest requests</h2>
       {data.slowest.length ? (
         <table style={TABLE}>
           <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>When</th><th style={TH}>Client</th><th style={TH}>Bucket</th><th style={TH}>Request</th><th style={TH}>Time</th><th style={TH}>Sent</th><th style={TH}>Speed</th></tr></thead>
@@ -415,7 +416,7 @@ const Investigation = ({ data }: { data: any }) => (
                 <td style={TD}>{r.tenant_name} / {r.namespace_name}</td>
                 <td style={PATH} title={r.path}>{r.method} {r.path}</td>
                 <td style={TD}>{(r.duration_ms / 1000).toLocaleString()} s</td>
-                <td style={TD}>{r.mb_out.toLocaleString()} MB</td>
+                <td style={TD}>{r.method === 'PUT' || r.method === 'POST' ? '-' : `${r.mb_out.toLocaleString()} MB`}</td>
                 <td style={TD}>{r.mb_per_sec === null ? '-' : `${r.mb_per_sec} MB/s`}</td>
               </tr>
             ))}
@@ -467,10 +468,10 @@ const LogIngest = ({ base, token, onDone }: { base: string; token: string | null
   return (
     <section style={{ ...PANEL, ...ROW }}>
       <div style={{ flex: 1, minWidth: '280px' }}>
-        <h3 style={TITLE}>Access logs</h3>
+        <h2 style={TITLE}>Access logs</h2>
         <p role="status" style={{ ...NOTE, color: error || job?.status === 'failed' ? 'var(--color-warning)' : 'var(--text-muted)' }}>{text}</p>
       </div>
-      <button type="button" className="secondary" onClick={start} disabled={active} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+      <button type="button" className="secondary" onClick={start} disabled={active}>
         <CloudArrowDown size={16} aria-hidden="true" />
         <span>{active ? 'Reading logs…' : 'Read access logs'}</span>
       </button>
@@ -486,13 +487,16 @@ const TABS: [Tab, string, React.ElementType, string][] = [
 ];
 
 export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ token, apiUrl, selectedHcpId }) => {
-  const [tab, setTab] = useState<Tab>('overview');
-  const [hours, setHours] = useState(24);
+  const wanted = useUrlParam('hcpTab', 'overview');
+  const [tab, , , path] = TABS.find(t => t[0] === wanted) ?? TABS[0];
+  const setTab = (id: Tab) => setUrlParams({ hcpTab: id === 'overview' ? null : id });
+  const hours = Number(useUrlParam('hcpHours', '24')) || 24;
+  const setHours = (h: number) => setUrlParams({ hcpHours: h === 24 ? null : String(h) }, true);
   const [busy, setBusy] = useState<'nodes' | 'probes' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const base = `${apiUrl}/api/hcp/${encodeURIComponent(selectedHcpId)}/stream`;
-  const view = useHcpData(`${base}/${TABS.find(t => t[0] === tab)![3]}?hours=${hours}`, token);
+  const view = useHcpData(`${base}/${path}?hours=${hours}`, token);
   const { refresh } = view;
 
   useEffect(() => {
@@ -552,7 +556,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
         <>
           <div style={ROW}>
             <p style={NOTE}>Read every minute. Peaks are for the period chosen above.</p>
-            <button type="button" className="secondary" onClick={readNodes} disabled={busy !== null} style={{ fontSize: '12px' }}>{busy === 'nodes' ? 'Reading nodes…' : 'Read nodes now'}</button>
+            <button type="button" className="secondary" onClick={readNodes} disabled={busy !== null}>{busy === 'nodes' ? 'Reading nodes…' : 'Read nodes now'}</button>
           </div>
           <View get={view}>{data => <Nodes data={data} />}</View>
         </>
@@ -574,10 +578,10 @@ const ProbeSection = ({ base, token, busy, running, onProbe }: { base: string; t
     <section style={PANEL}>
       <div style={{ ...ROW, marginBottom: '8px' }}>
         <div style={{ flex: 1, minWidth: '280px' }}>
-          <h3 style={TITLE}>Does HCP answer?</h3>
+          <h2 style={TITLE}>Does HCP answer?</h2>
           <p style={NOTE}>Every 5 minutes Snoomp sends one HEAD request per bucket, without credentials. An answer shows that HCP serves requests, not that the bucket or its data is healthy.</p>
         </div>
-        <button type="button" className="secondary" disabled={busy} onClick={() => onProbe().then(probes.refresh)} style={{ fontSize: '12px' }}>{running ? 'Probing…' : 'Probe all now'}</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => onProbe().then(probes.refresh)}>{running ? 'Probing…' : 'Probe all now'}</button>
       </div>
       <View get={probes}>{data => <Probes data={data} />}</View>
     </section>

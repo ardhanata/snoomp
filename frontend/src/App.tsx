@@ -4,6 +4,8 @@ import './styles/dashboard.css';
 import './styles/toast.css';
 import PublicStatusPage from './components/PublicStatusPage';
 import Dialog from './components/Dialog';
+import { ConfirmDialog, confirmAction } from './components/ConfirmDialog';
+import { Meter, ResourceMeter, percentText } from './components/ResourceMeter';
 import { SnoompLogo, SnoompLoader } from './components/SnoompLogo';
 import type { SlaTrend } from './components/ExecutiveDashboard';
 import MonitorRow from './components/MonitorRow';
@@ -48,6 +50,9 @@ import {
 import { InstanceSettings, readCache, fetchSettings, applyAppearance } from './lib/settings';
 import { downloadPdf } from './lib/downloadPdf';
 import { copyToClipboard } from './utils/clipboard';
+import { plural } from './utils/plural';
+import { formatDateTime } from './utils/time';
+import { HCP_PARAMS } from './utils/urlState';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, mergeTags, removeTags, SITE_TAGS, isSiteTag } from './utils/tags';
 
 const MonitorModal = React.lazy(() => import('./components/MonitorModal'));
@@ -514,6 +519,10 @@ function App() {
   }, [detailMenuOpen]);
 
   const deepLinkResolved = useRef(false);
+  /** The view and monitor the address bar shows. */
+  const shownPlace = useRef<string | null>(null);
+  const monitorsRef = useRef<any[]>([]);
+  monitorsRef.current = monitors;
   const [spSearch, setSpSearch] = useState('');
 
   const [groupBy, setGroupBy] = useState<'none' | 'tags' | 'type'>(
@@ -533,6 +542,12 @@ function App() {
     else if (view === 'dashboard' && selectedMonitor) document.title = `${selectedMonitor.name} - Snoomp`;
     else document.title = 'Snoomp';
   }, [view, selectedMonitor]);
+
+  // Another view or monitor starts at its top.
+  const selectedMonitorId = selectedMonitor?.id;
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [view, selectedMonitorId]);
 
   /**
    * Drawer side effects, all keyed off `sidebarOpen`.
@@ -585,6 +600,9 @@ function App() {
     if (initialLoading) return;
     if (window.location.pathname.startsWith('/status/')) return;
 
+    // Another view or monitor is a step for the Back button; a filter is not.
+    const place = `${view}/${selectedMonitor?.id ?? ''}`;
+    const moved = shownPlace.current !== null && shownPlace.current !== place;
     const timer = setTimeout(() => {
       const url = new URL(window.location.href);
       const setOrDelete = (key: string, value: string | null | undefined) => {
@@ -600,14 +618,30 @@ function App() {
       setOrDelete('dbTab', dbActiveTab !== 'slow_queries' ? dbActiveTab : null);
       setOrDelete('view', view !== 'dashboard' ? view : null);
       setOrDelete('monitor', selectedMonitor?.id);
+      if (view !== 'hcp') HCP_PARAMS.forEach(key => url.searchParams.delete(key));
 
       if (url.toString() !== window.location.href) {
-        window.history.replaceState({}, '', url.toString());
+        window.history[moved ? 'pushState' : 'replaceState']({}, '', url.toString());
       }
-    }, 300);
+      shownPlace.current = place;
+    }, moved ? 0 : 300);
 
     return () => clearTimeout(timer);
   }, [initialLoading, searchTerm, selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter, groupBy, dbActiveTab, view, selectedMonitor?.id]);
+
+  // Back and Forward.
+  useEffect(() => {
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const nextView = (params.get('view') as typeof view) || 'dashboard';
+      const monitor = monitorsRef.current.find(m => m.id === params.get('monitor')) ?? null;
+      shownPlace.current = `${nextView}/${monitor?.id ?? ''}`;
+      setView(nextView);
+      setSelectedMonitor(monitor);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportTab, setReportTab] = useState<'availability' | 'utilization'>('availability');
@@ -1276,7 +1310,12 @@ function App() {
   };
 
   const handleDeleteMonitor = async (id: string) => {
-    if (!window.confirm('Delete this monitor?')) return;
+    const name = monitors.find(m => m.id === id)?.name ?? 'this monitor';
+    if (!(await confirmAction({
+      title: `Delete "${name}"?`,
+      body: 'Snoomp stops checking it, and its history can no longer be opened. This cannot be undone.',
+      action: 'Delete monitor',
+    }))) return;
     try {
       const res = await fetch(`${API_URL}/api/targets/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
       if (res.ok) { setSelectedMonitor(null); fetchStatsAndIncidents(); }
@@ -1348,7 +1387,12 @@ function App() {
   };
 
   const handleDeleteStatusPage = async (id: string) => {
-    if (!window.confirm('Delete this status page?')) return;
+    const name = statusPages.find(p => p.id === id)?.name ?? 'this status page';
+    if (!(await confirmAction({
+      title: `Delete the status page "${name}"?`,
+      body: 'Its public address stops working. The monitors stay.',
+      action: 'Delete status page',
+    }))) return;
     try {
       const res = await fetch(`${API_URL}/api/status-pages/${id}`, { method: 'DELETE', headers: authHeaders() });
       if (res.ok) await fetchStatusPages();
@@ -1373,7 +1417,7 @@ function App() {
     }
     const failed = results.filter(r => r.status === 'rejected' || !r.value.ok).length;
     if (failed > 0) {
-      showToast(`Could not ${action} ${failed} of ${results.length} monitor(s).`);
+      showToast(`Could not ${action} ${failed} of ${plural(results.length, 'monitor')}.`);
       await fetchMonitorsDirectly();
     }
   };
@@ -1500,9 +1544,14 @@ function App() {
 
   const handleBatchDelete = async () => {
     if (selectedMonitorIds.length === 0) return;
-    if (!window.confirm(`Are you sure you want to delete ${selectedMonitorIds.length} selected monitor(s)?`)) return;
-
     const idsToDelete = [...selectedMonitorIds];
+    const names = monitors.filter(m => idsToDelete.includes(m.id)).map(m => m.name);
+    if (!(await confirmAction({
+      title: `Delete ${plural(idsToDelete.length, 'monitor')}?`,
+      body: `${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}. Their history can no longer be opened. This cannot be undone.`,
+      action: `Delete ${plural(idsToDelete.length, 'monitor')}`,
+    }))) return;
+
     setMonitors(prev => prev.filter(m => !idsToDelete.includes(m.id)));
     setSelectedMonitorIds([]);
 
@@ -1986,9 +2035,10 @@ function App() {
   }
 
   return (
-    <div className="app-root" style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+    <div className="app-root" style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       {/* Accessible high-contrast skip link in both dark and light themes (WCAG 1.4.3) */}
       <a href="#main-content" style={{ position: 'absolute', top: '-1000px', left: '12px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '2px solid var(--accent)', padding: '8px 16px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '14px', zIndex: 10000, boxShadow: '0 4px 12px var(--shadow)' }} onFocus={e => e.currentTarget.style.top = '12px'} onBlur={e => e.currentTarget.style.top = '-999px'}>Skip to main content</a>
+      <ConfirmDialog />
       {toastMsg && (
         <div role="status" aria-live="polite" className="toast-notification">
           {toastMsg}
@@ -2155,7 +2205,7 @@ function App() {
           <span>
             <strong>Snoomp has stopped checking.</strong>{' '}
             {stats.monitoring.last_check
-              ? `Last check: ${new Date(stats.monitoring.last_check).toLocaleString()}.`
+              ? `Last check: ${formatDateTime(stats.monitoring.last_check)}.`
               : 'No check has been recorded.'}{' '}
             The statuses below are out of date and outages are not reported. Check the worker on the server.
           </span>
@@ -2670,12 +2720,12 @@ function App() {
               <div className="status-pages-view anim-fade-in">
                 <div className="status-pages-header">
                   <div>
-                    <h2>Status Pages</h2>
+                    <h1>Status Pages</h1>
                     <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       Create public-facing status pages for your monitors
                     </p>
                   </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
                     <button
                       className="secondary"
                       onClick={() => getPdf('/api/reports/fleet.pdf', 'statusPages')}
@@ -2722,6 +2772,7 @@ function App() {
                         <div className="sp-url-row">
                           <input
                             readOnly
+                            aria-label={`Public address of ${page.name}`}
                             value={`${window.location.origin}/status/${page.slug}`}
                             style={{ fontSize: '12px', color: 'var(--text-muted)' }}
                           />
@@ -3030,7 +3081,7 @@ function App() {
                             key={hb.id || i}
                             className={`hb-block ${hb.status}`}
                             style={{ flex: 1, borderRadius: '2px', minWidth: 0 }}
-                            title={`${new Date(hb.checked_at).toLocaleString()} - Status: ${(hb.status || '').toUpperCase()} - Latency: ${new Intl.NumberFormat(navigator.language).format(hb.response_time_ms || 0)} ms${hb.error ? ' - ' + hb.error : ''}`}
+                            title={`${formatDateTime(hb.checked_at)} - Status: ${(hb.status || '').toUpperCase()} - Latency: ${new Intl.NumberFormat(navigator.language).format(hb.response_time_ms || 0)} ms${hb.error ? ' - ' + hb.error : ''}`}
                           />
                         ))}
                         {heartbeats.length === 0 && (
@@ -3055,104 +3106,9 @@ function App() {
                       <div className="system-panel" style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px' }}>
                         <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: '0 0 16px 0' }}>Resources</h2>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                          {/* CPU Row */}
-                          {(() => {
-                            const pct = sm.metrics.cpu_percent ?? 0;
-                            const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
-                            return (
-                              <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
-                                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-                                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>CPU</span>
-                                    {sm.metrics.cpu_cores != null && (
-                                      <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                                        {sm.metrics.cpu_cores} cores
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
-                                    {Math.round(pct)}%
-                                  </span>
-                                </div>
-                                <div
-                                  role="progressbar"
-                                  aria-valuenow={Math.round(pct)}
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-label="CPU usage"
-                                  style={{ height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
-                                >
-                                  <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
-                                </div>
-                              </div>
-                            );
-                          })()}
-
-                          {/* Memory Row */}
-                          {(() => {
-                            const pct = sm.metrics.mem_percent ?? 0;
-                            const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
-                            return (
-                              <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
-                                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-                                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Memory</span>
-                                    {sm.metrics.ram_total_gb != null && (
-                                      <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                                        {sm.metrics.ram_total_gb} GB total
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
-                                    {Math.round(pct)}%
-                                  </span>
-                                </div>
-                                <div
-                                  role="progressbar"
-                                  aria-valuenow={Math.round(pct)}
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-label="Memory usage"
-                                  style={{ height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
-                                >
-                                  <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
-                                </div>
-                              </div>
-                            );
-                          })()}
-
-                          {/* Disk Row */}
-                          {(() => {
-                            const pct = sm.metrics.disk_percent ?? 0;
-                            const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
-                            return (
-                              <div>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
-                                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
-                                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Disk</span>
-                                    {sm.metrics.disk_total_gb != null && (
-                                      <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                                        {sm.metrics.disk_total_gb} GB total
-                                      </span>
-                                    )}
-                                  </div>
-                                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
-                                    {Math.round(pct)}%
-                                  </span>
-                                </div>
-                                <div
-                                  role="progressbar"
-                                  aria-valuenow={Math.round(pct)}
-                                  aria-valuemin={0}
-                                  aria-valuemax={100}
-                                  aria-label="Disk usage"
-                                  style={{ height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
-                                >
-                                  <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
-                                </div>
-                              </div>
-                            );
-                          })()}
+                          <ResourceMeter name="CPU" value={sm.metrics.cpu_percent} note={sm.metrics.cpu_cores != null ? `${sm.metrics.cpu_cores} cores` : null} />
+                          <ResourceMeter name="Memory" value={sm.metrics.mem_percent} note={sm.metrics.ram_total_gb != null ? `${sm.metrics.ram_total_gb} GB total` : null} />
+                          <ResourceMeter name="Disk" value={sm.metrics.disk_percent} note={sm.metrics.disk_total_gb != null ? `${sm.metrics.disk_total_gb} GB total` : null} />
                         </div>
 
                         {/* Divider */}
@@ -3201,8 +3157,7 @@ function App() {
                                 </thead>
                                 <tbody>
                                   {visibleDisks.map((dk: any, idx: number) => {
-                                    const pct = dk.used_percent ?? dk.use_pct ?? 0;
-                                    const meterColor = pct >= 90 ? 'var(--down)' : pct >= 80 ? 'var(--warn)' : 'var(--bar)';
+                                    const pct = dk.used_percent ?? dk.use_pct;
                                     const isNfs = dk.filesystem?.includes(':') || dk.mount?.includes('nfs');
                                     return (
                                       <tr key={idx} style={{ borderBottom: idx < visibleDisks.length - 1 ? '1px solid var(--border)' : 'none' }}>
@@ -3225,18 +3180,9 @@ function App() {
                                         </td>
                                         <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                            <div
-                                              role="progressbar"
-                                              aria-valuenow={Math.round(pct)}
-                                              aria-valuemin={0}
-                                              aria-valuemax={100}
-                                              aria-label={`${dk.mount} used`}
-                                              style={{ flex: 1, height: '8px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}
-                                            >
-                                              <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: '100%', backgroundColor: meterColor, transition: 'width 0.2s ease' }} />
-                                            </div>
-                                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text)', fontVariantNumeric: 'tabular-nums', width: '36px', textAlign: 'right' }}>
-                                              {Math.round(pct)}%
+                                            <Meter label={`${dk.mount} used`} value={pct} />
+                                            <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text)', fontVariantNumeric: 'tabular-nums', minWidth: '36px', textAlign: 'right' }}>
+                                              {percentText(pct)}
                                             </span>
                                           </div>
                                         </td>
@@ -3782,8 +3728,8 @@ curl -X POST -H "Content-Type: application/json" \\
                   const dotColor = hasDown ? 'var(--color-down)' : (hasWarn ? 'var(--color-warning)' : 'var(--color-up)');
                   const dotGlow = hasDown ? '0 0 8px var(--color-down)' : (hasWarn ? '0 0 8px var(--color-warning)' : '0 0 8px var(--color-up-glow)');
                   const title = hasDown
-                    ? `${downCount} Active Incident(s) Detected`
-                    : (hasWarn ? `${warnCount || homeStats.slowCount} Latency / Performance Warning(s) Detected` : 'All Systems Operational');
+                    ? plural(downCount, 'active incident')
+                    : (hasWarn ? plural(warnCount || homeStats.slowCount, 'warning') : 'All Systems Operational');
                   const desc = hasDown
                     ? 'Some infrastructure components are experiencing connectivity issues or degraded performance.'
                     : (hasWarn
@@ -3896,11 +3842,10 @@ curl -X POST -H "Content-Type: application/json" \\
                               type="button"
                               className={`outage-row ${isWarn ? 'warning' : ''}`}
                               onClick={() => { setSelectedMonitor(m); setView('dashboard'); }}
-                              aria-label={`Open ${m.name}, status ${m.status || 'alert'}`}
                               title={errText}
                             >
                               <span className="outage-row-main">
-                                <span className="outage-row-name">{m.name}</span>
+                                <span className="outage-row-name">{m.name}<span className="sr-only">, status {m.status || 'alert'}</span></span>
                                 <span className="outage-row-host">
                                   {m.host} ({m.type.toUpperCase()})
                                   {timing && (
@@ -3928,11 +3873,10 @@ curl -X POST -H "Content-Type: application/json" \\
                           type="button"
                           className="infra-row"
                           onClick={() => { setSelectedMonitor(m); setView('dashboard'); }}
-                          aria-label={`Open ${m.name}, status ${m.status || 'unknown'}`}
                         >
                           <span className="infra-row-main">
                             <span className={`status-dot ${m.status || 'off'}`} style={{ width: '8px', height: '8px' }} />
-                            <span className="infra-row-name">{m.name}</span>
+                            <span className="infra-row-name">{m.name}<span className="sr-only">, status {m.status || 'unknown'}</span></span>
                           </span>
                           <span className="infra-row-stats">
                             <span
@@ -3965,7 +3909,7 @@ curl -X POST -H "Content-Type: application/json" \\
                             <span className="incident-name" style={{ color: inc.to_status === 'up' ? 'var(--color-up)' : 'var(--color-down)' }}>{inc.target_name}</span>
                             <span className="incident-transition"> {inc.from_status.toUpperCase()} → {inc.to_status.toUpperCase()}</span>
                           </div>
-                          <span className="incident-time">{new Date(inc.started_at).toLocaleString()}</span>
+                          <span className="incident-time">{formatDateTime(inc.started_at)}</span>
                         </div>
                       ))}
                     </div>
@@ -4035,7 +3979,7 @@ curl -X POST -H "Content-Type: application/json" \\
 
       {/* ─── STATUS PAGE CREATE/EDIT MODAL ─── */}
       {showSpModal && (
-        <Dialog isOpen={showSpModal} onClose={() => setShowSpModal(false)} aria-labelledby="sp-modal-title" className="modal-content" style={{ width: '540px', padding: '24px', borderRadius: '24px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lg)' }}>
+        <Dialog guardInput isOpen={showSpModal} onClose={() => setShowSpModal(false)} aria-labelledby="sp-modal-title" className="modal-content" style={{ width: '540px', padding: '24px', borderRadius: '24px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lg)' }}>
           <div className="modal-header" style={{ marginBottom: '20px' }}>
             <div>
               <span style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--text-muted)', fontWeight: 700 }}>Status Page Configuration</span>

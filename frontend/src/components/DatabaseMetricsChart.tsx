@@ -1,3 +1,4 @@
+import { formatDateTime, formatMoment, formatTime } from '../utils/time';
 import { useMemo } from 'react';
 import {
   ResponsiveContainer, AreaChart, Area, LineChart, Line,
@@ -126,8 +127,8 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
   const tickFormatter = (ts: number) => {
     const dt = new Date(ts);
     return rangeHours > 24
-      ? dt.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', hour: '2-digit' })
-      : dt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      ? formatMoment(dt)
+      : formatTime(dt);
   };
 
   if (data.length === 0) {
@@ -177,7 +178,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
                     domain={allRatios ? [0, 100] : ['auto', 'auto']}
                     tickFormatter={(v: number) => compact.format(v)} width={44} />
                   <Tooltip
-                    labelFormatter={(ts: any) => new Date(Number(ts)).toLocaleString()}
+                    labelFormatter={(ts: any) => formatDateTime(Number(ts))}
                     formatter={(v: any, name: string) => {
                       const s = present.find(x => x.label === name);
                       return [`${plain.format(Number(v))}${s?.unit ?? ''}`, name];
@@ -208,7 +209,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
                     domain={allRatios ? [0, 100] : [0, 'auto']}
                     tickFormatter={(v: number) => compact.format(v)} width={44} />
                   <Tooltip
-                    labelFormatter={(ts: any) => new Date(Number(ts)).toLocaleString()}
+                    labelFormatter={(ts: any) => formatDateTime(Number(ts))}
                     formatter={(v: any, name: string) => {
                       const s = present.find(x => x.label === name);
                       return [`${plain.format(Number(v))}${s?.unit ?? ''}`, name];

@@ -1,3 +1,4 @@
+import { confirmAction } from './ConfirmDialog';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   X, Sliders, Shield, Palette, Bell, Gear, Tag,
@@ -250,9 +251,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       return;
     }
     if (importMode === 'replace') {
-      const confirmed = window.confirm(
-        'WARNING: "Replace" mode will permanently delete existing targets, notification channels, and status pages before importing. Are you sure?'
-      );
+      const confirmed = await confirmAction({
+        title: 'Replace everything with this backup?',
+        body: 'All monitors, notification channels and status pages are deleted before the import. This cannot be undone.',
+        action: 'Delete and import',
+      });
       if (!confirmed) return;
     }
     try {
@@ -452,6 +455,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   return (
     <>
       <Dialog
+        guardInput
         isOpen={isOpen}
         onClose={onClose}
       aria-labelledby="pref-modal-title"
@@ -494,7 +498,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
 
           {/* Tabs */}
           <div role="tablist" aria-label="Preference sections"
-            style={{ display: 'flex', gap: '4px', background: 'var(--bg-void)', padding: '4px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', marginBottom: 'var(--space-4)', overflowX: 'auto' }}>
+            style={{ display: 'flex', gap: '4px', background: 'var(--bg-void)', padding: '4px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
             {TABS.map(tab => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -1042,7 +1046,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     </span>
                   </label>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', opacity: discord.enabled ? 1 : 0.55 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', opacity: discord.enabled ? 1 : 0.9 }}>
                     <div>
                       <label htmlFor="pref-webhook-critical" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
                         Critical channel webhook: down transitions, pings the on-call role
@@ -1325,6 +1329,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         </label>
                         <input
                           type="file"
+                          aria-label="Backup file"
                           accept=".json,application/json"
                           onChange={e => {
                             if (e.target.files && e.target.files[0]) {

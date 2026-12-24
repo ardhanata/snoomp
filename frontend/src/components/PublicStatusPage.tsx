@@ -1,3 +1,4 @@
+import { formatTimeWithSeconds } from '../utils/time';
 import React, { useEffect, useState, useCallback } from 'react';
 import { Shield, CaretDown, CaretUp, CheckCircle, WarningCircle, ArrowsClockwise } from '@phosphor-icons/react';
 import { SnoompLogo, SnoompLoader } from './SnoompLogo';
@@ -24,7 +25,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
       if (!res.ok) throw new Error('Status page not found');
       const d = await res.json();
       setData(d);
-      setLastUpdated(new Date().toLocaleTimeString());
+      setLastUpdated(formatTimeWithSeconds(new Date()));
       
       setOpenCategories(prev => {
         if (Object.keys(prev).length > 0) return prev;
@@ -51,6 +52,11 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
     }, 30000);
     return () => clearInterval(interval);
   }, [fetchStatusPage]);
+
+  const pageName = data?.page?.name;
+  useEffect(() => {
+    if (pageName) document.title = pageName;
+  }, [pageName]);
 
   const toggleCategory = (cat: string) => {
     setOpenCategories(prev => ({ ...prev, [cat]: !prev[cat] }));
@@ -95,7 +101,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
   });
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg-void)', color: 'var(--text-primary)', padding: '60px 24px', fontFamily: 'var(--font-sans)' }}>
+    <main style={{ minHeight: '100vh', background: 'var(--bg-void)', color: 'var(--text-primary)', padding: '60px 24px', fontFamily: 'var(--font-sans)' }}>
       <div style={{ maxWidth: '960px', margin: '0 auto' }}>
         
         {/* Header & Title */}
@@ -301,7 +307,7 @@ const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
         </div>
 
       </div>
-    </div>
+    </main>
   );
 };
 

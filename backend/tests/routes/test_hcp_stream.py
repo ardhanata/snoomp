@@ -145,8 +145,8 @@ def test_flagged_tenants_say_why():
         ("closed", "no_access", "HCP does not let this account list its buckets"),
         ("slow", "unreadable", "timeout"),
         ("full", "quota", "96.0% of the tenant quota used"),
-        ("bucketfull", "quota", "1 bucket(s) over the soft quota"),
-        ("partly", "unreadable", "The figures of 1 bucket(s) could not be read"),
+        ("bucketfull", "quota", "1 bucket over the soft quota"),
+        ("partly", "unreadable", "The figures of 1 bucket could not be read"),
     ]
 
 

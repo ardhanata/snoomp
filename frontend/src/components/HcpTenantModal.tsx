@@ -265,6 +265,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
 
   return (
     <Dialog
+      guardInput
       isOpen={isOpen}
       onClose={onClose}
       aria-labelledby="hcp-modal-title"
@@ -410,7 +411,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             }}
           >
             <div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
+              <div id="hcp-cluster-label" style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
                 Cluster-Wide Mode (Auto-Discover All Tenants)
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
@@ -420,6 +421,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             <label className="switch" style={{ margin: 0, flexShrink: 0 }}>
               <input
                 type="checkbox"
+                aria-labelledby="hcp-cluster-label"
                 checked={isCluster}
                 onChange={e => setIsCluster(e.target.checked)}
               />
@@ -443,6 +445,7 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 <div style={{ marginBottom: '8px' }}>
                   <select
                     id="hcp-discovered-tenant-select"
+                    aria-label="Choose a discovered tenant"
                     value={discoveredTenants.includes(tenantName) ? tenantName : ''}
                     onChange={e => {
                       const selected = e.target.value;

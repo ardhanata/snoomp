@@ -27,7 +27,10 @@ import {
 import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
 import { copyToClipboard } from '../utils/clipboard';
-import { asUtc, formatAge } from '../utils/time';
+import { plural } from '../utils/plural';
+import { asUtc, formatAge, formatDateTime } from '../utils/time';
+import { setUrlParams, useUrlParam } from '../utils/urlState';
+import { confirmAction } from './ConfirmDialog';
 
 const HcpDataStreamDashboard = React.lazy(() => import('./HcpDataStreamDashboard'));
 
@@ -114,7 +117,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const [tenants, setTenants] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(null);
+  const selectedTenantId = useUrlParam('hcp', '');
+  const setSelectedTenantId = (id: string | null) => setUrlParams({ hcp: id, hcpTenant: null });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTenant, setEditingTenant] = useState<any | null>(null);
@@ -122,15 +126,18 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'warning' | 'critical' | 'ok'>('all');
-  const [selectedSubTenantFilter, setSelectedSubTenantFilter] = useState<string>('all');
-  const [clusterTab, setClusterTab] = useState<'tenants' | 'namespaces'>('tenants');
+  const selectedSubTenantFilter = useUrlParam('hcpTenant', 'all');
+  const setSelectedSubTenantFilter = (name: string) => setUrlParams({ hcpTenant: name === 'all' ? null : name });
+  const clusterTab = useUrlParam('hcpList', 'tenants');
+  const setClusterTab = (list: 'tenants' | 'namespaces') => setUrlParams({ hcpList: list === 'tenants' ? null : list });
   const [sortField, setSortField] = useState<'used' | 'name' | 'quota' | 'share' | 'objects' | 'tenant'>('used');
   const [sortAsc, setSortAsc] = useState(false);
   const [copiedNamespace, setCopiedNamespace] = useState<string | null>(null);
   const [openBucket, setOpenBucket] = useState<string | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportTenantName, setReportTenantName] = useState<string | undefined>(undefined);
-  const [dashboardMode, setDashboardMode] = useState<'capacity' | 'stream'>('capacity');
+  const dashboardMode = useUrlParam('hcpMode', 'capacity');
+  const setDashboardMode = (mode: 'capacity' | 'stream') => setUrlParams({ hcpMode: mode === 'capacity' ? null : mode });
 
   const fetchTenants = async (isManualRefresh: boolean = false) => {
     if (isManualRefresh) setRefreshing(true);
@@ -141,7 +148,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       if (res.ok) {
         const data = await res.json();
         setTenants(data);
-        if (data.length > 0) setSelectedTenantId(prev => prev ?? data[0].id);
       }
     } catch (err) {
       console.error('Failed to load HCP tenants:', err);
@@ -184,10 +190,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     });
     return Array.from(set).sort();
   }, [isCluster, activeTenant, rawNamespaces]);
-
-  useEffect(() => {
-    setSelectedSubTenantFilter('all');
-  }, [selectedTenantId]);
 
   const [localToast, setLocalToast] = useState<string | null>(null);
 
@@ -232,7 +234,11 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
   const handleDeleteTenant = async () => {
     if (!activeTenant) return;
-    if (!window.confirm(`Are you sure you want to remove HCP Tenant monitor '${activeTenant.name}'?`)) {
+    if (!(await confirmAction({
+      title: `Remove "${activeTenant.name}"?`,
+      body: 'Snoomp stops watching it and deletes its figures, probes and access log data. Nothing on HCP itself changes.',
+      action: 'Remove endpoint',
+    }))) {
       return;
     }
 
@@ -244,7 +250,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       if (res.ok) {
         const next = tenants.filter(t => t.id !== activeTenant.id);
         setTenants(next);
-        setSelectedTenantId(next.length > 0 ? next[0].id : null);
+        setSelectedTenantId(null);
       }
     } catch (err) {
       console.error('Failed to delete HCP tenant:', err);
@@ -304,10 +310,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const scopedOverLimit = scopedNamespaces.filter(ns => isOverLimit(ns.status)).length;
 
   const inspectTenant = (name: string, hasBuckets: boolean) => {
-    setSelectedSubTenantFilter(name);
+    setUrlParams({ hcpTenant: name, ...(hasBuckets ? { hcpList: 'namespaces' } : {}) });
     setSearchTerm('');
     setStatusFilter('all');
-    if (hasBuckets) setClusterTab('namespaces');
   };
 
   const filteredTenants = useMemo(() => {
@@ -379,7 +384,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
           {activeTenant && (
             <span
-              title={activeTenant.last_sync_at ? `Last successful sync: ${new Date(asUtc(activeTenant.last_sync_at)).toLocaleString()}. Snoomp syncs every 30 minutes.` : undefined}
+              title={activeTenant.last_sync_at ? `Last successful sync: ${formatDateTime(activeTenant.last_sync_at)}. Snoomp syncs every 30 minutes.` : undefined}
               style={{ fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px', color: isStale ? 'var(--color-warning)' : 'var(--text-muted)', fontWeight: isStale ? 600 : 400 }}
             >
               {isStale && <Warning size={16} aria-hidden="true" />}
@@ -495,8 +500,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           fontSize: '12px',
                           padding: '0px 4px',
                           borderRadius: '4px',
-                          background: 'rgba(var(--up-rgb), 0.18)',
-                          color: 'var(--color-up)',
+                          background: 'var(--surface-raised)',
+                          color: 'var(--text-secondary)',
                           fontWeight: 700
                         }}
                       >
@@ -524,7 +529,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
             {/* Tenant Actions (Report, Edit, Delete) */}
             {activeTenant && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', margin: '0 -12px' }}>
                 <button
                   type="button"
                   className="secondary"
@@ -532,7 +537,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                     setReportTenantName(undefined);
                     setReportModalOpen(true);
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 12px' }}
                   title="Export PDF Report"
                 >
                   <FileText size={16} aria-hidden="true" />
@@ -546,7 +550,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                     setPrefillData(null);
                     setModalOpen(true);
                   }}
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 12px' }}
                 >
                   <PencilSimple size={16} aria-hidden="true" />
                   <span>Edit Settings</span>
@@ -555,7 +558,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   type="button"
                   className="secondary"
                   onClick={handleDeleteTenant}
-                  style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 12px', color: 'var(--color-down)' }}
+                  style={{ color: 'var(--color-down)' }}
                 >
                   <Trash size={16} aria-hidden="true" />
                   <span>Remove</span>
@@ -565,7 +568,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           </div>
 
           {/* Mode switcher: Capacity vs Data Stream */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '20px' }}>
             <button
               type="button"
               onClick={() => setDashboardMode('capacity')}
@@ -638,7 +641,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           )}
 
           {/* ── KPI Summary Cards ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '24px' }}>
             {/* Card 1: Storage Capacity */}
             <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
@@ -694,7 +697,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
                 {overLimit(activeTenant?.metrics?.namespaces_summary) > 0 ? (
                   <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>
-                    ⚠ {overLimit(activeTenant?.metrics?.namespaces_summary)} namespace(s) exceeding soft quota threshold
+                    ⚠ {plural(overLimit(activeTenant?.metrics?.namespaces_summary), 'bucket')} over the soft quota
                   </span>
                 ) : (
                   <span style={{ color: 'var(--color-up)', fontWeight: 500 }}>
@@ -762,7 +765,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
           {/* ── Cluster View Tabs (When in Cluster-Wide Mode) ── */}
           {isCluster && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
               <button
                 type="button"
                 className={`filter-chip ${clusterTab === 'tenants' ? 'active' : ''}`}
@@ -1127,7 +1130,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         }}
                                         title={`${t.warning_namespaces_count || 'Bucket'} exceeding soft quota`}
                                       >
-                                        {t.warning_namespaces_count ? `${t.warning_namespaces_count} bucket(s) in warning` : 'Bucket quota warning'}
+                                        {t.warning_namespaces_count ? `${plural(t.warning_namespaces_count, 'bucket')} over the soft quota` : 'Bucket quota warning'}
                                       </span>
                                     )}
                                   </div>

@@ -65,15 +65,16 @@ _start_lock = threading.Lock()
 
 # -- one record ------------------------------------------------------------------------------
 @functools.lru_cache(maxsize=4096)
-def _minute(day_and_minute: str, zone: str) -> datetime.datetime:
+def _minute(day_and_minute: str, zone: str) -> Tuple[datetime.datetime, datetime.date]:
     local = datetime.datetime.strptime(f"{day_and_minute} {zone}", "%d/%b/%Y:%H:%M %z")
-    return local.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    return local.astimezone(datetime.timezone.utc).replace(tzinfo=None), local.date()
 
 
-def parse_time(text: str) -> datetime.datetime:
-    """'08/Dec/2015:07:28:44 +0100' as naive UTC."""
+def parse_time(text: str) -> Tuple[datetime.datetime, datetime.date]:
+    """'08/Dec/2015:07:28:44 +0100' as naive UTC, and the day it was on HCP."""
     moment, zone = text.split(" ")
-    return _minute(moment[:17], zone) + datetime.timedelta(seconds=int(moment[18:20]))
+    minute, day = _minute(moment[:17], zone)
+    return minute + datetime.timedelta(seconds=int(moment[18:20])), day
 
 
 def _place(target: str, path: str, known: Dict[str, Set[str]]) -> Tuple[str, str]:
@@ -104,7 +105,7 @@ def parse_record(line: str, known: Optional[Dict[str, Set[str]]] = None) -> Opti
     if not match:
         return None
     try:
-        when = parse_time(match["time"])
+        when, day = parse_time(match["time"])
     except (ValueError, IndexError):
         return None
     # The query can hold signatures and tokens.
@@ -112,6 +113,7 @@ def parse_record(line: str, known: Optional[Dict[str, Set[str]]] = None) -> Opti
     tenant, bucket = _place(match["target"], path, known or {})
     return {
         "time": when,
+        "day": day,
         "client_ip": match["ip"],
         "user": "" if match["user"] == "-" else match["user"],
         "method": match["method"].upper(),
@@ -149,8 +151,9 @@ def percentile(counts: Counter, share: float) -> Optional[int]:
 class Traffic:
     """Adds up records one by one, so a day of logs does not have to fit in memory."""
 
-    def __init__(self, known: Dict[str, Set[str]]) -> None:
+    def __init__(self, known: Dict[str, Set[str]], first_day: Optional[datetime.date] = None) -> None:
         self.known = known
+        self.first_day = first_day
         self.groups: Dict[tuple, Dict[str, Any]] = {}
         self.errors: Dict[tuple, Dict[str, Any]] = {}
         self.slowest: list = []
@@ -167,6 +170,9 @@ class Traffic:
             return
         path = record["path"]
         if path == PROBE_PATH or path == "/mapi" or path.startswith("/mapi/"):
+            return
+        # HCP adds whole files, so the package starts with an incomplete part of earlier days.
+        if self.first_day and record["day"] < self.first_day:
             return
         self.records += 1
         when = record["time"]
@@ -253,8 +259,10 @@ def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
         logger.warning("HCP log package: %s could not be read: %s", name, exc)
 
 
-def read_package(package: BinaryIO, known: Dict[str, Set[str]]) -> Traffic:
-    traffic = Traffic(known)
+def read_package(
+    package: BinaryIO, known: Dict[str, Set[str]], first_day: Optional[datetime.date] = None,
+) -> Traffic:
+    traffic = Traffic(known, first_day)
     _read("package.zip", package, traffic)
     return traffic
 
@@ -349,10 +357,12 @@ _XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
 _DOWNLOAD_BODY = f"{_XML}<logDownload><snodes></snodes><content>ACCESS</content></logDownload>"
 
 
-async def _prepare(client: httpx.AsyncClient, today: datetime.date, waiting: Callable[[str], None]) -> None:
+async def _prepare(
+    client: httpx.AsyncClient, first: datetime.date, last: datetime.date, waiting: Callable[[str], None],
+) -> None:
     request = client.build_request(
         "POST", "/mapi/logs/prepare", headers={"Content-Type": "application/xml"},
-        content=_prepare_body(today - datetime.timedelta(days=1), today),
+        content=_prepare_body(first, last),
     )
     response = await _send(client, request, "asking it to prepare the logs", waiting=waiting)
     if response.is_success:
@@ -363,6 +373,34 @@ async def _prepare(client: httpx.AsyncClient, today: datetime.date, waiting: Cal
     raise IngestError(f"HCP refused to prepare the logs: {_reason(response)}")
 
 
+def _own_package(db: Session, job: HcpLogIngestJob) -> Optional[Dict[str, Any]]:
+    """The package an earlier ingest left on HCP, if any."""
+    earlier = db.query(HcpLogIngestJob).filter(
+        HcpLogIngestJob.hcp_id == job.hcp_id, HcpLogIngestJob.id != job.id,
+    ).order_by(HcpLogIngestJob.started_at.desc())
+    for old in earlier:
+        if "package" in (old.findings or {}):
+            return old.findings["package"]
+        if old.status == "completed":
+            # Before packages were recorded, every ingest that finished left one behind.
+            return {}
+        # Failed before it asked for a package, so the answer is in an older one.
+    return None
+
+
+async def _discard(client: httpx.AsyncClient, waiting: Callable[[str], None]) -> None:
+    """
+    Remove the prepared package from HCP. The logs themselves stay.
+
+    HCP keeps offering a package after it was downloaded, so without this the next ingest would
+    read the same logs again.
+    """
+    request = client.build_request("POST", "/mapi/logs", params={"cancel": ""})
+    response = await _send(client, request, "removing the log package", waiting=waiting)
+    if not response.is_success:
+        raise IngestError(f"HCP did not remove the log package: {_reason(response)}")
+
+
 async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
     def progress(status: str, message: Optional[str] = None) -> None:
         job.status, job.error_message = status, message
@@ -371,11 +409,24 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
     def waiting(message: str) -> None:
         progress(job.status, message)
 
+    def remember(package: Optional[Dict[str, Any]]) -> None:
+        job.findings = {**(job.findings or {}), "package": package}
+        db.commit()
+
+    today = datetime.date.today()
+    first_day = today - datetime.timedelta(days=1)
+
     deadline = datetime.datetime.utcnow() + GIVE_UP_AFTER
     async with _client(hcp, 15.0) as client:
         status = await _package_status(client, waiting)
-        if not _busy(status):
-            await _prepare(client, datetime.date.today(), waiting)
+        if _busy(status):
+            # HCP holds one package at a time. One that someone prepared in the console is theirs.
+            if _own_package(db, job) is None:
+                raise IngestError("HCP holds a log package that Snoomp did not prepare. "
+                                  "Download or cancel it in the HCP console first")
+            await _discard(client, waiting)
+        remember({"first_day": first_day.isoformat()})
+        await _prepare(client, first_day, today, waiting)
         progress("preparing")
         idle_since: Optional[datetime.datetime] = None
         while True:
@@ -411,10 +462,18 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
                 await response.aclose()
         progress("parsing")
         package.seek(0)
-        traffic = read_package(package, _known_buckets(hcp))
+        traffic = read_package(package, _known_buckets(hcp), first_day)
 
     store(db, hcp.id, traffic)
+    db.commit()
     notes = []
+    try:
+        async with _client(hcp, 15.0) as client:
+            await _discard(client, waiting)
+        remember(None)
+    except IngestError as exc:
+        # The figures are fine; the next ingest removes the package.
+        notes.append(str(exc))
     if traffic.broken_archives:
         notes.append(f"{traffic.broken_archives} archive(s) in the package could not be read")
     if traffic.unreadable:
@@ -422,7 +481,7 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
     if not traffic.records:
         notes.insert(0, "The package holds no data access records")
     job.records_processed = traffic.records
-    job.findings = traffic.findings()
+    job.findings = {**(job.findings or {}), **traffic.findings()}
     job.completed_at = datetime.datetime.utcnow()
     progress("completed", "; ".join(notes) or None)
 

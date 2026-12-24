@@ -1,3 +1,4 @@
+import { formatDate } from '../utils/time';
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -245,7 +246,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   {updateInfo.published_at && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                       <Calendar size={12} />
-                      Published {new Date(updateInfo.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}
+                      Published {formatDate(updateInfo.published_at)}
                     </div>
                   )}
 

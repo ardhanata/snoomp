@@ -11,6 +11,21 @@ export const formatAge = (ms: number) => {
 
 export const ageOf = (iso: string) => formatAge(Date.now() - new Date(asUtc(iso)).getTime());
 
-/** Local date and time, such as "24 Dec, 13:10". */
-export const formatMoment = (iso: string) =>
-  new Date(asUtc(iso)).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+// One format everywhere, whatever the browser is set to: 03/04 is March to some and April to others.
+const formatter = (options: Intl.DateTimeFormatOptions) => {
+  const format = new Intl.DateTimeFormat('en-GB', options);
+  return (moment: string | number | Date) => format.format(typeof moment === 'string' ? new Date(asUtc(moment)) : moment);
+};
+const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+const DAY: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short' };
+
+/** 24 Dec 2026, 15:26 */
+export const formatDateTime = formatter({ ...DAY, year: 'numeric', ...TIME });
+/** 24 Dec, 15:26 */
+export const formatMoment = formatter({ ...DAY, ...TIME });
+/** 24 Dec 2026 */
+export const formatDate = formatter({ ...DAY, year: 'numeric' });
+/** 15:26 */
+export const formatTime = formatter(TIME);
+/** 15:26:08 */
+export const formatTimeWithSeconds = formatter({ ...TIME, second: '2-digit' });

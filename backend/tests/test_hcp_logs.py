@@ -151,13 +151,18 @@ def test_damaged_and_unknown_content_is_reported():
 @pytest.fixture
 def hcp_server(monkeypatch):
     server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200, "drop": {},
-              "refuse": False, "prepares": True}
+              "refuse": False, "prepares": True, "cancel": 200}
 
     def handle(request):
         server["calls"].append(request.url.path)
         if server["drop"].get(request.url.path, 0) > 0:
             server["drop"][request.url.path] -= 1
             raise httpx.ConnectTimeout("")
+        if request.method == "POST" and request.url.path == "/mapi/logs":
+            assert "cancel" in request.url.params
+            server["calls"].append("cancel")
+            server["ready"] = False
+            return httpx.Response(server["cancel"], headers={"x-hcp-errormessage": "busy"})
         if request.url.path == "/mapi/logs":
             return httpx.Response(200, json={"readyForStreaming": server["ready"]})
         body = request.content.decode()
@@ -188,7 +193,50 @@ def test_ingest_runs_in_the_background(env, hcp_server):
     logs.start(env, env.get(HcpTenant, "h"))
     job = _finish(env)
     assert (job.status, job.records_processed, job.error_message) == ("completed", 5, None)
-    assert "/mapi/logs/prepare" in hcp_server["calls"]
+    calls = hcp_server["calls"]
+    assert calls.index("/mapi/logs/prepare") < calls.index("/mapi/logs/download") < calls.index("cancel")
+    assert calls.count("cancel") == 1 and job.findings["package"] is None
+
+
+def test_a_package_from_elsewhere_is_left_alone(env, hcp_server):
+    hcp_server["ready"] = True
+    logs.start(env, env.get(HcpTenant, "h"))
+    job = _finish(env)
+    assert job.status == "failed" and "that Snoomp did not prepare" in job.error_message
+    assert set(hcp_server["calls"]) == {"/mapi/logs"}
+
+
+@pytest.mark.parametrize("status,findings", [
+    ("completed", {"errors": [], "slowest": []}),                     # read before packages were recorded
+    ("failed", {"package": {"first_day": "2026-12-23"}}),             # cut off by a restart
+])
+def test_own_old_package_is_replaced(env, hcp_server, status, findings):
+    env.add(HcpLogIngestJob(hcp_id="h", status=status, findings=findings,
+                            started_at=datetime.datetime.utcnow() - datetime.timedelta(days=1)))
+    env.add(HcpLogIngestJob(hcp_id="h", status="failed", error_message="HCP did not answer",
+                            started_at=datetime.datetime.utcnow() - datetime.timedelta(hours=1)))
+    env.commit()
+    hcp_server["ready"] = True
+    logs.start(env, env.get(HcpTenant, "h"))
+    assert _finish(env).status == "completed"
+    calls = [c for c in hcp_server["calls"] if c != "/mapi/logs"]
+    assert calls == ["cancel", "/mapi/logs/prepare", "/mapi/logs/download", "cancel"]
+
+
+def test_figures_are_kept_if_the_package_cannot_be_removed(env, hcp_server):
+    hcp_server["cancel"] = 500
+    logs.start(env, env.get(HcpTenant, "h"))
+    job = _finish(env)
+    assert (job.status, job.records_processed) == ("completed", 5)
+    assert job.error_message == "HCP did not remove the log package: busy (HTTP 500)"
+    assert job.findings["package"]   # so that the next ingest removes it
+
+
+def test_incomplete_earlier_days_are_left_out():
+    today = datetime.datetime.now(WIB).date()
+    lines = [line(0)] * 3 + [line(24 * 5)] * 4
+    assert logs.read_package(package(lines), {}, today).records == 3
+    assert logs.read_package(package(lines), {}).records == 7
 
 
 def test_failed_download_is_explained(env, hcp_server):

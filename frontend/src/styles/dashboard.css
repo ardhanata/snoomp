@@ -299,7 +299,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
-  height: 100dvh;
+  min-height: 100dvh;
 }
 
 a, button, input, select {
@@ -378,6 +378,9 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   text-underline-offset: 4px;
 }
 
+/* The page is a flex item: without these its widest table would push it past the screen. */
+.hcp-dashboard { width: 100%; min-width: 0; }
+
 /* Buttons */
 button.btn-primary, button.primary, button[type="submit"] {
   background: var(--accent);
@@ -388,6 +391,7 @@ button.btn-primary, button.primary, button[type="submit"] {
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 600;
+  min-height: 36px;
   padding: 8px 16px;
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-fast), box-shadow var(--t-fast);
   display: inline-flex;
@@ -412,19 +416,36 @@ button:focus-visible {
 }
 
 button.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  /* As high as a primary button next to it; compact ones in tables set less padding. */
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
   box-shadow: none;
   cursor: pointer;
+  transition: background-color var(--t-fast), color var(--t-fast), box-shadow var(--t-fast);
 }
-button.secondary:hover {
+td button.secondary { min-height: 28px; }
+button.secondary:hover:not(:disabled) {
   background: var(--surface-raised);
   color: var(--text-primary);
-  border-color: transparent;
-  box-shadow: none;
-  transform: translateY(-1px);
-  opacity: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
 }
+button.secondary:disabled { opacity: 0.6; cursor: default; }
+[data-theme="light"] button.secondary:hover:not(:disabled) {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgba(8, 16, 29, 0.12);
+}
+button.primary.is-danger { background: #c4261d; color: #ffffff; }
+button.primary.is-danger:hover { box-shadow: 0 4px 14px rgba(var(--down-rgb), 0.25); }
 button.secondary:active {
   transform: scale(0.98) translateY(0);
 }
@@ -596,22 +617,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
 }
 
 /* Light Mode Fine-Tuning */
-[data-theme="light"] .icon-btn svg path[d*="Z"],
-[data-theme="light"] .icon-btn svg path[d*="z"],
-[data-theme="light"] .icon-btn svg polygon,
-[data-theme="light"] .icon-btn svg rect,
-[data-theme="light"] .icon-btn svg circle {
-  fill-opacity: 0.14;
-}
-
-[data-theme="light"] .icon-btn:hover:not(:disabled) svg path[d*="Z"],
-[data-theme="light"] .icon-btn:hover:not(:disabled) svg path[d*="z"],
-[data-theme="light"] .icon-btn:hover:not(:disabled) svg polygon,
-[data-theme="light"] .icon-btn:hover:not(:disabled) svg rect,
-[data-theme="light"] .icon-btn:hover:not(:disabled) svg circle {
-  fill-opacity: 0.22;
-}
-
 [data-theme="light"] .icon-btn--accent {
   --ib-bg: rgba(var(--accent-rgb), 0.08);
   --ib-bg-hover: rgba(var(--accent-rgb), 0.15);
@@ -671,7 +676,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  height: 100%;
+  /* The page scrolls; the list stays in view and scrolls by itself. */
+  position: sticky;
+  top: var(--navbar-height);
+  height: calc(100dvh - var(--navbar-height));
   flex-shrink: 0;
 }
 
@@ -714,6 +722,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
     top: var(--navbar-height);
     bottom: 0;
     left: 0;
+    height: auto;
     z-index: var(--z-popover);
     width: min(320px, 85vw);
     /* Off-canvas by default. transform (not `left`) so the slide runs on the
@@ -914,10 +923,9 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
+  min-width: 0;
+  /* Not a scroll container: browser extensions capture a full page only if the page itself scrolls. */
+  overflow-x: clip;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
@@ -931,7 +939,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   align-items: center;
   gap: 16px;
   position: sticky;
-  top: 0;
+  top: var(--navbar-height);
   z-index: 20;
 }
 
@@ -2099,12 +2107,10 @@ dialog::backdrop {
 }
 
 /* Top Navbar */
-/* No backdrop-filter here on purpose.
- *
- * The navbar is a flex sibling stacked ABOVE .app-layout (which is sized
- * calc(100dvh - var(--navbar-height))), so no content ever passes underneath it — the blur had
- * nothing to blur and only the compositing cost. Opaque background instead. */
+/* Stays in view while the page scrolls underneath, so the background is opaque. */
 .top-navbar {
+  position: sticky;
+  top: 0;
   height: var(--navbar-height);
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -2196,9 +2202,8 @@ dialog::backdrop {
 /* Layout wrapper below navbar */
 .app-layout {
   display: flex;
-  height: calc(100dvh - var(--navbar-height));
-  width: 100vw;
-  overflow: hidden;
+  flex: 1;
+  width: 100%;
 }
 
 /* Sidebar Monitor Rows */
@@ -2407,8 +2412,7 @@ dialog::backdrop {
 }
 .outage-row-err {
   font-size: 12px; font-weight: 600; color: var(--color-down);
-  text-transform: uppercase; flex-shrink: 0; text-align: right;
-  max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: right; max-width: 55%; overflow-wrap: anywhere;
 }
 /* Warning and high-latency variant for dashboard alert rows */
 .outage-row.warning {
@@ -2456,10 +2460,7 @@ dialog::backdrop {
 }
 
 /* Executive Dashboard */
-/* No own height/overflow: the parent .main-content is already the scroll
-   container. It previously set `height: calc(100vh - 60px)` while the navbar is
-   52px and .app-layout uses 100dvh — producing nested scrollbars and an 8px
-   overhang. */
+/* No own height or overflow: the page is the scroll container. */
 .exec-dashboard {
   width: 100%;
   padding: var(--space-5) 40px;
@@ -2758,14 +2759,14 @@ dialog::backdrop {
 /* Status Pages View */
 .status-pages-view {
   flex: 1; padding: 28px;
-  overflow-y: auto; background: var(--bg-primary);
+  background: var(--bg-primary);
 }
 .status-pages-header {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center;
   margin-bottom: 24px; padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
-.status-pages-header h2 {
+.status-pages-header h1 {
   font-family: var(--font-header);
   font-size: 20px; font-weight: 700; letter-spacing: -0.3px;
 }
@@ -3067,7 +3068,7 @@ dialog::backdrop {
 
 
 /* Status page header refinement */
-.status-pages-header h2 {
+.status-pages-header h1 {
   letter-spacing: -0.5px;
 }
 

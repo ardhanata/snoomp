@@ -345,6 +345,10 @@ def get_traffic_by_bucket(hcp_id: str, db: Session, hours: int) -> Dict[str, Any
     return {"streams": streams, "coverage": coverage}
 
 
+def _buckets(count: int) -> str:
+    return f"{count} bucket{'' if count == 1 else 's'}"
+
+
 def _flagged_tenants(metrics: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Tenants that need attention, with the reason HCP or the quota gave."""
     full: Counter = Counter()
@@ -367,12 +371,12 @@ def _flagged_tenants(metrics: Dict[str, Any]) -> List[Dict[str, Any]]:
         if t.get("quota_status") in ("warning", "critical"):
             quota.append(f"{t.get('used_percent')}% of the tenant quota used")
         if full[name]:
-            quota.append(f"{full[name]} bucket(s) over the soft quota")
+            quota.append(f"{_buckets(full[name])} over the soft quota")
         if quota:
             flagged.append({"name": name, "kind": "quota", "reason": ", ".join(quota)})
         if unread[name]:
             flagged.append({"name": name, "kind": "unreadable",
-                            "reason": f"The figures of {unread[name]} bucket(s) could not be read"})
+                            "reason": f"The figures of {_buckets(unread[name])} could not be read"})
     return flagged
 
 

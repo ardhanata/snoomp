@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { confirmAction } from './ConfirmDialog';
 
 export interface DialogProps {
   isOpen: boolean;
@@ -7,18 +8,22 @@ export interface DialogProps {
   className?: string;
   style?: React.CSSProperties;
   'aria-labelledby'?: string;
+  /** Ask before Escape closes a dialog in which something was filled in. */
+  guardInput?: boolean;
 }
 
-export default function Dialog({ isOpen, onClose, children, className, style, 'aria-labelledby': ariaLabelledBy }: DialogProps) {
+export default function Dialog({ isOpen, onClose, children, className, style, 'aria-labelledby': ariaLabelledBy, guardInput = false }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   // Restore focus to trigger element upon dialog close (WCAG 2.4.3)
   const lastActiveElementRef = useRef<HTMLElement | null>(null);
+  const edited = useRef(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
     if (isOpen) {
+      edited.current = false;
       lastActiveElementRef.current = document.activeElement as HTMLElement | null;
       if (!dialog.open) {
         dialog.showModal();
@@ -49,7 +54,18 @@ export default function Dialog({ isOpen, onClose, children, className, style, 'a
     }
   }, [isOpen]);
 
-  const handleCancel = () => {
+  // A dialog that is removed instead of closed.
+  useEffect(() => () => {
+    const opener = lastActiveElementRef.current;
+    if (opener?.isConnected) requestAnimationFrame(() => opener.focus());
+  }, []);
+
+  const requestClose = async () => {
+    if (guardInput && edited.current && !(await confirmAction({
+      title: 'Discard what you entered?',
+      body: 'The changes in this window have not been saved.',
+      action: 'Discard changes',
+    }))) return;
     onClose();
   };
 
@@ -57,9 +73,22 @@ export default function Dialog({ isOpen, onClose, children, className, style, 'a
     <dialog
       ref={dialogRef}
       className={className}
-      style={style}
+      style={{ margin: 'auto', ...style }}
       aria-labelledby={ariaLabelledBy}
-      onCancel={handleCancel}
+      onInput={() => { edited.current = true; }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        // Handled here and not in onCancel: the browser closes the dialog on a second Escape without
+        // asking. Stopped, because React also hands it to the dialog this one was opened from.
+        event.preventDefault();
+        event.stopPropagation();
+        requestClose();
+      }}
+      onCancel={event => {
+        event.preventDefault();
+        event.stopPropagation();
+        requestClose();
+      }}
     >
       {isOpen && (
         <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>

@@ -1,3 +1,4 @@
+import { plural } from '../utils/plural';
 import React, { useMemo } from 'react';
 import { Pulse, CheckCircle, HardDrives, Database, Globe, Cpu, CaretRight, Printer } from '@phosphor-icons/react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, ReferenceLine } from 'recharts';
@@ -139,7 +140,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               className="exec-live-dot"
               style={{ background: summary.down > 0 ? 'var(--color-down)' : 'var(--color-up)' }}
             />
-            <span>{summary.down > 0 ? `${summary.down} Active Incidents` : 'All Systems Operational'}</span>
+            <span>{summary.down > 0 ? plural(summary.down, 'active incident') : 'All Systems Operational'}</span>
           </div>
         </div>
       </div>
@@ -283,14 +284,13 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                     type="button"
                     className="exec-domain-row"
                     onClick={() => onSelectDomain?.(data.tag)}
-                    aria-label={`View ${domain} monitors, ${data.up} of ${data.total} healthy`}
                   >
                     <span className="exec-domain-name">
                       {domainIcon(domain)}
                       {domain}
                     </span>
                     <span className="exec-domain-stats">
-                      <span className="exec-domain-count">{data.up}/{data.total}</span>
+                      <span className="exec-domain-count">{data.up}/{data.total}<span className="sr-only"> healthy</span></span>
                       <span
                         className="exec-domain-pct"
                         style={{ color: pct >= slaWarning ? 'var(--color-up)' : 'var(--color-down)' }}

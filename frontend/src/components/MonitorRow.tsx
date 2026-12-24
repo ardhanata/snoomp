@@ -31,7 +31,6 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
       className={`monitor-row ${isActive ? 'active' : ''}`}
       aria-current={isActive ? 'page' : undefined}
       aria-pressed={isBatchMode ? isSelected : undefined}
-      aria-label={`${m.name}, status ${m.status || 'unknown'}${latency !== null ? `, latency ${latency}ms` : ''}`}
       onClick={() => {
         if (isBatchMode) {
           onToggleSelect(String(m.id));
@@ -82,6 +81,7 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
         >
           {m.name}
         </span>
+        <span className="sr-only">, status {m.status || 'unknown'}</span>
         {latency !== null && (
           <span
             style={{

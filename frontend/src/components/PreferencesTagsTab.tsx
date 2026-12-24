@@ -1,3 +1,5 @@
+import { confirmAction } from './ConfirmDialog';
+import { plural } from '../utils/plural';
 import { useState } from 'react';
 import { Tag, Plus, PencilSimple, Trash, Check } from '@phosphor-icons/react';
 import { Icon } from './Icon';
@@ -122,7 +124,11 @@ export default function PreferencesTagsTab({
 
   const handleDeleteClick = async (tagName: string, count: number) => {
     const norm = normalizeTag(tagName);
-    if (window.confirm(`Delete tag "${tagName}" from all ${count} associated monitor(s)?`)) {
+    if (await confirmAction({
+      title: `Delete the tag "${tagName}"?`,
+      body: `It will be removed from ${plural(count, 'monitor')}. The monitors stay.`,
+      action: 'Delete tag',
+    })) {
       if (apiUrl && tagColorsMap[norm]) {
         const updatedMap: Record<string, string> = { ...tagColorsMap };
         delete updatedMap[norm];
