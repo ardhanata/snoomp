@@ -1,0 +1,194 @@
+"""Availability over time: per monitor and time bucket, for the Cockpit and the public status pages."""
+import datetime
+import logging
+import threading
+import time
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from sqlalchemy import Integer, and_, case, cast, delete, func, insert, select
+from sqlalchemy.orm import Session
+
+from app.models.heartbeat import Heartbeat
+from app.models.heartbeat_hour import HeartbeatHour
+from app.models.incident import Incident
+
+logger = logging.getLogger(__name__)
+
+HOUR = datetime.timedelta(hours=1)
+#: Days on the pages are days in Jakarta.
+WIB = datetime.timedelta(hours=7)
+WARN = ("warning", "degraded", "critical")
+#: Longer than the heartbeats themselves are kept. 80 monitors are 700,000 rows a year.
+KEEP = datetime.timedelta(days=400)
+
+#: Period in hours: seconds per bucket. A day comes from the heartbeats, the rest from the hours.
+PERIODS = {24: 1800, 168: 3 * 3600, 720: 24 * 3600}
+
+
+def _epoch(db: Session, column):
+    if db.get_bind().dialect.name == "postgresql":
+        return func.extract("epoch", column)
+    return cast(func.strftime("%s", column), Integer)
+
+
+def _bucket(db: Session, column, start: datetime.datetime, seconds: int):
+    offset = _epoch(db, column) - int(start.replace(tzinfo=datetime.timezone.utc).timestamp())
+    if db.get_bind().dialect.name == "postgresql":
+        return cast(func.floor(offset / seconds), Integer)
+    return cast(offset / seconds, Integer)
+
+
+def _count(condition):
+    return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+
+def _heartbeat_columns() -> tuple:
+    answered = and_(Heartbeat.status != "down", Heartbeat.response_time_ms > 0)
+    return (
+        func.count(), _count(Heartbeat.status == "down"), _count(Heartbeat.status.in_(WARN)),
+        func.coalesce(func.sum(case((answered, Heartbeat.response_time_ms), else_=0.0)), 0.0), _count(answered),
+    )
+
+
+def _hour_columns() -> tuple:
+    return tuple(func.sum(c) for c in (
+        HeartbeatHour.checks, HeartbeatHour.down, HeartbeatHour.warn, HeartbeatHour.ms_sum, HeartbeatHour.ms_count))
+
+
+# -- hourly counts ---------------------------------------------------------------------------
+def update_hours(db: Session, now: Optional[datetime.datetime] = None) -> int:
+    """
+    Count the heartbeats since the last run, one day at a time. The first run counts all of them.
+
+    The last counted hour and the one before are counted again: they were not complete.
+    """
+    now = now or datetime.datetime.utcnow()
+    last = db.execute(select(func.max(HeartbeatHour.hour))).scalar()
+    start = last - HOUR if last else db.execute(select(func.min(Heartbeat.checked_at))).scalar()
+    if start is None:
+        return 0
+    start = start.replace(minute=0, second=0, microsecond=0)
+    written = 0
+    while start <= now:
+        end = start + datetime.timedelta(days=1)
+        bucket = _bucket(db, Heartbeat.checked_at, start, 3600).label("bucket")
+        rows = db.execute(
+            select(Heartbeat.target_id, bucket, *_heartbeat_columns())
+            .where(Heartbeat.checked_at >= start, Heartbeat.checked_at < end)
+            .group_by(Heartbeat.target_id, bucket)
+        ).all()
+        db.execute(delete(HeartbeatHour).where(HeartbeatHour.hour >= start, HeartbeatHour.hour < end))
+        if rows:
+            db.execute(insert(HeartbeatHour), [
+                {"target_id": r[0], "hour": start + HOUR * r[1], "checks": r[2], "down": r[3], "warn": r[4],
+                 "ms_sum": float(r[5]), "ms_count": r[6]} for r in rows])
+        db.commit()
+        written += len(rows)
+        start = end
+    db.execute(delete(HeartbeatHour).where(HeartbeatHour.hour < now - KEEP))
+    db.commit()
+    return written
+
+
+def update_hours_job() -> None:
+    """Scheduled job."""
+    from app.database import SessionLocal
+
+    db = SessionLocal()
+    try:
+        update_hours(db)
+    except Exception as exc:  # noqa: BLE001 — the next run counts the same hours
+        db.rollback()
+        logger.error("Counting heartbeats per hour failed: %s: %s", type(exc).__name__, exc)
+    finally:
+        db.close()
+
+
+# -- buckets ---------------------------------------------------------------------------------
+def buckets(
+    db: Session, start: datetime.datetime, seconds: int, count: int,
+    target_ids: Optional[Iterable[str]] = None, from_heartbeats: bool = False,
+) -> Dict[str, Dict[str, Any]]:
+    """
+    Per monitor: share of checks that were down and share with a warning in each bucket (None
+    without checks), average response time, and the totals of the whole period.
+    """
+    model, column, columns = (
+        (Heartbeat, Heartbeat.checked_at, _heartbeat_columns()) if from_heartbeats
+        else (HeartbeatHour, HeartbeatHour.hour, _hour_columns())
+    )
+    bucket = _bucket(db, column, start, seconds).label("bucket")
+    query = select(model.target_id, bucket, *columns).where(
+        column >= start, column < start + datetime.timedelta(seconds=seconds * count))
+    if target_ids is not None:
+        query = query.where(model.target_id.in_(list(target_ids)))
+    found: Dict[str, Dict[str, Any]] = {}
+    for target, index, checks, down, warn, ms_sum, ms_count in db.execute(query.group_by(model.target_id, bucket)):
+        item = found.setdefault(target, {
+            "down": [None] * count, "warn": [None] * count, "ms": [None] * count, "checks": 0, "failed": 0})
+        item["down"][index] = round(down / checks, 3)
+        item["warn"][index] = round(warn / checks, 3)
+        item["ms"][index] = round(float(ms_sum) / ms_count, 1) if ms_count else None
+        item["checks"] += int(checks)
+        item["failed"] += int(down)
+    return found
+
+
+def period_start(hours: int, now: datetime.datetime) -> Tuple[datetime.datetime, int, int]:
+    """Start, seconds per bucket and number of buckets; the last bucket is the current one."""
+    seconds = PERIODS[hours]
+    epoch = datetime.datetime(1970, 1, 1) - WIB
+    current = epoch + datetime.timedelta(seconds=(now - epoch).total_seconds() // seconds * seconds)
+    count = hours * 3600 // seconds
+    return current - datetime.timedelta(seconds=seconds * (count - 1)), seconds, count
+
+
+# -- problems --------------------------------------------------------------------------------
+def problems(
+    db: Session, since: datetime.datetime, target_ids: Optional[Iterable[str]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Problems that began after `since` or are still open, newest first.
+
+    Only the last of several problems in a row gets an end when the monitor recovers. The others
+    ended when the next one began.
+    """
+    newest = select(func.max(Incident.id)).group_by(Incident.target_id)
+    query = select(Incident).where(
+        (Incident.started_at >= since) | (Incident.resolved_at.is_(None) & Incident.id.in_(newest)))
+    if target_ids is not None:
+        query = query.where(Incident.target_id.in_(list(target_ids)))
+    later: Dict[str, datetime.datetime] = {}
+    found = []
+    for incident in db.execute(query.order_by(Incident.started_at.desc(), Incident.id.desc())).scalars():
+        ends = [e for e in (incident.resolved_at, later.get(incident.target_id)) if e]
+        end = min(ends) if ends else None
+        later[incident.target_id] = incident.started_at
+        if incident.to_status in ("up", "off"):
+            continue
+        found.append({
+            "target_id": incident.target_id, "status": incident.to_status,
+            "started_at": incident.started_at.isoformat() + "Z", "ended_at": end.isoformat() + "Z" if end else None,
+        })
+    return found
+
+
+# -- cache -----------------------------------------------------------------------------------
+_cache: Dict[Any, Tuple[float, Any]] = {}
+_locks: Dict[Any, threading.Lock] = {}
+_guard = threading.Lock()
+
+
+def cached(key: Any, seconds: float, load: Callable[[], Any]) -> Any:
+    """Many open pages ask for the same history; one of them reads it and the others wait."""
+    with _guard:
+        for old in [k for k, (until, _) in _cache.items() if until < time.monotonic()]:
+            del _cache[old]
+        lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        hit = _cache.get(key)
+        if hit and hit[0] >= time.monotonic():
+            return hit[1]
+        value = load()
+        _cache[key] = (time.monotonic() + seconds, value)
+        return value

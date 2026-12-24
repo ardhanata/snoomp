@@ -1,0 +1,61 @@
+/* Public status page: one answer, then the evidence. */
+.status-page { min-height: 100dvh; padding: 32px 24px 64px; background: var(--bg); }
+.status-body { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 40px; }
+.status-body ul { list-style: none; }
+.status-head { display: flex; align-items: center; gap: 16px; }
+.status-head img { height: 32px; width: auto; }
+.status-head div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 16px; border-left: 1px solid var(--border); }
+.status-head span { font-size: 12px; color: var(--muted); }
+
+/* The infinity of the logo flows into the answer: a line that takes the colour of the state. */
+.status-now { display: flex; flex-direction: column; gap: 8px; padding: 32px 0 24px; border-top: 4px solid var(--field); }
+.status-now.is-up { border-color: var(--up); }
+.status-now.is-down { border-color: var(--down); }
+.status-now.is-degraded { border-color: var(--warn); }
+.status-now h1 { display: flex; align-items: center; gap: 16px; font-size: 44px; font-weight: 700; letter-spacing: -0.03em; }
+.status-now h1 svg { flex: none; width: 40px; height: 40px; }
+.status-now p { font-size: 16px; }
+.status-now .status-updated { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.status-section { display: flex; flex-direction: column; gap: 16px; }
+.status-section h2 { font-size: 20px; font-weight: 700; }
+.status-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.status-section-head p { color: var(--muted); }
+.status-section-head strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.status-group-name { padding: 8px 0 4px; font-weight: 600; color: var(--muted); }
+.status-service { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr) 64px 112px; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.status-service h3 { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.status-track { position: relative; grid-column: 2; grid-row: 1; }
+.status-uptime { grid-column: 3; grid-row: 1; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.status-state { grid-column: 4; grid-row: 1; display: inline-flex; align-items: center; gap: 8px; }
+.status-ends { display: flex; justify-content: space-between; margin: -8px 208px 0 216px; font-size: 12px; color: var(--muted); }
+
+.status-day { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+.status-day + .status-day { margin-top: -16px; }
+.status-day h3 { font-size: 14px; font-weight: 400; color: var(--muted); }
+.status-day ul { display: flex; flex-direction: column; gap: 8px; }
+.status-day li { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.status-day li span { color: var(--muted); }
+
+.status-title { font-size: 28px; }
+.status-index a { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 16px 8px; border-top: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.status-index a:hover { background: var(--surface-hover); }
+.status-index small { display: block; font-size: 12px; color: var(--muted); }
+.status-message { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 60vh; text-align: center; }
+.status-message h1 { font-size: 28px; }
+.status-message p { color: var(--muted); }
+
+@media (max-width: 640px) {
+  .status-page { padding: 24px 16px 48px; }
+  .status-body { gap: 32px; }
+  .status-now h1 { gap: 12px; font-size: 28px; }
+  .status-now h1 svg { width: 28px; height: 28px; }
+  .status-service { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 12px; }
+  .status-track { grid-column: 1 / -1; grid-row: 2; }
+  .status-state { grid-column: 3; grid-row: 1; }
+  .status-uptime { grid-column: 2; grid-row: 1; }
+  .status-ends { margin: 0; }
+  .status-day { grid-template-columns: 1fr; gap: 4px; }
+  .status-index a { grid-template-columns: 24px minmax(0, 1fr); }
+  .status-index-state { grid-column: 2; color: var(--muted); }
+}

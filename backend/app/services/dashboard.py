@@ -61,6 +61,36 @@ def uptime_24h(db: Session, target_ids: Iterable[str]) -> dict[str, float]:
     return {row.target_id: round(row.up / row.checks * 100, 2) for row in rows}
 
 
+def latest_resources(db: Session) -> dict[str, dict[str, Any]]:
+    """CPU, memory and disk use of each host that reported in the last hour, and the limits that apply."""
+    from app.services import thresholds
+    from app.services.settings_store import get_section
+
+    hosts = [t for t in db.query(Target).filter(Target.enabled.is_(True))
+             if (t.type or "").lower() in thresholds.RESOURCE_METRIC_TYPES]
+    if not hosts:
+        return {}
+    limits = get_section("thresholds", db)
+    rows = _latest_rows(db, [t.id for t in hosts], SystemMetrics,
+                        (SystemMetrics.cpu_percent, SystemMetrics.mem_percent, SystemMetrics.disk_percent), 1)
+    oldest = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
+    found = {}
+    for t in hosts:
+        row = rows.get(t.id, [None])[0]
+        if row is None:
+            continue
+        at = row.checked_at if row.checked_at.tzinfo else row.checked_at.replace(tzinfo=dt.timezone.utc)
+        if at < oldest:
+            continue
+        limit = thresholds.resolve(t.config_json, limits)
+        found[t.id] = {
+            key: {"value": max(0.0, round(value, 1)), "warn": limit[f"{key}_warn"], "crit": limit[f"{key}_crit"]}
+            for key, value in (("cpu", row.cpu_percent), ("mem", row.mem_percent), ("disk", row.disk_percent))
+            if value is not None
+        }
+    return found
+
+
 def compile_initial_data(db: Session) -> list:
     targets_list = db.query(Target).all()
     ids = [t.id for t in targets_list]

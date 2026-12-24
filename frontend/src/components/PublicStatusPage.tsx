@@ -1,313 +1,247 @@
-import { formatTimeWithSeconds } from '../utils/time';
-import React, { useEffect, useState, useCallback } from 'react';
-import { Shield, CaretDown, CaretUp, CheckCircle, WarningCircle, ArrowsClockwise } from '@phosphor-icons/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle, Warning, XCircle } from '@phosphor-icons/react';
+import '../styles/fleet.css';
+import '../styles/status.css';
+import { HistoryStrip, StripLegend } from './HistoryStrip';
+import type { History } from './HistoryStrip';
 import { SnoompLogo, SnoompLoader } from './SnoompLogo';
-import IconButton from './IconButton';
-import { normalizeTags } from '../utils/tags';
+import { plural } from '../utils/plural';
+import { systemOf } from '../utils/tags';
+import { percent } from '../utils/percent';
+import { formatDate, formatDuration, formatTime, formatTimeWithSeconds } from '../utils/time';
 
 const API_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
+const REFRESH_MS = 30_000;
+const DAY_MS = 86_400_000;
+/** A new page starts with this many days, also if most of them have no data yet. */
+const MIN_DAYS = 30;
 
-interface PublicStatusPageProps {
-  slug: string;
+type State = 'down' | 'degraded' | 'up' | 'unknown';
+const LABEL: Record<State, string> = { down: 'Down', degraded: 'Degraded', up: 'Operational', unknown: 'No data' };
+const stateOf = (status: string): State => (
+  status === 'up' || status === 'down' ? status : ['warning', 'degraded', 'critical'].includes(status) ? 'degraded' : 'unknown'
+);
+
+interface Service { id: string; name: string; tags: string[]; status: string }
+interface Outage { target_id: string; started_at: string; ended_at: string | null }
+interface StatusData {
+  page: { name: string; description?: string; logo_url?: string };
+  monitors: Service[];
+  history: { start: string; days: Record<string, History & { uptime: number }>; outage_days: number; outages: Outage[] };
 }
 
-const PublicStatusPage: React.FC<PublicStatusPageProps> = ({ slug }) => {
-  const [data, setData] = useState<any>(null);
-  const [error, setError] = useState('');
-  const [openCategories, setOpenCategories] = useState<Record<string, boolean>>({});
-  const [lastUpdated, setLastUpdated] = useState<string>('');
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  const fetchStatusPage = useCallback(async (isManual = false) => {
-    if (isManual) setIsRefreshing(true);
-    try {
-      const res = await fetch(`${API_URL}/api/status-pages/public/${slug}`);
-      if (!res.ok) throw new Error('Status page not found');
-      const d = await res.json();
-      setData(d);
-      setLastUpdated(formatTimeWithSeconds(new Date()));
-      
-      setOpenCategories(prev => {
-        if (Object.keys(prev).length > 0) return prev;
-        const groups: Record<string, boolean> = {};
-        d.monitors.forEach((m: any) => {
-          const norm = normalizeTags(m.tags);
-          const tag = norm.length > 0 ? norm[0] : 'Other Services';
-          groups[tag] = true;
-        });
-        return groups;
-      });
-      setError('');
-    } catch (e: any) {
-      setError(e.message || 'The page did not load. Try again.');
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, [slug]);
-
+/** Reads a public address again every 30 seconds. `missing` means that the page does not exist. */
+function usePublic<T>(path: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [problem, setProblem] = useState<'missing' | 'offline' | null>(null);
+  const [updated, setUpdated] = useState<Date | null>(null);
   useEffect(() => {
-    fetchStatusPage();
-    const interval = setInterval(() => {
-      fetchStatusPage();
-    }, 30000);
-    return () => clearInterval(interval);
-  }, [fetchStatusPage]);
+    const abort = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch(`${API_URL}/api/status-pages/${path}`, { signal: abort.signal });
+        if (res.status === 404) { setData(null); setProblem('missing'); return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setData(await res.json());
+        setUpdated(new Date());
+        setProblem(null);
+      } catch {
+        if (!abort.signal.aborted) setProblem('offline');
+      }
+    };
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => { abort.abort(); clearInterval(timer); };
+  }, [path]);
+  return { data, problem, updated };
+}
 
-  const pageName = data?.page?.name;
-  useEffect(() => {
-    if (pageName) document.title = pageName;
-  }, [pageName]);
+const StateIcon = ({ state, size = 20 }: { state: State; size?: number }) => (
+  state === 'down' ? <XCircle size={size} weight="fill" className="tone-down" aria-hidden="true" />
+    : state === 'up' ? <CheckCircle size={size} weight="fill" className="tone-up" aria-hidden="true" />
+      : <Warning size={size} weight="fill" className={state === 'degraded' ? 'tone-warn' : 'tone-muted'} aria-hidden="true" />
+);
 
-  const toggleCategory = (cat: string) => {
-    setOpenCategories(prev => ({ ...prev, [cat]: !prev[cat] }));
+const summary = (total: number, down: number, degraded: number): [State, string] => {
+  if (!total) return ['unknown', 'This page has no services'];
+  if (down) return ['down', down === total && total > 1 ? 'All services are down' : `${plural(down, 'service')} ${down === 1 ? 'is' : 'are'} down`];
+  if (degraded) return ['degraded', `${plural(degraded, 'service')} ${degraded === 1 ? 'is' : 'are'} degraded`];
+  return ['up', 'All services operate correctly'];
+};
+
+const Shell: React.FC<{ children: React.ReactNode }> = ({ children }) => <main className="status-page"><div className="status-body">{children}</div></main>;
+
+const Message = ({ problem }: { problem: 'missing' | 'offline' | null }) => (
+  <Shell>
+    {problem === null ? <div className="status-message" aria-live="polite"><SnoompLoader label="Loading the status…" width={96} /></div> : (
+      <div className="status-message">
+        <h1>{problem === 'missing' ? 'Page not found' : 'The status did not load'}</h1>
+        <p>{problem === 'missing' ? 'This page does not exist, or it is private.' : 'Snoomp cannot connect to the server. It tries again every 30 seconds.'}</p>
+      </div>
+    )}
+  </Shell>
+);
+
+/* ── One service ──────────────────────────────────────────────────────── */
+const ServiceRow = ({ service, history, start, skip, count }: { service: Service; history?: History & { uptime: number }; start: number; skip: number; count: number }) => {
+  const track = useRef<HTMLDivElement>(null);
+  const [day, setDay] = useState<number | null>(null);
+  const state = stateOf(service.status);
+  const shown = history ? { down: history.down.slice(skip), warn: history.warn.slice(skip) } : undefined;
+  const down = day === null ? null : shown?.down[day] ?? null;
+  const move = useCallback((event: React.PointerEvent) => {
+    const area = track.current?.getBoundingClientRect();
+    if (area) setDay(Math.min(count - 1, Math.max(0, Math.floor(((event.clientX - area.left) / area.width) * count))));
+  }, [count]);
+  return (
+    <li className="status-service">
+      <h3>{service.name}</h3>
+      <span className="status-state"><StateIcon state={state} size={16} />{LABEL[state]}</span>
+      <div className="status-track" ref={track} onPointerMove={move} onPointerLeave={() => setDay(null)}>
+        <HistoryStrip history={shown} count={count} label={history ? `${percent(history.uptime)} available in the last ${count} days` : 'No history'} />
+        {day !== null ? (
+          <div className="chart-tip" style={{ left: `clamp(96px, ${((day + 0.5) / count) * 100}%, calc(100% - 96px))`, top: '100%', marginTop: '4px' }}>
+            <strong>{formatDate(start + (skip + day) * DAY_MS)}</strong>
+            <span>{down === null ? 'No data' : down > 0 ? `Down ${formatDuration(down * DAY_MS)}` : 'No outage'}</span>
+          </div>
+        ) : null}
+      </div>
+      <span className="status-uptime">{history ? percent(history.uptime) : 'n/a'}</span>
+    </li>
+  );
+};
+
+/* ── Outages, per day and service ─────────────────────────────────────── */
+const Outages = ({ outages, services, days }: { outages: Outage[]; services: Service[]; days: number }) => {
+  const [all, setAll] = useState(false);
+  const names = new Map(services.map(s => [s.id, s.name]));
+  const byDay = new Map<string, Map<string, Outage[]>>();
+  for (const outage of outages) {
+    const name = names.get(outage.target_id);
+    if (!name) continue;
+    const day = formatDate(outage.started_at);
+    const entries = byDay.get(day) ?? new Map<string, Outage[]>();
+    entries.set(name, [...(entries.get(name) ?? []), outage]);
+    byDay.set(day, entries);
+  }
+  const length = (o: Outage) => (o.ended_at ? new Date(o.ended_at).getTime() : Date.now()) - new Date(o.started_at).getTime();
+  const text = (list: Outage[]) => {
+    const total = formatDuration(list.reduce((sum, o) => sum + length(o), 0));
+    const open = list.find(o => !o.ended_at);
+    if (open) return `Down since ${formatTime(open.started_at)} (${formatDuration(length(open))})${list.length > 1 ? `, ${plural(list.length - 1, 'earlier outage')}` : ''}`;
+    if (list.length > 1) return `${list.length} outages, ${total} in total`;
+    return `Down for ${total}, ${formatTime(list[0].started_at)} to ${formatTime(list[0].ended_at as string)}`;
+  };
+  const shown = [...byDay].slice(0, all ? undefined : 5);
+  return (
+    <section className="status-section">
+      <h2>Outages in the last {days} days</h2>
+      {shown.length ? shown.map(([day, entries]) => (
+        <div key={day} className="status-day">
+          <h3>{day}</h3>
+          <ul>{[...entries].map(([name, list]) => <li key={name}><strong>{name}</strong><span>{text(list)}</span></li>)}</ul>
+        </div>
+      )) : <p className="fleet-empty">No outages.</p>}
+      {byDay.size > 5 ? <button type="button" className="fleet-more" onClick={() => setAll(v => !v)}>{all ? 'Show less' : `Show all ${byDay.size} days`}</button> : null}
+    </section>
+  );
+};
+
+/* ── The page ─────────────────────────────────────────────────────────── */
+const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
+  const { data, problem, updated } = usePublic<StatusData>(`public/${encodeURIComponent(slug)}`);
+  const name = data?.page.name;
+  useEffect(() => { if (name) document.title = name; }, [name]);
+  if (!data) return <Message problem={problem} />;
+
+  const { page, history } = data;
+  // A paused monitor says nothing about its service.
+  const services = data.monitors.filter(m => m.status !== 'paused');
+  const states = services.map(s => stateOf(s.status));
+  const down = states.filter(s => s === 'down').length;
+  const degraded = states.filter(s => s === 'degraded').length;
+  const [state, sentence] = summary(services.length, down, degraded);
+  const namesOf = (wanted: State) => {
+    const names = services.filter(s => stateOf(s.status) === wanted).map(s => s.name);
+    return names.length ? `${LABEL[wanted]}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}` : null;
   };
 
-  if (error) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-void)', color: 'var(--text-primary)', padding: '24px' }}>
-        <div style={{ textAlign: 'center', maxWidth: '420px', padding: '32px', background: 'var(--bg-secondary)', borderRadius: '24px', border: '1px solid var(--border)' }}>
-          <Shield size={48} style={{ color: 'var(--color-down)', marginBottom: '16px' }} />
-          <h2 style={{ fontSize: '24px', fontWeight: 700, margin: '0 0 8px 0' }}>404 - {error}</h2>
-          <p style={{ color: 'var(--text-muted)', fontSize: '14px', margin: 0 }}>This page does not exist, or it is private.</p>
-        </div>
-      </div>
-    );
+  const known = services.map(s => history.days[s.id]).filter(Boolean);
+  const total = known[0]?.down.length ?? MIN_DAYS;
+  const firstDay = Math.min(total, ...known.map(h => h.down.findIndex(v => v !== null)).filter(i => i >= 0));
+  const count = Math.max(MIN_DAYS, total - firstDay);
+  const skip = Math.max(0, total - count);
+  const mean = known.length ? known.reduce((sum, h) => sum + h.uptime, 0) / known.length : null;
+
+  const groups = new Map<string, Service[]>();
+  for (const s of services) {
+    const group = systemOf(s.tags) ?? 'Other services';
+    groups.set(group, [...(groups.get(group) ?? []), s]);
   }
-
-  if (!data) {
-    return (
-      <div aria-live="polite" style={{ minHeight: '100vh', padding: '60px 24px', color: 'var(--text-muted)', background: 'var(--bg-void)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px' }}>
-        <SnoompLoader label="Loading system status…" width={96} />
-      </div>
-    );
-  }
-
-  const page = data.page || {};
-  const monitorsList: any[] = data.monitors || [];
-  const allUp = monitorsList.length > 0 && monitorsList.every((m: any) => m.status === 'up');
-
-  const avgUptime = monitorsList.length > 0
-    ? monitorsList.reduce((acc: number, m: any) => acc + (m.uptime_24h ?? 100), 0) / monitorsList.length
-    : 100;
-
-  const groupedMonitors: Record<string, any[]> = {};
-  monitorsList.forEach((m: any) => {
-    const norm = normalizeTags(m.tags);
-    const tag = norm.length > 0 ? norm[0] : 'Other Services';
-    if (!groupedMonitors[tag]) {
-      groupedMonitors[tag] = [];
-    }
-    groupedMonitors[tag].push(m);
-  });
+  const start = new Date(history.start).getTime();
 
   return (
-    <main style={{ minHeight: '100vh', background: 'var(--bg-void)', color: 'var(--text-primary)', padding: '60px 24px', fontFamily: 'var(--font-sans)' }}>
-      <div style={{ maxWidth: '960px', margin: '0 auto' }}>
-        
-        {/* Header & Title */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px', marginBottom: '32px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
-            {page.logo_url ? (
-              <img src={page.logo_url} alt="Logo" width="52" height="52" style={{ height: '52px', width: 'auto', borderRadius: '12px' }} />
-            ) : (
-              <div style={{ padding: '8px 12px', borderRadius: '16px', background: 'var(--accent-dim)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--accent-glow)' }}>
-                <SnoompLogo width={56} />
-              </div>
-            )}
-            <div>
-              <h1 style={{ margin: 0, fontSize: '32px', fontWeight: 800, fontFamily: 'var(--font-header)', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
-                {page.name || 'System Status'}
-              </h1>
-              {page.description && <p style={{ margin: '8px 0 0 0', color: 'var(--text-secondary)', fontSize: '14px' }}>{page.description}</p>}
-            </div>
-          </div>
+    <Shell>
+      <header className="status-head">
+        {page.logo_url ? <img src={page.logo_url} alt="" height="32" /> : <SnoompLogo width={96} />}
+        <div><strong>{page.name}</strong>{page.description ? <span>{page.description}</span> : null}</div>
+      </header>
 
-          {/* Last Updated Timestamp & Auto-Refresh Indicator */}
-          {lastUpdated && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
-              <span>Updated {lastUpdated}</span>
-              <IconButton
-                icon={<ArrowsClockwise size={16} className={isRefreshing ? 'spin' : ''} />}
-                variant="accent"
-                size="sm"
-                onClick={() => fetchStatusPage(true)}
-                title="Refresh status"
-                aria-label="Refresh status"
-              />
-            </div>
-          )}
+      <section className={`status-now is-${state}`}>
+        <h1><StateIcon state={state} size={32} />{sentence}</h1>
+        {(['down', 'degraded'] as State[]).map(wanted => (namesOf(wanted) ? <p key={wanted}>{namesOf(wanted)}</p> : null))}
+        <p className="status-updated" role="status">
+          {problem === 'offline' ? `The update did not complete. This is the status of ${updated ? formatTime(updated) : 'earlier'}.` : updated ? `Updated ${formatTimeWithSeconds(updated)}. This page updates every 30 seconds.` : null}
+        </p>
+      </section>
+
+      <section className="status-section">
+        <div className="status-section-head">
+          <h2>Services</h2>
+          <p>Last {count} days{mean === null ? '' : <>, average availability <strong>{percent(mean)}</strong></>}</p>
         </div>
-
-        {/* Status Hero Card */}
-        <div style={{
-          padding: '8px',
-          background: allUp ? 'rgba(5, 150, 105, 0.08)' : 'rgba(var(--down-rgb), 0.08)',
-          borderRadius: '24px',
-          border: `1px solid ${allUp ? 'rgba(5, 150, 105, 0.2)' : 'rgba(var(--down-rgb), 0.2)'}`,
-          marginBottom: '36px',
-          boxShadow: 'var(--shadow-md)'
-        }}>
-          <div style={{
-            padding: '24px 28px',
-            background: 'var(--bg-secondary)',
-            borderRadius: '16px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              {allUp ? (
-                <CheckCircle size={28} style={{ color: 'var(--color-up)' }} />
-              ) : (
-                <WarningCircle size={28} style={{ color: 'var(--color-down)' }} />
-              )}
-              <div>
-                <h2 style={{ margin: 0, fontSize: '20px', fontWeight: 700, fontFamily: 'var(--font-header)', color: 'var(--text-primary)' }}>
-                  {allUp ? 'All systems operate correctly' : 'Some systems have a problem'}
-                </h2>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  24h Average Uptime: <strong style={{ color: 'var(--text-primary)' }}>{avgUptime.toFixed(2)}%</strong>
-                </span>
-              </div>
-            </div>
-
-            <div style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '8px 16px',
-              borderRadius: '10000px',
-              background: allUp ? 'var(--color-up-glow)' : 'var(--color-down-glow)',
-              color: allUp ? 'var(--color-up)' : 'var(--color-down)',
-              fontSize: '12px',
-              fontWeight: 700,
-              letterSpacing: '0.05em'
-            }}>
-              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: allUp ? 'var(--color-up)' : 'var(--color-down)', boxShadow: `0 0 8px ${allUp ? 'var(--color-up)' : 'var(--color-down)'}` }} />
-              {allUp ? 'OPERATIONAL' : 'INCIDENT ACTIVE'}
-            </div>
+        {[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([group, list]) => (
+          <div key={group} className="status-group">
+            {groups.size > 1 ? <p className="status-group-name">{group}</p> : null}
+            <ul>{list.map(s => <ServiceRow key={s.id} service={s} history={history.days[s.id]} start={start} skip={skip} count={count} />)}</ul>
           </div>
-        </div>
+        ))}
+        <div className="status-ends" aria-hidden="true"><span>{formatDate(start + skip * DAY_MS)}</span><span>Today</span></div>
+        <StripLegend warn="Degraded" />
+      </section>
 
-        {/* Services List Grouped */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {Object.entries(groupedMonitors).sort((a, b) => a[0].localeCompare(b[0])).map(([category, monitors]) => {
-            const isOpen = openCategories[category] !== false;
-            const groupUp = monitors.every((m: any) => m.status === 'up');
-            
+      <Outages outages={history.outages} services={services} days={history.outage_days} />
+    </Shell>
+  );
+};
+
+/** /status without a name: the list of public pages, or the page itself if there is only one. */
+export const PublicStatusIndex: React.FC = () => {
+  const { data, problem } = usePublic<{ pages: { name: string; slug: string; description?: string; services: number; down: number; degraded: number }[] }>('public');
+  useEffect(() => { document.title = 'Status pages'; }, []);
+  if (!data) return <Message problem={problem} />;
+  if (data.pages.length === 1) return <PublicStatusPage slug={data.pages[0].slug} />;
+  return (
+    <Shell>
+      <header className="status-head"><SnoompLogo width={96} /></header>
+      <h1 className="status-title">Status pages</h1>
+      {data.pages.length ? (
+        <ul className="status-index">
+          {data.pages.map(p => {
+            const [state, sentence] = summary(p.services, p.down, p.degraded);
             return (
-              <div key={category} style={{
-                padding: '8px',
-                background: 'var(--bg-elevated)',
-                border: '1px solid var(--border)',
-                borderRadius: '24px',
-                transition: 'all 0.2s ease'
-              }}>
-                <div style={{ background: 'var(--bg-secondary)', borderRadius: '16px', overflow: 'hidden' }}>
-                  
-                  {/* Accordion Bar Header */}
-                  <button 
-                    type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleCategory(category)}
-                    style={{ 
-                      display: 'flex', width: '100%', border: 'none',
-                      justifyContent: 'space-between', alignItems: 'center', 
-                      padding: '16px 24px', cursor: 'pointer', background: 'var(--bg-secondary)',
-                      userSelect: 'none', textAlign: 'left', color: 'var(--text-primary)'
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-                      <div style={{
-                        width: '32px', height: '32px', borderRadius: '8px',
-                        background: 'var(--bg-elevated)', border: '1px solid var(--border)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center'
-                      }}>
-                        {isOpen ? <CaretUp size={20} color="var(--text-secondary)" /> : <CaretDown size={20} color="var(--text-secondary)" />}
-                      </div>
-                      <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, fontFamily: 'var(--font-header)', color: 'var(--text-primary)' }}>
-                        {category}
-                      </h3>
-                    </div>
-
-                    <div style={{ 
-                      color: groupUp ? 'var(--color-up)' : 'var(--color-down)',
-                      fontSize: '12px', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase',
-                      display: 'flex', alignItems: 'center', gap: '8px',
-                      padding: '4px 12px', borderRadius: '10000px',
-                      background: groupUp ? 'var(--color-up-glow)' : 'var(--color-down-glow)'
-                    }}>
-                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: groupUp ? 'var(--color-up)' : 'var(--color-down)' }} />
-                      {groupUp ? 'Operational' : 'Degraded'}
-                    </div>
-                  </button>
-                  
-                  {/* Grid Card Container */}
-                  {isOpen && (
-                    <div style={{ 
-                      padding: '20px 24px 24px 24px', borderTop: '1px solid var(--border)',
-                      display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 380px), 1fr))', gap: '16px' 
-                    }}>
-                      {monitors.map((m: any) => {
-                        const recentHbs = m.recent_heartbeats || [];
-                        const uptime = m.uptime_24h ?? 100;
-                        return (
-                          <div key={m.id} style={{ 
-                            display: 'flex', flexDirection: 'column', gap: '12px',
-                            padding: '16px 20px', background: 'var(--bg-void)',
-                            border: '1px solid var(--border)', borderRadius: '16px',
-                            boxShadow: 'var(--shadow-sm)'
-                          }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <div>
-                                <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px' }}>
-                                  {m.name}
-                                </div>
-                                <div style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>
-                                  {m.type ? m.type.toUpperCase() : 'HTTP'} MONITOR • {uptime.toFixed(1)}% 24h
-                                </div>
-                              </div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span style={{
-                                  width: '8px', height: '8px', borderRadius: '50%',
-                                  background: m.status === 'up' ? 'var(--color-up)' : 'var(--color-down)',
-                                  boxShadow: `0 0 8px ${m.status === 'up' ? 'var(--color-up)' : 'var(--color-down)'}`
-                                }} />
-                                <span style={{ 
-                                  color: m.status === 'up' ? 'var(--color-up)' : 'var(--color-down)',
-                                  fontSize: '12px', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase'
-                                }}>
-                                  {m.status || 'Unknown'}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* 30-bar Heartbeat Strip */}
-                            <div className="mini-hb-row" role="img" aria-label={`${recentHbs.filter((h: any) => h.status === 'up').length} of ${recentHbs.length || 20} checks OK`}>
-                              {recentHbs.length > 0
-                                ? recentHbs.map((hb: any, i: number) => (
-                                    <div key={i} className={`mini-hb-bar ${hb.status || 'unknown'}`} />
-                                  ))
-                                : Array(20).fill(null).map((_, i) => (
-                                    <div key={i} className="mini-hb-bar unknown" />
-                                  ))
-                              }
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                </div>
-              </div>
+              <li key={p.slug}>
+                <a href={`/status/${encodeURIComponent(p.slug)}`}>
+                  <StateIcon state={state} size={24} />
+                  <span><strong>{p.name}</strong>{p.description ? <small>{p.description}</small> : null}</span>
+                  <span className="status-index-state">{sentence}</span>
+                </a>
+              </li>
             );
           })}
-        </div>
-
-      </div>
-    </main>
+        </ul>
+      ) : <p className="fleet-empty">There are no public status pages.</p>}
+    </Shell>
   );
 };
 

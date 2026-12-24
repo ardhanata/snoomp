@@ -29,3 +29,14 @@ export const formatDate = formatter({ ...DAY, year: 'numeric' });
 export const formatTime = formatter(TIME);
 /** 15:26:08 */
 export const formatTimeWithSeconds = formatter({ ...TIME, second: '2-digit' });
+
+/** 45 s, 32 min, 5 h 12 min, 3 days */
+export const formatDuration = (ms: number) => {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  return `${Math.floor(hours / 24)} days`;
+};

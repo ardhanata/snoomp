@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models.status_page import StatusPage
 from app.models.target import Target, normalize_tags
 from app.auth.security import require_viewer, require_editor, get_current_user
+from app.services import history
 from app.services.dashboard import recent_heartbeats, uptime_24h
 
 router = APIRouter(prefix="/api/status-pages", tags=["Status Pages"])
@@ -123,7 +124,7 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
             "type": target.type,
             "tags": normalize_tags(target.tags),
             # F10: host intentionally omitted — internal IPs must not leak to public pages
-            "status": latest.status if latest else "unknown",
+            "status": "paused" if not target.enabled else latest.status if latest else "unknown",
             "response_time_ms": latest.response_time_ms if latest else 0,
             "uptime_24h": uptime.get(target.id, 0.0),
             "recent_heartbeats": [
@@ -136,6 +137,50 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
         _public_cache.pop(old, None)
     _public_cache[key] = (now, monitors)
     return monitors
+
+
+#: Days of history on a public page, and days of the outage list.
+_HISTORY_DAYS = 90
+_OUTAGE_DAYS = 14
+
+
+def _public_history(monitor_ids: List[str], db: Session) -> dict:
+    """Availability per day and the outages. Only outages: a full disk is not news for the public."""
+    def load() -> dict:
+        now = datetime.datetime.utcnow()
+        today = (now + history.WIB).replace(hour=0, minute=0, second=0, microsecond=0) - history.WIB
+        start = today - datetime.timedelta(days=_HISTORY_DAYS - 1)
+        found = history.buckets(db, start, 86400, _HISTORY_DAYS, monitor_ids)
+        since = today - datetime.timedelta(days=_OUTAGE_DAYS - 1)
+        return {
+            "start": start.isoformat() + "Z",
+            "days": {
+                target: {
+                    "down": item["down"], "warn": item["warn"],
+                    "uptime": round((1 - item["failed"] / item["checks"]) * 100, 2),
+                } for target, item in found.items()
+            },
+            "outage_days": _OUTAGE_DAYS,
+            "outages": [p for p in history.problems(db, since, monitor_ids) if p["status"] == "down"],
+        }
+
+    return history.cached(("public", tuple(monitor_ids)), 60, load)
+
+
+@router.get("/public")
+def list_public_status_pages(db: Session = Depends(get_db)):
+    """The public pages and how many of their services have a problem. No authentication required."""
+    pages = db.query(StatusPage).filter_by(is_public=True).order_by(StatusPage.name).all()
+    result = []
+    for page in pages:
+        states = [m["status"] for m in _public_monitors(page.monitor_ids or [], db)]
+        result.append({
+            "name": page.name, "slug": page.slug, "description": page.description,
+            "services": len(states),
+            "down": states.count("down"),
+            "degraded": sum(1 for s in states if s in history.WARN),
+        })
+    return {"pages": result}
 
 
 @router.get("/public/{slug}")
@@ -153,5 +198,6 @@ def get_public_status_page(slug: str, db: Session = Depends(get_db)):
     return {
         "page": page.to_dict(),
         "monitors": monitors_data,
-        "generated_at": datetime.datetime.utcnow().isoformat(),
+        "history": _public_history(page.monitor_ids or [], db),
+        "generated_at": datetime.datetime.utcnow().isoformat() + "Z",
     }

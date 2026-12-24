@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **The Cockpit is a fleet dashboard.** It shows what is wrong now and for how long, and an availability timeline of 24 hours, 7 days or 30 days per system or site, in which problems with one cause line up. It also shows response times, the fullest hosts with their warning limits, and earlier problems. The filters of the sidebar apply to all of it.
+- **Public status pages** give one answer first, then up to 90 days of availability per service and the outages of the last 14 days. A monitor above a limit shows as degraded and no longer as an incident, and paused monitors are not shown. `/status` lists the public pages, or opens the page if there is only one.
+- **Checks are counted per hour** in the new table `heartbeat_hours`, kept for 400 days, so long periods do not read the heartbeats. The first start after the upgrade counts the existing ones.
 - **HCP access logs are read each day at 02:00 WIB**, for every enabled endpoint that uses a system account. If a read fails, Snoomp tries again at 03:00 and 04:00. If all fail, it sends one warning at 06:00. "Yesterday" and "today" are now the days in WIB; between 00:00 and 07:00 WIB the previous day was used.
 - **HCP access log data in Snoomp is kept for 90 days.** It was never deleted. The logs on HCP do not change.
 - **Texts in the interface** are shorter and use the rules of ASD-STE100 Simplified Technical English. One word has one meaning: "bucket" replaces "namespace". The HTTP step chart no longer shows its formula and engine.

@@ -1355,36 +1355,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   max-width: 280px;
 }
 
-/* Incidents feed */
-.incidents-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 220px;
-  overflow-y: auto;
-}
-/* NOTE: `.monitor-row` used to be declared here as well as in the sidebar
-   section further down. Nearly every property was overridden by the later
-   block, but `position: relative` and `contain-intrinsic-size` were not — they
-   survived purely by cascade accident. Both have been folded into the single
-   canonical rule under "SIDEBAR MONITOR ROWS". Do not re-add a
-   second block here. */
-.incident-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 12px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  transition: background var(--t-fast);
-}
-.incident-row:hover { background: var(--surface-raised); }
-.incident-name { font-weight: 600; }
-.incident-transition { color: var(--text-secondary); margin-left: 4px; }
-.incident-time { font-size: 12px; color: var(--text-muted); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-
 /* Error alert */
 .error-alert {
   border: 1px solid rgba(var(--down-rgb), 0.25);
@@ -2372,92 +2342,6 @@ dialog::backdrop {
 }
 
 /* Filter chips row */
-/* Homepage Drill-Down Rows */
-/* Both lists show monitors; both now navigate to them. */
-.outage-row,
-.infra-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  width: 100%;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  transition: background-color var(--t-fast), border-color var(--t-fast);
-}
-.outage-row {
-  min-height: 68px;
-  padding: 12px var(--space-3);
-  background: var(--color-down-glow);
-  border: 1px solid var(--color-down);
-  border-radius: var(--radius-sm);
-}
-.outage-row:hover {
-  border-color: var(--color-down);
-  background: var(--color-down-glow);
-  filter: brightness(1.25);
-  box-shadow: none;
-  transform: none;
-  opacity: 1;
-}
-.outage-row-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.outage-row-name {
-  font-weight: 600; font-size: 14px; color: var(--color-down);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.outage-row-host {
-  font-size: 12px; color: var(--text-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.outage-row-err {
-  font-size: 12px; font-weight: 600; color: var(--color-down);
-  text-align: right; max-width: 55%; overflow-wrap: anywhere;
-}
-/* Warning and high-latency variant for dashboard alert rows */
-.outage-row.warning {
-  background: var(--color-warning-glow);
-  border-color: var(--color-warning);
-}
-.outage-row.warning:hover {
-  border-color: var(--color-warning);
-  background: var(--color-warning-glow);
-}
-.outage-row.warning .outage-row-name,
-.outage-row.warning .outage-row-err {
-  color: var(--color-warning);
-}
-
-
-.infra-row {
-  min-height: 40px;
-  padding: 8px var(--space-2);
-  background: transparent;
-  border: 1px solid transparent;
-  border-bottom: 1px solid var(--surface-sunken);
-  border-radius: var(--radius-sm);
-}
-.infra-row:hover {
-  background: var(--surface-hover);
-  border-color: var(--border);
-  box-shadow: none;
-  transform: none;
-  opacity: 1;
-}
-.infra-row-main { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.infra-row-name {
-  font-size: 14px; font-weight: 500; color: var(--text-primary);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.infra-row-stats { display: flex; gap: var(--space-3); align-items: center; flex-shrink: 0; }
-.infra-row-ms {
-  font-size: 12px; font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums; color: var(--text-secondary);
-}
-.infra-row-uptime {
-  font-size: 12px; font-weight: 700; font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
 
 /* Executive Dashboard */
 /* No own height or overflow: the page is the scroll container. */
@@ -3010,8 +2894,6 @@ dialog::backdrop {
   * { scrollbar-width: none !important; }
 
   /* Long lists should break across sheets rather than be cut at the fold. */
-  .incidents-list > *,
-  .incident-row,
   .monitor-row { break-inside: avoid; }
   /* `width: 100%` here was the cause of Chrome shrinking sheets to ~56%.
      In print the containing block is not the page box, so 100% resolved

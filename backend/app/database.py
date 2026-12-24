@@ -187,6 +187,7 @@ def init_db():
     from app.models.metrics import SystemMetrics
     from app.models.heartbeat import Heartbeat
     from app.models.incident import Incident
+    from app.models.heartbeat_hour import HeartbeatHour  # noqa: F401
     from app.models.setting import Setting
     from app.models.notification import Notification
     from app.models.hcp import HcpTenant

@@ -157,6 +157,19 @@ def start_scheduler() -> BackgroundScheduler:
     )
     logger.info("Scheduled retention purge every hour")
 
+    # Checks per hour, for the history of the Cockpit and the status pages
+    from app.services import history
+    scheduler.add_job(
+        func=history.update_hours_job,
+        trigger=IntervalTrigger(minutes=5),
+        id="heartbeat_hours",
+        replace_existing=True,
+        max_instances=1,
+        misfire_grace_time=300,
+        coalesce=True,
+        next_run_time=_dt.datetime.now() + _dt.timedelta(seconds=20),
+    )
+
     # HCP Node Metrics Polling (every 60s)
     scheduler.add_job(
         func=_poll_all_hcp_nodes,

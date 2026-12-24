@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, startTransition, useMe
 
 import './styles/dashboard.css';
 import './styles/toast.css';
-import PublicStatusPage from './components/PublicStatusPage';
+import FleetDashboard from './components/FleetDashboard';
 import Dialog from './components/Dialog';
 import { ConfirmDialog, confirmAction } from './components/ConfirmDialog';
 import { Meter, ResourceMeter, percentText } from './components/ResourceMeter';
@@ -55,6 +55,10 @@ import { formatDateTime } from './utils/time';
 import { HCP_PARAMS } from './utils/urlState';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, mergeTags, removeTags, SITE_TAGS, isSiteTag } from './utils/tags';
 
+const PublicStatusPage = React.lazy(() => import('./components/PublicStatusPage'));
+const PublicStatusIndex = React.lazy(() => import('./components/PublicStatusPage').then(m => ({ default: m.PublicStatusIndex })));
+/** /status and /status/<name> need no account. */
+const isStatusPath = () => /^\/status(\/|$)/.test(window.location.pathname);
 const MonitorModal = React.lazy(() => import('./components/MonitorModal'));
 const BatchEditModal = React.lazy(() => import('./components/BatchEditModal'));
 const UserPreferencesModal = React.lazy(() => import('./components/UserPreferencesModal'));
@@ -194,8 +198,6 @@ function usePrintSurface() {
   }, []);
 }
 
-/** Hoisted: constructing an Intl formatter per render is not free. */
-const numberFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
 /** Selectable buckets in the sidebar stats strip. */
 const STATUS_FILTERS = ['up', 'down', 'warn'] as const;
@@ -448,7 +450,6 @@ function App() {
   const [dbActiveTab, setDbActiveTab] = useState<'slow_queries' | 'tables' | 'tablespaces'>(
     (searchParams.get('dbTab') as any) || 'slow_queries'
   );
-  const [incidents, setIncidents] = useState<any[]>([]);
   const [slaTrend, setSlaTrend] = useState<SlaTrend | null>(null);
   const [slaTrendLoading, setSlaTrendLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState(searchParams.get('q') || '');
@@ -598,7 +599,7 @@ function App() {
   // throttles history.replaceState to ~100 calls per 30s before throwing.
   useEffect(() => {
     if (initialLoading) return;
-    if (window.location.pathname.startsWith('/status/')) return;
+    if (isStatusPath()) return;
 
     // Another view or monitor is a step for the Back button; a filter is not.
     const place = `${view}/${selectedMonitor?.id ?? ''}`;
@@ -895,16 +896,12 @@ function App() {
     return false;
   };
 
-  const fetchStatsAndIncidents = async () => {
+  const fetchStats = async () => {
     if (!token) return;
     try {
-      const [sRes, iRes] = await Promise.all([
-        fetch(`${API_URL}/api/dashboard/stats`, { headers: authHeaders() }),
-        fetch(`${API_URL}/api/dashboard/incidents?limit=15`, { headers: authHeaders() }),
-      ]);
-      if (sRes.status === 401 || iRes.status === 401) { handleLogout(); return; }
-      if (sRes.ok) setStats(await sRes.json());
-      if (iRes.ok) setIncidents(await iRes.json());
+      const res = await fetch(`${API_URL}/api/dashboard/stats`, { headers: authHeaders() });
+      if (res.status === 401) { handleLogout(); return; }
+      if (res.ok) setStats(await res.json());
     } catch { }
   };
 
@@ -991,7 +988,7 @@ function App() {
     statsDebounceRef.current = setTimeout(() => {
       statsDebounceRef.current = null;
       lastStatsFetchRef.current = Date.now();
-      fetchStatsAndIncidents();
+      fetchStats();
     }, wait);
   };
 
@@ -999,7 +996,7 @@ function App() {
   useEffect(() => {
     if (!token) return;
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') fetchStatsAndIncidents();
+      if (document.visibilityState === 'visible') fetchStats();
     }, 60000);
     return () => clearInterval(timer);
   }, [token]); // eslint-disable-line
@@ -1008,7 +1005,7 @@ function App() {
     fetchVersion();
     if (!token) return;
     fetchMonitorsDirectly();
-    fetchStatsAndIncidents();
+    fetchStats();
     fetchStatusPages();
 
     let isMounted = true;
@@ -1286,7 +1283,7 @@ function App() {
       setIsModalOpen(false);
       setEditingMonitor(null);
       fetchMonitorsDirectly();
-      fetchStatsAndIncidents();
+      fetchStats();
       return;
     }
     try {
@@ -1294,7 +1291,7 @@ function App() {
       const method = editingMonitor ? 'PUT' : 'POST';
       const url = editingMonitor ? `${API_URL}/api/targets/${encodeURIComponent(editingMonitor.id)}` : `${API_URL}/api/targets`;
       const res = await fetch(url, { method, headers: h, body: JSON.stringify(data) });
-      if (res.ok) { setIsModalOpen(false); setEditingMonitor(null); fetchStatsAndIncidents(); }
+      if (res.ok) { setIsModalOpen(false); setEditingMonitor(null); fetchStats(); }
       else { await handleApiResponseError(res, 'The monitor is not saved.'); }
     } catch { showToast('The monitor is not saved.'); }
   };
@@ -1304,7 +1301,7 @@ function App() {
       const h = { 'Content-Type': 'application/json', ...authHeaders() };
       const p = { name: m.name, type: m.type, host: m.host, port: m.port, path: m.path, check_interval: m.check_interval, enabled: !m.enabled, tags: m.tags, config_json: m.config_json };
       const res = await fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: h, body: JSON.stringify(p) });
-      if (res.ok) fetchStatsAndIncidents();
+      if (res.ok) fetchStats();
       else if (res.status === 401) handleLogout();
     } catch { }
   };
@@ -1318,7 +1315,7 @@ function App() {
     }))) return;
     try {
       const res = await fetch(`${API_URL}/api/targets/${encodeURIComponent(id)}`, { method: 'DELETE', headers: authHeaders() });
-      if (res.ok) { setSelectedMonitor(null); fetchStatsAndIncidents(); }
+      if (res.ok) { setSelectedMonitor(null); fetchStats(); }
       else if (res.status === 401) handleLogout();
     } catch { }
   };
@@ -1635,53 +1632,16 @@ function App() {
     setStatusFilter(null);
   };
 
-  const downCount = (stats.status_summary?.down || 0) + (stats.status_summary?.critical || 0);
-  const warnCount = (stats.status_summary?.warning || 0);
 
-  const homeStats = useMemo(() => {
-    const outages: any[] = [];
-    let enabled = 0;
-    let uptimeSum = 0;
-    let uptimeCount = 0;
-    let latencySum = 0;
-    let latencyCount = 0;
-    let slowCount = 0;
-
-    for (const m of filteredMonitors) {
-      if (m.enabled) {
-        enabled++;
-        uptimeSum += m.uptime_24h ?? 100;
-        uptimeCount++;
-      }
-      const isSlow = m.response_time_ms != null && m.response_time_ms >= 1000;
-      if (isSlow) slowCount++;
-      if (m.status === 'down' || m.status === 'critical' || m.status === 'warning' || isSlow) {
-        outages.push(m);
-      }
-      if (m.response_time_ms > 0) {
-        latencySum += m.response_time_ms;
-        latencyCount++;
-      }
-    }
-
-    return {
-      outages,
-      enabled,
-      paused: filteredMonitors.length - enabled,
-      avgUptime: uptimeCount > 0 ? uptimeSum / uptimeCount : 100,
-      avgLatency: latencyCount > 0 ? latencySum / latencyCount : 0,
-      slowCount,
-    };
-  }, [filteredMonitors]);
+  const openMonitor = useCallback((m: any) => { setSelectedMonitor(m); setView('dashboard'); }, []);
   const sm = selectedMonitor;
   const isHostMetricType = sm && ['snmp', 'ssh', 'push'].includes(sm.type?.toLowerCase());
   const isDatabaseType = sm && ['db', 'mongodb', 'redis'].includes(sm.type?.toLowerCase());
 
   // Routing override for public status pages
-  const pathname = window.location.pathname;
-  if (pathname.startsWith('/status/')) {
-    const slug = pathname.replace('/status/', '');
-    return <PublicStatusPage slug={slug} />;
+  if (isStatusPath()) {
+    const slug = decodeURIComponent(window.location.pathname.split('/')[2] ?? '');
+    return <React.Suspense fallback={null}>{slug ? <PublicStatusPage slug={slug} /> : <PublicStatusIndex />}</React.Suspense>;
   }
 
   // Redesigned Sign-in screen (Calm, Left-Aligned, 60-Block Reactive Strip)
@@ -3698,224 +3658,14 @@ curl -X POST -H "Content-Type: application/json" \\
                 </div>
               </div>
             ) : (
-              <div className="anim-fade-in" style={{ padding: '24px' }}>
-                {/* Executive Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border)', paddingBottom: '16px' }}>
-                  <div>
-                    <h1 style={{ fontSize: '28px', fontWeight: 700, fontFamily: 'var(--font-header)', letterSpacing: '-0.02em', margin: 0 }}>
-                      Cockpit
-                    </h1>
-                    <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                      Status of all monitors. Select a monitor to see its details.
-                    </p>
-                  </div>
-                  <button
-                    className="secondary"
-                    disabled={downloadingPdf === 'fleet'}
-                    onClick={() => getPdf('/api/reports/fleet.pdf', 'fleet')}
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                  >
-                    <FileText size={16} /> {downloadingPdf === 'fleet' ? 'Building PDF…' : 'Download PDF'}
-                  </button>
-                </div>
-
-                {/* Status Alert Banner */}
-                {(() => {
-                  const hasDown = downCount > 0;
-                  const hasWarn = !hasDown && (warnCount > 0 || homeStats.slowCount > 0);
-                  const bannerBg = hasDown ? 'rgba(var(--down-rgb), 0.1)' : (hasWarn ? 'var(--color-warning-glow)' : 'rgba(var(--up-rgb), 0.1)');
-                  const bannerBorder = hasDown ? '1px solid rgba(var(--down-rgb), 0.25)' : (hasWarn ? '1px solid var(--color-warning)' : '1px solid rgba(var(--up-rgb), 0.25)');
-                  const dotColor = hasDown ? 'var(--color-down)' : (hasWarn ? 'var(--color-warning)' : 'var(--color-up)');
-                  const dotGlow = hasDown ? '0 0 8px var(--color-down)' : (hasWarn ? '0 0 8px var(--color-warning)' : '0 0 8px var(--color-up-glow)');
-                  const title = hasDown
-                    ? plural(downCount, 'active incident')
-                    : (hasWarn ? plural(warnCount || homeStats.slowCount, 'warning') : 'All Systems Operational');
-                  const desc = hasDown
-                    ? 'Snoomp cannot connect to these monitors, or they show errors.'
-                    : (hasWarn
-                      ? 'A monitor is slow (1 second or more) or above a resource limit.'
-                      : 'All monitors operate correctly.');
-
-                  return (
-                    <div style={{
-                      background: bannerBg,
-                      border: bannerBorder,
-                      borderRadius: 'var(--radius-md)',
-                      padding: '16px 20px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      marginBottom: '20px'
-                    }}>
-                      <div style={{
-                        width: '12px', height: '12px', borderRadius: '50%',
-                        background: dotColor,
-                        boxShadow: dotGlow,
-                        animation: 'ripple 2s infinite'
-                      }} />
-                      <div>
-                        <h2 style={{ margin: 0, fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
-                          {title}
-                        </h2>
-                        <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                          {desc}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {/* KPI cards grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '16px', marginBottom: '24px' }}>
-                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-up)' }} />
-                      Uptime, last 24 hours
-                    </span>
-                    <div style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '8px', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.5px' }}>
-                      {homeStats.avgUptime.toFixed(2)}%
-                    </div>
-                  </div>
-
-                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--text-muted)' }} />
-                      Monitored hosts
-                    </span>
-                    <div style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '8px', fontFamily: 'var(--font-mono)', letterSpacing: '-0.5px' }}>
-                      {filteredMonitors.length}
-                    </div>
-                    <span className="radial-sub" style={{ textAlign: 'left' }}>{homeStats.enabled} enabled / {homeStats.paused} paused</span>
-                  </div>
-
-                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{
-                        width: 8, height: 8, borderRadius: '50%',
-                        background: downCount > 0 ? 'var(--color-down)' : ((warnCount > 0 || homeStats.slowCount > 0) ? 'var(--color-warning)' : 'var(--text-muted)')
-                      }} />
-                      Open alerts
-                    </span>
-                    <div style={{
-                      fontSize: '28px', fontWeight: 600,
-                      color: downCount > 0 ? 'var(--color-down)' : ((warnCount > 0 || homeStats.slowCount > 0) ? 'var(--color-warning)' : 'var(--text-primary)'),
-                      marginTop: '8px', fontFamily: 'var(--font-mono)', letterSpacing: '-0.5px'
-                    }}>
-                      {downCount > 0 ? downCount : (warnCount || homeStats.slowCount)}
-                    </div>
-                    <span className="radial-sub" style={{ textAlign: 'left' }}>
-                      {downCount > 0
-                        ? 'Monitors that are down'
-                        : ((warnCount > 0 || homeStats.slowCount > 0) ? 'Monitors that are above a limit' : 'No service disruptions')}
-                    </span>
-                  </div>
-
-                  <div className="metric-card" style={{ padding: '20px', alignItems: 'flex-start', textAlign: 'left' }}>
-                    <span className="metric-label" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-warning)' }} />
-                      Average response
-                    </span>
-                    <div style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text-primary)', marginTop: '8px', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', letterSpacing: '-0.5px' }}>
-                      {numberFmt.format(homeStats.avgLatency)} ms
-                    </div>
-                  </div>
-                </div>
-
-                {/* Outages & Hosts Overview Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '20px', marginBottom: '24px' }}>
-                  {/* Active Incidents / Outages */}
-                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
-                    <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.01em' }}>Outages and alerts</h3>
-                    {homeStats.outages.length === 0 ? (
-                      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                        No outages or alerts.
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        {homeStats.outages.map(m => {
-                          const isWarn = m.status === 'warning' || (m.status !== 'down' && m.status !== 'critical' && m.response_time_ms >= 1000);
-                          const errText = m.error || (m.response_time_ms >= 1000 ? `High Latency (${numberFmt.format(m.response_time_ms)} ms)` : 'Threshold Exceeded');
-                          const timing = m.metrics?.timing;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              className={`outage-row ${isWarn ? 'warning' : ''}`}
-                              onClick={() => { setSelectedMonitor(m); setView('dashboard'); }}
-                              title={errText}
-                            >
-                              <span className="outage-row-main">
-                                <span className="outage-row-name">{m.name}<span className="sr-only">, status {m.status || 'alert'}</span></span>
-                                <span className="outage-row-host">
-                                  {m.host} ({m.type.toUpperCase()})
-                                  {timing && (
-                                    <span style={{ marginLeft: '8px', color: 'var(--color-warning)', fontWeight: 500 }}>
-                                      · Connect: {timing.connect_ms}ms, Exec: {timing.exec_ms}ms ({timing.bottleneck})
-                                    </span>
-                                  )}
-                                </span>
-                              </span>
-                              <span className="outage-row-err">{errText}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Monitors Table */}
-                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
-                    <h3 style={{ margin: '0 0 12px', fontSize: '20px', fontWeight: 600, letterSpacing: '-0.01em' }}>Infrastructure overview</h3>
-                    <div style={{ maxHeight: '200px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      {filteredMonitors.map(m => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className="infra-row"
-                          onClick={() => { setSelectedMonitor(m); setView('dashboard'); }}
-                        >
-                          <span className="infra-row-main">
-                            <span className={`status-dot ${m.status || 'off'}`} style={{ width: '8px', height: '8px' }} />
-                            <span className="infra-row-name">{m.name}<span className="sr-only">, status {m.status || 'unknown'}</span></span>
-                          </span>
-                          <span className="infra-row-stats">
-                            <span
-                              className="infra-row-ms"
-                              style={m.response_time_ms >= 1000 ? { color: 'var(--color-warning)', fontWeight: 600 } : undefined}
-                            >
-                              {m.response_time_ms > 0 ? `${numberFmt.format(m.response_time_ms)} ms` : 'n/a'}
-                            </span>
-                            <span
-                              className="infra-row-uptime"
-                              style={{ color: m.status === 'up' ? 'var(--color-up)' : 'var(--color-down)' }}
-                            >
-                              {m.uptime_24h ? `${m.uptime_24h.toFixed(1)}%` : 'n/a'}
-                            </span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Recent Incidents list */}
-                {incidents.length > 0 && (
-                  <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '20px' }}>
-                    <div className="section-title" style={{ marginBottom: '12px' }}>Recent incidents</div>
-                    <div className="incidents-list" style={{ maxHeight: '200px', overflowY: 'auto' }}>
-                      {incidents.map((inc: any) => (
-                        <div key={inc.id} className="incident-row" style={{ padding: '8px 4px' }}>
-                          <div>
-                            <span className="incident-name" style={{ color: inc.to_status === 'up' ? 'var(--color-up)' : 'var(--color-down)' }}>{inc.target_name}</span>
-                            <span className="incident-transition"> {inc.from_status.toUpperCase()} → {inc.to_status.toUpperCase()}</span>
-                          </div>
-                          <span className="incident-time">{formatDateTime(inc.started_at)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <FleetDashboard
+                monitors={filteredMonitors}
+                token={token}
+                apiUrl={API_URL}
+                onSelect={openMonitor}
+                onDownload={() => getPdf('/api/reports/fleet.pdf', 'fleet')}
+                downloading={downloadingPdf === 'fleet'}
+              />
             )}
           </main>
         </div>

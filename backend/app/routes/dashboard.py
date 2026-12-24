@@ -15,8 +15,8 @@ from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
-from app.services import watchdog
-from app.services.dashboard import recent_heartbeats
+from app.services import history, watchdog
+from app.services.dashboard import latest_resources, recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
 from app.services.utilization_report import get_target_utilization_report
@@ -430,6 +430,28 @@ def get_target_utilization_report_endpoint(target_id: str, hours: int = 168, db:
     Provides CPU, Memory, Disk, Database, and saturation statistics.
     """
     return get_target_utilization_report(target_id=target_id, hours=hours, db=db)
+
+
+@router.get("/fleet", dependencies=[Depends(require_viewer)])
+def get_fleet(hours: int = 24, db: Session = Depends(get_db)):
+    """Availability, response times, problems and resource use of every monitor, for the Cockpit."""
+    if hours not in history.PERIODS:
+        raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
+
+    def load() -> Dict[str, Any]:
+        now = datetime.datetime.utcnow()
+        start, seconds, count = history.period_start(hours, now)
+        return {
+            "hours": hours,
+            "start": start.isoformat() + "Z",
+            "bucket_seconds": seconds,
+            "bucket_count": count,
+            "monitors": history.buckets(db, start, seconds, count, from_heartbeats=hours == 24),
+            "problems": history.problems(db, start),
+            "resources": latest_resources(db),
+        }
+
+    return history.cached(("fleet", hours), 45, load)
 
 
 @router.get("/incidents", dependencies=[Depends(require_viewer)])

@@ -81,3 +81,9 @@ export const removeTags = (
   const toRemove = new Set(normalizeTags(tagsToRemove));
   return normalizeTags(tags).filter(t => !toRemove.has(t));
 };
+
+const ENV_TAGS = ['prod', 'production', 'staging', 'stag', 'dev', 'development', 'test', 'uat'];
+
+/** The system or application a monitor belongs to: its first tag that is not a site or an environment. */
+export const systemOf = (tags: any): string | null =>
+  normalizeTags(tags).find(t => !isSiteTag(t) && !ENV_TAGS.includes(t)) ?? null;
