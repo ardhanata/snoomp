@@ -17,12 +17,44 @@ import {
   Info,
   FileText,
   Pulse,
-  ArrowSquareOut
+  ArrowSquareOut,
+  Buildings,
+  Gauge,
 } from '@phosphor-icons/react';
 import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
 import { HcpDataStreamDashboard } from './HcpDataStreamDashboard';
 import { copyToClipboard } from '../utils/clipboard';
+
+/** Warning starts at the soft quota, critical at 95%. Both are over the limit. */
+const isOverLimit = (status?: string) => status === 'warning' || status === 'critical';
+const overLimit = (summary?: { warning_count?: number; critical_count?: number }) =>
+  (summary?.warning_count || 0) + (summary?.critical_count || 0);
+
+const formatDuration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+
+const formatShare = (percent: number) => (percent > 0 && percent < 0.01 ? '<0.01%' : `${percent}%`);
+
+/** Used of a limit with a bar. Without a limit there is nothing to draw, so it says why. */
+const UsageCell = ({ used, limit, percent, noLimit, color }: {
+  used?: string; limit?: string; percent: number | null; noLimit: string; color: string;
+}) => (
+  <>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '12px', marginBottom: '4px', fontSize: '12px', fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
+        {used}{percent !== null && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}> / {limit}</span>}
+      </span>
+      <span style={{ whiteSpace: 'nowrap', fontWeight: percent === null ? 400 : 600, color: percent === null ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+        {percent === null ? noLimit : formatShare(percent)}
+      </span>
+    </div>
+    {percent !== null && (
+      <div style={{ height: '4px', background: 'var(--track)', borderRadius: '4px', overflow: 'hidden' }}>
+        <div style={{ width: `${Math.min(100, percent)}%`, minWidth: percent > 0 ? '4px' : 0, height: '100%', background: color, borderRadius: '4px' }} />
+      </div>
+    )}
+  </>
+);
 
 interface HcpStorageDashboardProps {
   token: string | null;
@@ -48,7 +80,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'warning' | 'critical' | 'ok'>('all');
   const [selectedSubTenantFilter, setSelectedSubTenantFilter] = useState<string>('all');
   const [clusterTab, setClusterTab] = useState<'tenants' | 'namespaces'>('tenants');
-  const [sortField, setSortField] = useState<'used' | 'name' | 'quota' | 'objects' | 'tenant'>('used');
+  const [sortField, setSortField] = useState<'used' | 'name' | 'quota' | 'share' | 'objects' | 'tenant'>('used');
   const [sortAsc, setSortAsc] = useState(false);
   const [copiedNamespace, setCopiedNamespace] = useState<string | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -187,7 +219,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       .filter(ns => {
         const matchSearch = ns.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
           (ns.tenant_name && ns.tenant_name.toLowerCase().includes(searchTerm.toLowerCase()));
-        const matchStatus = statusFilter === 'all' || ns.status === statusFilter;
+        const matchStatus = statusFilter === 'all' || (statusFilter === 'warning' ? isOverLimit(ns.status) : ns.status === statusFilter);
         const matchSubTenant = selectedSubTenantFilter === 'all' || ns.tenant_name === selectedSubTenantFilter;
         return matchSearch && matchStatus && matchSubTenant;
       })
@@ -201,6 +233,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           diff = (a.tenant_name || '').localeCompare(b.tenant_name || '');
         } else if (sortField === 'quota') {
           diff = (a.used_percent || 0) - (b.used_percent || 0);
+        } else if (sortField === 'share') {
+          diff = (a.tenant_used_percent ?? -1) - (b.tenant_used_percent ?? -1);
         } else if (sortField === 'objects') {
           diff = (a.object_count || 0) - (b.object_count || 0);
         }
@@ -212,7 +246,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     return rawTenantsList
       .filter(t => {
         const matchSearch = t.name.toLowerCase().includes(searchTerm.toLowerCase());
-        const isWarning = t.status === 'warning' || Boolean(t.warning_namespaces_count && t.warning_namespaces_count > 0);
+        const isWarning = isOverLimit(t.status) || Boolean(t.warning_namespaces_count && t.warning_namespaces_count > 0);
         const matchStatus = statusFilter === 'all'
           ? true
           : statusFilter === 'warning'
@@ -235,7 +269,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       });
   }, [rawTenantsList, searchTerm, statusFilter, sortField, sortAsc]);
 
-  const toggleSort = (field: 'used' | 'name' | 'quota' | 'objects' | 'tenant') => {
+  const toggleSort = (field: 'used' | 'name' | 'quota' | 'share' | 'objects' | 'tenant') => {
     if (sortField === field) {
       setSortAsc(!sortAsc);
     } else {
@@ -574,7 +608,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   {isCluster ? 'Cluster Tenant Count' : 'Quota Thresholds'}
                 </span>
                 <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
-                  <Warning size={20} aria-hidden="true" />
+                  {isCluster ? <Buildings size={20} aria-hidden="true" /> : <Gauge size={20} aria-hidden="true" />}
                 </div>
               </div>
               <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)', marginBottom: '4px' }}>
@@ -584,9 +618,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 </span>
               </div>
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                {activeTenant?.metrics?.namespaces_summary?.warning_count > 0 ? (
+                {overLimit(activeTenant?.metrics?.namespaces_summary) > 0 ? (
                   <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>
-                    ⚠ {activeTenant.metrics.namespaces_summary.warning_count} namespace(s) exceeding soft quota threshold
+                    ⚠ {overLimit(activeTenant?.metrics?.namespaces_summary)} namespace(s) exceeding soft quota threshold
                   </span>
                 ) : (
                   <span style={{ color: 'var(--color-up)', fontWeight: 500 }}>
@@ -630,17 +664,17 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px', wordBreak: 'break-all' }}>
                 {activeTenant?.host}:{activeTenant?.port}
               </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', fontSize: '12px', color: 'var(--text-muted)' }}>
                   <span>
                     {isCluster ? (
-                      <strong style={{ color: 'var(--color-up)' }}>All Tenants (Cluster Admin)</strong>
+                      'Cluster admin, all tenants'
                     ) : (
                       <>Tenant: <strong>{activeTenant?.tenant_name}</strong></>
                     )}
                   </span>
                   {activeTenant?.last_response_time_ms != null && (
-                    <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--color-up)' }}>
-                      • {activeTenant.last_response_time_ms}ms
+                    <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                      Last sync took {formatDuration(activeTenant.last_response_time_ms)}
                     </span>
                   )}
                   {activeTenant?.site && (
@@ -914,7 +948,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'warning' ? 'all' : 'warning')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-warning)' }}
                         >
-                          Warnings ({activeTenant?.metrics?.tenants_summary?.warning_count || 0})
+                          Warnings ({overLimit(activeTenant?.metrics?.tenants_summary)})
                         </button>
                         <button
                           type="button"
@@ -1203,7 +1237,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'warning' ? 'all' : 'warning')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-warning)' }}
                         >
-                          Warnings ({activeTenant?.metrics?.namespaces_summary?.warning_count || 0})
+                          Warnings ({overLimit(activeTenant?.metrics?.namespaces_summary)})
                         </button>
                         <button
                           type="button"
@@ -1248,6 +1282,12 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                             <th style={{ padding: '8px 12px', cursor: 'pointer', minWidth: '180px' }} onClick={() => toggleSort('quota')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <span>Storage &amp; Quota</span>
+                                <ArrowsDownUp size={12} aria-hidden="true" />
+                              </div>
+                            </th>
+                            <th style={{ padding: '8px 12px', cursor: 'pointer', minWidth: '180px' }} onClick={() => toggleSort('share')}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <span>Share of Tenant Quota</span>
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
@@ -1296,24 +1336,22 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                   </div>
                                 </td>
                                 <td style={{ padding: '12px' }}>
-                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '4px', fontSize: '12px' }}>
-                                    <span style={{ fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
-                                      {ns.storage_used_formatted} <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>/ {ns.hard_quota_formatted}</span>
-                                    </span>
-                                    <span style={{ fontSize: '12px', fontWeight: 600, color: statusColor, fontVariantNumeric: 'tabular-nums' }}>
-                                      {ns.used_percent ?? 0}%
-                                    </span>
-                                  </div>
-                                  <div style={{ width: '100%', height: '4px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden' }}>
-                                    <div
-                                      style={{
-                                        width: `${Math.min(100, ns.used_percent || 0)}%`,
-                                        height: '100%',
-                                        background: statusColor,
-                                        borderRadius: '4px'
-                                      }}
-                                    />
-                                  </div>
+                                  <UsageCell
+                                    used={ns.storage_used_formatted}
+                                    limit={ns.hard_quota_formatted}
+                                    percent={ns.hard_quota_bytes ? ns.used_percent ?? 0 : null}
+                                    noLimit="No bucket quota"
+                                    color={statusColor}
+                                  />
+                                </td>
+                                <td style={{ padding: '12px' }}>
+                                  <UsageCell
+                                    used={ns.storage_used_formatted}
+                                    limit={ns.tenant_quota_formatted}
+                                    percent={ns.tenant_used_percent ?? null}
+                                    noLimit={ns.tenant_quota_formatted ? 'Tenant has no quota' : 'Available after the next sync'}
+                                    color="var(--logo-sky)"
+                                  />
                                 </td>
                                 <td style={{ padding: '12px', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                                   {(ns?.object_count ?? 0).toLocaleString()}

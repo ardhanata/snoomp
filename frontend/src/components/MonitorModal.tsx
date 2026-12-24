@@ -573,7 +573,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               flexDirection: 'column',
               gap: '8px'
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
                   Bulk Import {type.toUpperCase()} Monitors via CSV
                 </span>
@@ -581,7 +581,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   <button
                     type="button"
                     className="secondary"
-                    style={{ fontSize: '12px', padding: '4px 12px', background: 'rgba(var(--accent-rgb), 0.1)', color: 'var(--accent-text)', border: '1px solid rgba(var(--accent-rgb), 0.2)' }}
+                    style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
                     onClick={handleDownloadSampleCsv}
                   >
                     Download Template
@@ -590,7 +590,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     <button
                       type="button"
                       className="secondary"
-                      style={{ fontSize: '12px', padding: '4px 12px', background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--down)', border: '1px solid rgba(var(--down-rgb), 0.3)' }}
+                      style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '8px', whiteSpace: 'nowrap', background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--down)', border: '1px solid rgba(var(--down-rgb), 0.3)' }}
                       onClick={handleClearCsv}
                     >
                       ✕ Clear CSV
@@ -599,7 +599,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     <button
                       type="button"
                       className="secondary"
-                      style={{ fontSize: '12px', padding: '4px 12px' }}
+                      style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
                       onClick={() => csvFileRef.current?.click()}
                       disabled={csvImporting}
                     >
@@ -935,10 +935,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
           <div className="form-row">
             <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor="monitor-tags" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'baseline' }}>
-                <span>Tags (System Group &amp; Environment)</span>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 'normal', marginLeft: 'auto' }}>Comma separated</span>
-              </label>
+              <label htmlFor="monitor-tags">Tags (comma separated)</label>
               <input 
                 id="monitor-tags"
                 type="text" 

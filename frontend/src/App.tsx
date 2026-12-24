@@ -16,6 +16,7 @@ import {
   Pause,
   Play,
   DotsThreeVertical,
+  CheckSquare,
   Check,
   Copy,
   FileText,
@@ -473,7 +474,7 @@ function App() {
     });
   };
 
-  const [isBatchMode] = useState(false);
+  const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedMonitorIds, setSelectedMonitorIds] = useState<string[]>([]);
   const [isBatchEditModalOpen, setIsBatchEditModalOpen] = useState(false);
 
@@ -1478,6 +1479,8 @@ function App() {
       });
     }), 'update');
     setIsBatchEditModalOpen(false);
+    setSelectedMonitorIds([]);
+    setIsBatchMode(false);
   };
 
   const handleBatchToggleEnabled = async () => {
@@ -1564,6 +1567,9 @@ function App() {
       sidebarCounts: counts
     };
   }, [safeMonitors, searchTerm, selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter]);
+
+  const allShownSelected = filteredMonitors.length > 0 && filteredMonitors.every((m: any) => selectedMonitorIds.includes(m.id));
+  const selectedAllEnabled = safeMonitors.filter(m => selectedMonitorIds.includes(m.id)).every(m => m.enabled);
 
   /** True when anything is narrowing the sidebar list. */
   const isListFiltered = Boolean(searchTerm || selectedGroupTag || selectedEnvTag || selectedSiteTag || statusFilter);
@@ -2409,6 +2415,25 @@ function App() {
                 )}
               </div>
 
+              {/* Number of monitors shown, and the switch to select several */}
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 var(--sidebar-gutter)', minHeight: '28px' }}>
+                <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                  {filteredMonitors.length} {filteredMonitors.length === 1 ? 'monitor' : 'monitors'}
+                </span>
+                {role !== 'viewer' && filteredMonitors.length > 0 && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-pressed={isBatchMode}
+                    title={isBatchMode ? 'Stop selecting' : 'Select several monitors to edit, pause or delete'}
+                    onClick={() => { setIsBatchMode(!isBatchMode); setSelectedMonitorIds([]); }}
+                    style={{ fontSize: '12px', padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <CheckSquare size={16} aria-hidden="true" /> {isBatchMode ? 'Cancel' : 'Select'}
+                  </button>
+                )}
+              </div>
+
               {/* Batch Action Bar */}
               {isBatchMode && (
                 <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--accent-glow)', padding: '12px 12px', borderRadius: '12px', margin: '8px 12px 4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -2421,39 +2446,39 @@ function App() {
                       className="secondary"
                       style={{ fontSize: '12px', padding: '4px 8px' }}
                       onClick={() => {
-                        if (selectedMonitorIds.length === filteredMonitors.length && filteredMonitors.length > 0) {
+                        if (allShownSelected) {
                           setSelectedMonitorIds([]);
                         } else {
-                          setSelectedMonitorIds(filteredMonitors.map(m => m.id));
+                          setSelectedMonitorIds(prev => Array.from(new Set([...prev, ...filteredMonitors.map(m => m.id)])));
                         }
                       }}
                     >
-                      {selectedMonitorIds.length === filteredMonitors.length && filteredMonitors.length > 0 ? 'Deselect All' : 'Select All'}
+                      {allShownSelected ? 'Deselect All' : 'Select All'}
                     </button>
                   </div>
 
                   {selectedMonitorIds.length > 0 && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
                       <button
                         type="button"
                         onClick={() => setIsBatchEditModalOpen(true)}
                         style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--accent-dim)', color: 'var(--accent-text)', border: '1px solid var(--accent-glow)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                       >
-                        <PencilSimple size={12} /> Batch Edit
+                        <PencilSimple size={16} aria-hidden="true" /> Edit
                       </button>
                       <button
                         type="button"
                         onClick={handleBatchToggleEnabled}
                         style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--surface-raised)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                       >
-                        <Power size={12} /> Enable/Disable
+                        <Power size={16} aria-hidden="true" /> {selectedAllEnabled ? 'Pause' : 'Enable'}
                       </button>
                       <button
                         type="button"
                         onClick={handleBatchDelete}
-                        style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--color-down-glow)', color: 'var(--color-down)', border: '1px solid var(--border)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', gridColumn: 'span 2', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                        style={{ fontSize: '12px', padding: '8px 8px', background: 'var(--color-down-glow)', color: 'var(--color-down)', border: '1px solid var(--border)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
                       >
-                        <Trash size={12} /> Delete Selected ({selectedMonitorIds.length})
+                        <Trash size={16} aria-hidden="true" /> Delete
                       </button>
                     </div>
                   )}

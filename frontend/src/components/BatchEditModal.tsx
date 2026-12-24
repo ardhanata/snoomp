@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Stack, Tag, Clock, Power, ArrowsClockwise } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
@@ -81,6 +81,19 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
   };
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // The dialog stays mounted, so the last batch would otherwise be filled in for the next one.
+  useEffect(() => {
+    if (!isOpen) return;
+    setTagAction('keep');
+    setTagsStr('');
+    setCheckInterval('');
+    setEnabledState('keep');
+  }, [isOpen]);
+
+  // "Replace all" without tags would strip every tag from the selected monitors.
+  const hasChanges = (tagAction !== 'keep' && normalizeTags(tagsStr).length > 0)
+    || checkInterval !== '' || enabledState !== 'keep';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -363,7 +376,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
               <button type="button" className="secondary" onClick={onClose} style={{ padding: '8px 16px', fontSize: '12px' }}>
                 Cancel
               </button>
-              <button type="submit" disabled={isSubmitting} style={{ padding: '8px 16px', fontSize: '12px', fontWeight: 700, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: '8px', cursor: isSubmitting ? 'not-allowed' : 'pointer', opacity: isSubmitting ? 0.7 : 1 }}>
+              <button type="submit" disabled={isSubmitting || !hasChanges} style={{ padding: '8px 16px', fontSize: '12px', fontWeight: 700, background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: '8px', cursor: isSubmitting || !hasChanges ? 'not-allowed' : 'pointer', opacity: isSubmitting || !hasChanges ? 0.6 : 1 }}>
                 {isSubmitting ? (
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                     <ArrowsClockwise size={16} className="spin" /> Applying…

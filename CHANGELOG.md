@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **nginx access log (`deploy/nginx/*.conf`):** URLs with a `token=` are logged without their query string, and the Referer is not logged.
 
 ### Added
+- **HCP buckets show their share of the tenant quota**, on the HCP page and in the tenant PDF report. A bucket without a quota of its own had an empty bar and read 0%.
+- **Selecting several monitors** is back: Select above the monitor list, then edit, pause or delete them together. The button was lost in the October redesign.
 - **Snoomp reports when it stops checking.** If no check is recorded for five minutes, the dashboard shows a warning and the default notification channels get an alert, repeated every 12 hours, with a message when checks resume. The API sends it directly, so it works when the worker or Redis is down. In November and December the worker had stopped for 33 days without anyone being told.
 - **`GET /api/health`:** 200 while checks are recorded, 503 when they have stopped, for a monitoring tool on another machine.
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
@@ -41,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Discord test button** reported success even when Discord refused the message or could not be reached. It now sends to the critical and the warning webhook and shows the result of each.
 - **Discord recovery messages** go to the channel that carried the alarm. A recovery from a warning went to the critical channel. After an outage it still goes to the critical channel, also when the monitor passed through a warning first.
 - **Web interface:**
+  - HCP: buckets and tenants at 95% or more were left out of the warning count, so the page could say that everything was below the threshold.
+  - Batch edit can no longer be applied without a change; "Replace All" with no tags removed every tag.
   - Icons in small buttons (close, edit, delete) were drawn at 18% opacity and hard to see.
   - On narrow screens the navigation has a row of its own; the last links, the theme switch and the account menu could not be reached. Status page cards no longer run off a phone screen.
   - The "Group by" list in the sidebar shows the selected value.

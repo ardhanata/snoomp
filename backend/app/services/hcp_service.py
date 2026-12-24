@@ -130,6 +130,28 @@ def determine_quota_status(used_bytes: int, hard_quota_bytes: Optional[int], sof
     return "ok", used_pct
 
 
+def add_tenant_share(namespaces: List[Dict[str, Any]], tenant_quota_bytes: Optional[int]) -> None:
+    """
+    How much of the tenant's quota each namespace takes up.
+
+    A namespace without a quota of its own has no used_percent that means anything;
+    what it can fill up is the tenant. None when the tenant has no quota either.
+    """
+    for ns in namespaces:
+        used = ns.get("storage_used_bytes") or 0
+        ns["tenant_quota_bytes"] = tenant_quota_bytes
+        ns["tenant_quota_formatted"] = format_bytes(tenant_quota_bytes)
+        # Four decimals: a small bucket in a tenant of several TB would otherwise read 0%.
+        ns["tenant_used_percent"] = (
+            _share(used, tenant_quota_bytes) if tenant_quota_bytes and not ns.get("error") else None
+        )
+
+
+def _share(used: int, quota: int) -> float:
+    percent = used / quota * 100.0
+    return round(percent, 2) if percent >= 0.01 else round(percent, 4)
+
+
 async def query_hcp_tenant_mapi(
     host: str,
     port: int,
@@ -271,6 +293,8 @@ async def query_hcp_tenant_mapi(
     tenant_shred_size = int(tenant_stats.get("shredSize") or 0)
 
     tenant_status, tenant_used_pct = determine_quota_status(tenant_used_bytes, tenant_hard_bytes, tenant_soft_pct)
+
+    add_tenant_share(namespaces, tenant_hard_bytes)
 
     # Free space calculation
     free_bytes = max(0, tenant_hard_bytes - tenant_used_bytes) if tenant_hard_bytes else None

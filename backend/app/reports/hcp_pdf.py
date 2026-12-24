@@ -55,6 +55,10 @@ def _status_color(status: Optional[str]) -> colors.HexColor:
     return OFF
 
 
+def _percent(value: float) -> str:
+    return "<0.1%" if 0 < value < 0.05 else f"{value:.1f}%"
+
+
 def _format_objects(count: Optional[int]) -> str:
     if count is None:
         return "0"
@@ -343,7 +347,7 @@ class TopConsumersInfographic(Flowable):
             c.setFillColor(INK)
             c.drawString(metric_x, y + 1.5, fmt_size)
 
-            pct_str = f"({pct_val:.1f}%)"
+            pct_str = "" if pct_val is None else f"({_percent(pct_val)})"
             c.setFont(FONT, 7.0)
             c.setFillColor(MUTED)
             c.drawString(metric_x + 46.0, y + 1.5, pct_str)
@@ -385,12 +389,12 @@ class InlineUsageCell(Flowable):
         fill_w = (self.pct / 100.0) * bar_w
         if fill_w > 0:
             c.setFillColor(self.col)
-            c.roundRect(0, y, fill_w, bar_h, 1.5, stroke=0, fill=1)
+            c.roundRect(0, y, max(3.0, fill_w), bar_h, 1.5, stroke=0, fill=1)
 
         # Text
         c.setFont(FONT_B, 7.5)
         c.setFillColor(self.col)
-        text_str = f"{self.pct:.1f}%"
+        text_str = _percent(self.pct)
         c.drawRightString(self.width, y + 0.5, text_str)
 
 
@@ -656,7 +660,7 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
             "name": ns.get("name") or "unknown",
             "bytes": ns.get("storage_used_bytes", 0),
             "formatted": ns.get("storage_used_formatted", "0 B"),
-            "pct": ns.get("used_percent", 0.0),
+            "pct": ns.get("tenant_used_percent"),
             "status": ns.get("status", "ok"),
         })
 
@@ -664,7 +668,7 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         TopConsumersInfographic(
             items=top_buckets_data,
             width=CONTENT_W,
-            label="TOP S3 BUCKETS (RANKED BY PHYSICAL FOOTPRINT)",
+            label="TOP S3 BUCKETS (SHARE OF THE TENANT QUOTA)",
         ),
         Spacer(1, 12),
     ]
@@ -687,22 +691,23 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
             col = _status_color(ns_status)
             badge_text = "CRIT" if ns_status == "critical" else "WARN" if ns_status in ("warning", "warn") else "OK"
             u_pct = float(ns.get("used_percent", 0))
+            share = ns.get("tenant_used_percent")
 
             ns_rows.append([
                 _cell(ns.get("name") or "unknown", bold=True),
                 _cell(ns.get("storage_used_formatted") or "0 B"),
                 _cell(ns.get("hard_quota_formatted") or "Unlimited"),
-                InlineUsageCell(u_pct, width=65, col=col),
-                _cell(f"{ns.get('soft_quota_pct', 85):.0f}%", colour=MUTED),
+                InlineUsageCell(u_pct, width=62, col=col) if ns.get("hard_quota_bytes") else _cell("No quota", colour=MUTED),
+                _cell("No quota", colour=MUTED) if share is None else InlineUsageCell(float(share), width=62, col=BLUE),
                 _cell(_format_objects(ns.get("object_count"))),
                 _cell(f"[{badge_text}]", colour=col, bold=True),
             ])
 
         story += [
             _table(
-                ["Namespace / Bucket", "Used Space", "Hard Quota", "Utilization", "Soft Quota", "Objects", "Status"],
+                ["Namespace / Bucket", "Used Space", "Bucket Quota", "Of Bucket Quota", "Of Tenant Quota", "Objects", "Status"],
                 ns_rows,
-                [CONTENT_W * 0.28, CONTENT_W * 0.16, CONTENT_W * 0.16, CONTENT_W * 0.12, CONTENT_W * 0.09, CONTENT_W * 0.12, CONTENT_W * 0.07],
+                [CONTENT_W * 0.25, CONTENT_W * 0.12, CONTENT_W * 0.12, CONTENT_W * 0.155, CONTENT_W * 0.155, CONTENT_W * 0.12, CONTENT_W * 0.08],
                 {1: "RIGHT", 2: "RIGHT", 3: "RIGHT", 4: "RIGHT", 5: "RIGHT", 6: "CENTER"},
             ),
         ]
