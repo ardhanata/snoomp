@@ -150,10 +150,13 @@ def test_damaged_and_unknown_content_is_reported():
 
 @pytest.fixture
 def hcp_server(monkeypatch):
-    server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200}
+    server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200, "drop": {}}
 
     def handle(request):
         server["calls"].append(request.url.path)
+        if server["drop"].get(request.url.path, 0) > 0:
+            server["drop"][request.url.path] -= 1
+            raise httpx.ConnectTimeout("")
         if request.url.path == "/mapi/logs":
             return httpx.Response(200, json={"readyForStreaming": server["ready"]})
         if request.url.path == "/mapi/logs/prepare":
@@ -188,6 +191,23 @@ def test_failed_download_is_explained(env, hcp_server):
     logs.start(env, env.get(HcpTenant, "h"))
     job = _finish(env)
     assert (job.status, job.error_message) == ("failed", "The logs could not be downloaded: busy")
+
+
+@pytest.mark.parametrize("path", ["/mapi/logs", "/mapi/logs/prepare", "/mapi/logs/download"])
+def test_a_dropped_connection_does_not_end_the_ingest(env, hcp_server, monkeypatch, path):
+    monkeypatch.setattr(logs, "POLL_SECONDS", 0.01)
+    hcp_server["drop"] = {path: 2}
+    logs.start(env, env.get(HcpTenant, "h"))
+    job = _finish(env)
+    assert (job.status, job.records_processed, job.error_message) == ("completed", 5, None)
+    assert hcp_server["calls"].count(path) >= 3
+
+
+def test_unreachable_hcp_is_explained(env, hcp_server, monkeypatch):
+    monkeypatch.setattr(logs, "CONNECT_PATIENCE", datetime.timedelta(0))
+    hcp_server["drop"] = {"/mapi/logs": 99}
+    logs.start(env, env.get(HcpTenant, "h"))
+    assert _finish(env).error_message == "HCP (h:443) did not answer in time while asking for the state of the logs"
 
 
 def test_only_one_ingest_at_a_time_and_restart(env, monkeypatch):

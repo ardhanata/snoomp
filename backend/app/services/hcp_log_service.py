@@ -24,7 +24,7 @@ import threading
 import uuid
 import zipfile
 from collections import Counter
-from typing import Any, BinaryIO, Dict, Iterator, Optional, Set, Tuple
+from typing import Any, BinaryIO, Callable, Dict, Iterator, Optional, Set, Tuple
 from urllib.parse import unquote
 
 import httpx
@@ -38,6 +38,8 @@ logger = logging.getLogger(__name__)
 
 POLL_SECONDS = 10
 GIVE_UP_AFTER = datetime.timedelta(hours=1)
+#: HCP refuses or drops a connection now and then; that must not end an hour of waiting.
+CONNECT_PATIENCE = datetime.timedelta(minutes=5)
 ACTIVE = ("pending", "preparing", "ready", "downloading", "parsing")
 
 #: Slowest requests kept per ingest, and kinds of error kept per status.
@@ -300,21 +302,45 @@ class IngestError(Exception):
     """The message is shown on the page."""
 
 
-async def _package_status(client: httpx.AsyncClient) -> Dict[str, Any]:
-    response = await client.get("/mapi/logs", headers={"Accept": "application/json"})
+async def _send(
+    client: httpx.AsyncClient, request: httpx.Request, step: str, stream: bool = False,
+    waiting: Optional[Callable[[str], None]] = None,
+) -> httpx.Response:
+    """Send a request, trying again for a few minutes while HCP cannot be reached."""
+    # Anything may be read twice. The other requests are repeated only if they never arrived.
+    again = httpx.TransportError if request.method == "GET" else (httpx.ConnectError, httpx.ConnectTimeout)
+    deadline = datetime.datetime.utcnow() + CONNECT_PATIENCE
+    while True:
+        try:
+            return await client.send(request, stream=stream)
+        except httpx.TransportError as exc:
+            kind = "did not answer in time" if isinstance(exc, httpx.TimeoutException) else f"could not be reached ({exc})"
+            problem = f"HCP ({request.url.host}:{request.url.port or 443}) {kind} while {step}"
+            logger.warning("HCP log ingest: %s", problem)
+            if not isinstance(exc, again) or datetime.datetime.utcnow() >= deadline:
+                raise IngestError(problem) from exc
+        if waiting:
+            waiting(f"{problem}. Trying again")
+        await asyncio.sleep(POLL_SECONDS)
+
+
+async def _package_status(client: httpx.AsyncClient, waiting: Callable[[str], None]) -> Dict[str, Any]:
+    request = client.build_request("GET", "/mapi/logs", headers={"Accept": "application/json"})
+    response = await _send(client, request, "asking for the state of the logs", waiting=waiting)
     if not response.is_success:
         raise IngestError(f"HCP did not return the log status: {_reason(response)}")
     return response.json()
 
 
-async def _prepare(client: httpx.AsyncClient, now: datetime.datetime) -> None:
+async def _prepare(client: httpx.AsyncClient, now: datetime.datetime, waiting: Callable[[str], None]) -> None:
     first = (now - datetime.timedelta(days=1)).strftime("%m/%d/%Y")
-    response = await client.post(
-        "/mapi/logs/prepare",
+    request = client.build_request(
+        "POST", "/mapi/logs/prepare",
         headers={"Accept": "application/json", "Content-Type": "application/xml"},
         content=f"<logDownloadPrepare><startDate>{first}</startDate>"
                 f"<endDate>{now.strftime('%m/%d/%Y')}</endDate></logDownloadPrepare>",
     )
+    response = await _send(client, request, "asking it to prepare the logs", waiting=waiting)
     # 400 means that a package is being prepared already.
     if not response.is_success and response.status_code != 400:
         raise IngestError(f"HCP refused to prepare the logs: {_reason(response)}")
@@ -325,14 +351,17 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
         job.status, job.error_message = status, message
         db.commit()
 
+    def waiting(message: str) -> None:
+        progress(job.status, message)
+
     deadline = datetime.datetime.utcnow() + GIVE_UP_AFTER
     async with _client(hcp, 15.0) as client:
-        status = await _package_status(client)
+        status = await _package_status(client, waiting)
         if not (status.get("readyForStreaming") or status.get("started") or status.get("streamingInProgress")):
-            await _prepare(client, datetime.datetime.now())
+            await _prepare(client, datetime.datetime.now(), waiting)
         progress("preparing")
         while True:
-            status = await _package_status(client)
+            status = await _package_status(client, waiting)
             if status.get("readyForStreaming") and not status.get("streamingInProgress"):
                 break
             if status.get("error"):
@@ -346,12 +375,19 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
     with tempfile.TemporaryFile() as package:
         progress("downloading")
         async with _client(hcp, httpx.Timeout(15.0, read=300.0)) as client:
-            async with client.stream("POST", "/mapi/logs/download", json={"content": "ACCESS"},
-                                     headers={"Accept": "application/octet-stream, application/zip"}) as response:
+            request = client.build_request("POST", "/mapi/logs/download", json={"content": "ACCESS"},
+                                           headers={"Accept": "application/octet-stream, application/zip"})
+            response = await _send(client, request, "starting the download", stream=True, waiting=waiting)
+            try:
                 if not response.is_success:
                     raise IngestError(f"The logs could not be downloaded: {_reason(response)}")
                 async for chunk in response.aiter_bytes(131072):
                     package.write(chunk)
+            except httpx.TransportError as exc:
+                raise IngestError(f"The connection to HCP broke during the download, after "
+                                  f"{package.tell() / 1024 ** 2:,.0f} MB. Start it again.") from exc
+            finally:
+                await response.aclose()
         progress("parsing")
         package.seek(0)
         traffic = read_package(package, _known_buckets(hcp))

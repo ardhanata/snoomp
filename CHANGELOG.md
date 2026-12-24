@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **HCP probes send no credentials.** The management account was refused about 62,000 times a day. The probe now only checks whether HCP answers, and how fast.
 - **HCP probe results and node readings are kept for 14 days.** They were never deleted. After the upgrade older rows are removed, up to 200,000 per table each hour.
-- **HCP access logs are read in the background**, also when the page is closed, and only editors can start it. **Figures from logs read before this upgrade are deleted at start-up**, because they were wrong; read the logs again under Probes & access logs.
+- **HCP access logs are read in the background**, also when the page is closed, and only editors can start it. A connection that HCP drops is tried again for five minutes. **Figures from logs read before this upgrade are deleted at start-up**, because they were wrong; read the logs again under Probes & access logs.
 - **New brand identity.** The double o in the logo is now an infinity. It appears in the header, on the sign-in page, on public status pages, in PDF reports and as the favicon, and it switches between the full logo, the interface version and the infinity alone by available width. Dark and light theme colours follow the logo; `#2563eb` stays the accent.
 - **4 px grid.** Every distance and element size in the web interface is a multiple of 4 px, and line heights are too. Text sizes are 12, 14, 16, 20, 28 and 44 px, so the former 9 to 11 px text is easier to read.
 - **Colours written into components** now come from the theme tokens, so tints, badges and code blocks fit the light theme.
