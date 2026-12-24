@@ -181,6 +181,20 @@ def start_scheduler() -> BackgroundScheduler:
     )
     logger.info("Scheduled HCP synthetic namespace probes every 300s")
 
+    # HCP storage and quota figures
+    from app.services import hcp_sync
+    scheduler.add_job(
+        func=hcp_sync.sync_all,
+        trigger=IntervalTrigger(seconds=hcp_sync.SYNC_EVERY.total_seconds()),
+        id="hcp_storage_sync",
+        replace_existing=True,
+        max_instances=1,
+        misfire_grace_time=600,
+        coalesce=True,
+        next_run_time=_dt.datetime.now() + _dt.timedelta(seconds=60),
+    )
+    logger.info("Scheduled HCP storage sync every %s", hcp_sync.SYNC_EVERY)
+
     scheduler.start()
     logger.info(f"Scheduler started with {len(scheduler.get_jobs())} jobs.")
     return scheduler

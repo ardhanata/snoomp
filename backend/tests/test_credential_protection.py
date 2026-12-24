@@ -225,7 +225,7 @@ def test_moving_an_hcp_endpoint_needs_the_password(env, password):
     env.db.commit()
     body = {"name": "h", "host": "evil.example", "port": 9090, "tenant_name": "t", "username": "u", "password": password}
     assert env.put(f"/api/hcp/tenants/{tenant.id}", json=body, headers=_as("ed")).status_code == 400
-    with patch("app.routes.hcp.query_hcp_tenant_mapi", new=AsyncMock()) as query:
+    with patch("app.services.hcp_service.query_hcp_tenant_mapi", new=AsyncMock()) as query:
         reply = env.post("/api/hcp/test", json={**body, "existing_tenant_id": tenant.id}, headers=_as("ed"))
     assert reply.status_code == 400
     query.assert_not_called()

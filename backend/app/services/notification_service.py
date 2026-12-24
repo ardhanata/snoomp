@@ -459,3 +459,18 @@ def test_notification_channel(notif_type: str, name: str, cfg: Dict[str, Any]) -
             return {"success": False, "message": f"Notification provider rejected the test message. Please verify credentials."}
     except Exception as e:
         return {"success": False, "message": f"Failed to send test alert: {describe_error(e)}"}
+
+
+def notify_default_channels(db, status: str, title: str, body: str) -> int:
+    """Send one message to every active default channel. Returns how many accepted it."""
+    from app.models.notification import Notification
+
+    delivered = 0
+    channels = db.query(Notification).filter(Notification.is_default.is_(True), Notification.active.is_(True)).all()
+    for channel in channels:
+        try:
+            if dispatch_notification(channel.type, channel.config_json_raw(), title, body, status=status):
+                delivered += 1
+        except Exception as exc:  # noqa: BLE001 — one broken channel must not silence the others
+            logger.error("Alert via '%s' failed: %s", channel.name, describe_error(exc))
+    return delivered

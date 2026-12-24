@@ -1,4 +1,3 @@
-import datetime
 import logging
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -9,7 +8,7 @@ from app.database import get_db
 from app.auth.security import require_viewer, require_editor
 from app.models.hcp import HcpTenant
 from app.redaction import REDACTED
-from app.services.hcp_service import query_hcp_tenant_mapi, query_hcp_cluster_mapi, list_hcp_tenants
+from app.services import hcp_service, hcp_sync
 from app.websockets import publish_update
 
 logger = logging.getLogger(__name__)
@@ -80,38 +79,7 @@ async def create_hcp_tenant(payload: HcpTenantCreateUpdate, db: Session = Depend
     db.refresh(tenant)
 
     if tenant.enabled:
-        try:
-            if tenant.is_cluster:
-                res = await query_hcp_cluster_mapi(
-                    host=tenant.host,
-                    port=tenant.port,
-                    username=tenant.username,
-                    password=tenant.password,
-                    ignore_tls=tenant.ignore_tls,
-                    timeout_sec=8.0,
-                )
-            else:
-                res = await query_hcp_tenant_mapi(
-                    host=tenant.host,
-                    port=tenant.port,
-                    tenant_name=tenant.tenant_name,
-                    username=tenant.username,
-                    password=tenant.password,
-                    ignore_tls=tenant.ignore_tls,
-                    timeout_sec=8.0,
-                )
-            tenant.last_status = res["status"]
-            tenant.last_response_time_ms = res["response_time_ms"]
-            tenant.last_sync_at = datetime.datetime.utcnow()
-            tenant.metrics_cache = res
-            tenant.last_error = None
-        except Exception as e:
-            tenant.last_status = "down"
-            tenant.last_sync_at = datetime.datetime.utcnow()
-            tenant.last_error = str(e)
-            logger.warning(f"Initial sync for HCP endpoint '{tenant.name}' failed: {e}")
-
-        db.commit()
+        await hcp_sync.sync(tenant, db)
         db.refresh(tenant)
 
     publish_update({"type": "hcp_reload"})
@@ -183,41 +151,8 @@ async def sync_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
     if not tenant:
         raise HTTPException(status_code=404, detail="HCP tenant not found")
 
-    try:
-        if tenant.is_cluster:
-            res = await query_hcp_cluster_mapi(
-                host=tenant.host,
-                port=tenant.port,
-                username=tenant.username,
-                password=tenant.password,
-                ignore_tls=tenant.ignore_tls,
-                timeout_sec=8.0,
-            )
-        else:
-            res = await query_hcp_tenant_mapi(
-                host=tenant.host,
-                port=tenant.port,
-                tenant_name=tenant.tenant_name,
-                username=tenant.username,
-                password=tenant.password,
-                ignore_tls=tenant.ignore_tls,
-                timeout_sec=8.0,
-            )
-        tenant.last_status = res["status"]
-        tenant.last_response_time_ms = res["response_time_ms"]
-        tenant.last_sync_at = datetime.datetime.utcnow()
-        tenant.metrics_cache = res
-        tenant.last_error = None
-    except Exception as e:
-        tenant.last_status = "down"
-        tenant.last_sync_at = datetime.datetime.utcnow()
-        tenant.last_error = str(e)
-        logger.warning(f"Manual sync for HCP endpoint '{tenant.name}' failed: {e}")
-
-    db.commit()
+    await hcp_sync.sync(tenant, db)
     db.refresh(tenant)
-    publish_update({"type": "hcp_reload"})
-
     return tenant.to_dict(include_metrics=True)
 
 
@@ -233,7 +168,7 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
 
     try:
         if payload.is_cluster:
-            tenants = await list_hcp_tenants(
+            tenants = await hcp_service.list_hcp_tenants(
                 host=payload.host.strip(),
                 port=payload.port,
                 username=payload.username.strip(),
@@ -250,7 +185,7 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
             }
 
         effective_tenant = payload.tenant_name.strip() or "default"
-        res = await query_hcp_tenant_mapi(
+        res = await hcp_service.query_hcp_tenant_mapi(
             host=payload.host.strip(),
             port=payload.port,
             tenant_name=effective_tenant,

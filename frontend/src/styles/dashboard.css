@@ -351,6 +351,33 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
   line-height: calc(round(nearest, 1.35em, 4px) + 2px);
 }
 
+/* A name in a table that opens its details */
+.name-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+.name-link.is-muted {
+  min-height: 16px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.name-link:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 /* Buttons */
 button.btn-primary, button.primary, button[type="submit"] {
   background: var(--accent);

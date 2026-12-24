@@ -293,7 +293,7 @@ def test_oncall_pinged_once_regardless_of_alert_count(monkeypatch):
     monkeypatch.setenv("DISCORD_ONCALL_ROLE_ID", "555")
     msg = discord.build_message([make_alert(f"host-{i}") for i in range(8)])
     assert msg["content"].count("<@&555>") == 1
-    assert "8 monitors down" in msg["content"]
+    assert "8 critical alerts" in msg["content"]
 
 
 def test_recovered_alerts_do_not_ping(monkeypatch):

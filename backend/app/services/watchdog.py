@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models.heartbeat import Heartbeat
-from app.models.notification import Notification
 from app.models.target import Target
 
 logger = logging.getLogger(__name__)
@@ -70,16 +69,9 @@ def _wib(moment: datetime.datetime) -> str:
 def _send(db: Session, new_status: str, title: str, body: str) -> int:
     """Deliver to every default channel and the Discord integration. Returns how many accepted it."""
     from app.notifications import discord
-    from app.services.notification_service import dispatch_notification
+    from app.services.notification_service import notify_default_channels
 
-    delivered = 0
-    channels = db.query(Notification).filter(Notification.is_default.is_(True), Notification.active.is_(True)).all()
-    for channel in channels:
-        try:
-            if dispatch_notification(channel.type, channel.config_json_raw(), title, body, status=new_status):
-                delivered += 1
-        except Exception as exc:  # noqa: BLE001 — one broken channel must not silence the others
-            logger.error("Watchdog alert via '%s' failed: %s", channel.name, exc)
+    delivered = notify_default_channels(db, new_status, title, body)
     try:
         if discord.alerts_enabled() and discord.send_now([discord.DiscordAlert(
             target_name="Snoomp monitoring", host="snoomp", target_type="self-check",

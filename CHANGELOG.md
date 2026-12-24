@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **nginx access log (`deploy/nginx/*.conf`):** URLs with a `token=` are logged without their query string, and the Referer is not logged.
 
 ### Added
+- **HCP storage figures are synced every 30 minutes.** They only changed when someone pressed Sync Now. The page shows how old they are, warns when no sync has succeeded for 75 minutes, and refreshes itself. A failed sync no longer counts as an update.
+- **HCP quota alerts** to Discord and the default notification channels when a tenant or bucket passes its soft quota or 95% of its hard quota, and when it has space again. Quotas already passed are reported once, at the first sync after this upgrade. A tenant or bucket that HCP did not answer for causes no alert; there is one when the figures have not been updated for 75 minutes.
+- **HCP tenants and buckets open by their name.** A tenant name shows its buckets and replaces the Inspect button; a bucket name shows the space left before its quotas, ingested volume, average object size and settings.
 - **HCP buckets show their share of the tenant quota**, on the HCP page and in the tenant PDF report. A bucket without a quota of its own had an empty bar and read 0%.
 - **Selecting several monitors** is back: Select above the monitor list, then edit, pause or delete them together. The button was lost in the October redesign.
 - **Snoomp reports when it stops checking.** If no check is recorded for five minutes, the dashboard shows a warning and the default notification channels get an alert, repeated every 12 hours, with a message when checks resume. The API sends it directly, so it works when the worker or Redis is down. In November and December the worker had stopped for 33 days without anyone being told.

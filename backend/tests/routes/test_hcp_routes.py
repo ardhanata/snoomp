@@ -115,7 +115,7 @@ MOCK_HCP_RESULT = {
 
 def test_hcp_tenant_lifecycle(client, auth_headers):
     # 1. Test connection endpoint with mock
-    with patch("app.routes.hcp.query_hcp_tenant_mapi", new_callable=AsyncMock) as mock_query:
+    with patch("app.services.hcp_service.query_hcp_tenant_mapi", new_callable=AsyncMock) as mock_query:
         mock_query.return_value = MOCK_HCP_RESULT
 
         test_res = client.post(
@@ -227,8 +227,8 @@ def test_hcp_cluster_lifecycle(client, auth_headers):
         ],
     }
 
-    with patch("app.routes.hcp.list_hcp_tenants", new_callable=AsyncMock) as mock_list, \
-         patch("app.routes.hcp.query_hcp_cluster_mapi", new_callable=AsyncMock) as mock_cluster:
+    with patch("app.services.hcp_service.list_hcp_tenants", new_callable=AsyncMock) as mock_list, \
+         patch("app.services.hcp_service.query_hcp_cluster_mapi", new_callable=AsyncMock) as mock_cluster:
 
         mock_list.return_value = ["finance", "marketing"]
         mock_cluster.return_value = mock_cluster_res

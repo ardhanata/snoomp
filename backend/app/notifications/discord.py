@@ -214,6 +214,8 @@ class DiscordAlert:
     def to_embed(self) -> dict[str, Any]:
         sev = self.severity
         tag = _TITLE_TAG[sev]
+        if self.target_type == "hcp quota" and sev != SEVERITY_RECOVERED:
+            tag = self.new_status.upper()   # a full bucket is not down
 
         fields = [
             {"name": "Host", "value": _clip(self.host or "-", 100), "inline": True},
@@ -287,7 +289,7 @@ def build_message(alerts: list[DiscordAlert]) -> dict[str, Any]:
 
     if needs_ping and role_id.isdigit():
         down = sum(1 for a in alerts if a.severity == SEVERITY_CRITICAL)
-        suffix = f" - {down} monitors down" if down > 1 else ""
+        suffix = f" - {down} critical alerts" if down > 1 else ""
         payload["content"] = f"<@&{role_id}>{suffix}"
         payload["allowed_mentions"] = {"parse": [], "roles": [role_id]}
     else:

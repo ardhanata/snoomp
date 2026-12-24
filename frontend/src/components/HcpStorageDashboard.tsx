@@ -19,6 +19,9 @@ import {
   Pulse,
   ArrowSquareOut,
   Buildings,
+  CaretDown,
+  CaretRight,
+  CaretUp,
   Gauge,
 } from '@phosphor-icons/react';
 import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
@@ -30,6 +33,56 @@ import { copyToClipboard } from '../utils/clipboard';
 const isOverLimit = (status?: string) => status === 'warning' || status === 'critical';
 const overLimit = (summary?: { warning_count?: number; critical_count?: number }) =>
   (summary?.warning_count || 0) + (summary?.critical_count || 0);
+
+// Two scheduled syncs missed, the same limit as in hcp_sync.py.
+const STALE_AFTER_MS = 75 * 60_000;
+
+/** The API sends UTC without a zone. */
+const asUtc = (iso: string) => (/Z|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);
+
+const formatAge = (ms: number) => {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
+};
+
+const formatBytes = (bytes: number) => {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let value = bytes;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) { value /= 1024; i += 1; }
+  return `${i === 0 ? value : value.toFixed(2)} ${units[i]}`;
+};
+
+/** What HCP reports about one bucket beyond the columns of the table. */
+const BucketDetails = ({ ns }: { ns: any }) => {
+  if (ns.error) return <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-warning)' }}>HCP did not return the figures of this bucket: {ns.error}</p>;
+  const used = ns.storage_used_bytes || 0;
+  const quota = ns.hard_quota_bytes;
+  const softLimit = quota ? quota * (ns.soft_quota_pct ?? 85) / 100 : null;
+  const facts: [string, string][] = [
+    ['Left before the soft quota', softLimit === null ? 'No bucket quota' : used >= softLimit ? `Passed by ${formatBytes(used - softLimit)}` : formatBytes(softLimit - used)],
+    ['Left before the hard quota', quota ? formatBytes(Math.max(0, quota - used)) : 'No bucket quota'],
+    ['Soft quota', quota ? `${ns.soft_quota_pct ?? 85}% (${formatBytes(softLimit || 0)})` : 'No bucket quota'],
+    ['Ingested volume', ns.ingested_volume_formatted || 'n/a'],
+    ['Average object size', ns.object_count ? formatBytes((ns.ingested_volume_bytes ?? used) / ns.object_count) : 'No objects'],
+    ['Waiting to be shredded', ns.shred_count === undefined ? 'n/a' : ns.shred_count ? `${ns.shred_count.toLocaleString()} objects, ${formatBytes(ns.shred_size || 0)}` : 'None'],
+    ['Hash scheme', ns.hash_scheme || 'n/a'],
+    ['Search indexing', ns.indexing_enabled === undefined ? 'n/a' : ns.indexing_enabled ? 'On' : 'Off'],
+  ];
+  return (
+    <dl style={{ margin: 0, padding: '16px', background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: '8px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px' }}>
+      {facts.map(([label, value]) => (
+        <div key={label}>
+          <dt style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{label}</dt>
+          <dd style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
 
 const formatDuration = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 
@@ -83,6 +136,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const [sortField, setSortField] = useState<'used' | 'name' | 'quota' | 'share' | 'objects' | 'tenant'>('used');
   const [sortAsc, setSortAsc] = useState(false);
   const [copiedNamespace, setCopiedNamespace] = useState<string | null>(null);
+  const [openBucket, setOpenBucket] = useState<string | null>(null);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [reportTenantName, setReportTenantName] = useState<string | undefined>(undefined);
   const [dashboardMode, setDashboardMode] = useState<'capacity' | 'stream'>('capacity');
@@ -96,9 +150,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       if (res.ok) {
         const data = await res.json();
         setTenants(data);
-        if (data.length > 0 && !selectedTenantId) {
-          setSelectedTenantId(data[0].id);
-        }
+        if (data.length > 0) setSelectedTenantId(prev => prev ?? data[0].id);
       }
     } catch (err) {
       console.error('Failed to load HCP tenants:', err);
@@ -108,14 +160,22 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     }
   };
 
+  // Snoomp syncs every 30 minutes; this picks up the result and keeps "Updated … ago" right.
   useEffect(() => {
     fetchTenants();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchTenants();
+    }, 60_000);
+    return () => clearInterval(timer);
   }, [apiUrl, token]);
 
   const activeTenant = useMemo(() => {
     if (!tenants || tenants.length === 0) return null;
     return tenants.find(t => t.id === selectedTenantId) || tenants[0];
   }, [tenants, selectedTenantId]);
+
+  const syncAge = activeTenant?.last_sync_at ? Date.now() - new Date(asUtc(activeTenant.last_sync_at)).getTime() : 0;
+  const isStale = syncAge > STALE_AFTER_MS;
 
   const isCluster = Boolean(activeTenant?.is_cluster || activeTenant?.metrics?.is_cluster);
   const clusterMetrics = activeTenant?.metrics?.cluster;
@@ -161,6 +221,10 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       if (res.ok) {
         const updated = await res.json();
         setTenants(prev => prev.map(t => (t.id === updated.id ? updated : t)));
+        if (updated.last_error) {
+          triggerToast(`Sync failed: ${updated.last_error}`);
+          return;
+        }
         const tenantCount = updated.metrics?.tenants?.length;
         const countSuffix = tenantCount ? ` (${tenantCount} tenants)` : '';
         triggerToast(`Successfully synced ${activeTenant.name}${countSuffix}`);
@@ -242,6 +306,19 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       });
   }, [rawNamespaces, searchTerm, statusFilter, selectedSubTenantFilter, sortField, sortAsc]);
 
+  // The numbers on the filter buttons follow the selected tenant.
+  const scopedNamespaces = selectedSubTenantFilter === 'all'
+    ? rawNamespaces
+    : rawNamespaces.filter(ns => ns.tenant_name === selectedSubTenantFilter);
+  const scopedOverLimit = scopedNamespaces.filter(ns => isOverLimit(ns.status)).length;
+
+  const inspectTenant = (name: string, hasBuckets: boolean) => {
+    setSelectedSubTenantFilter(name);
+    setSearchTerm('');
+    setStatusFilter('all');
+    if (hasBuckets) setClusterTab('namespaces');
+  };
+
   const filteredTenants = useMemo(() => {
     return rawTenantsList
       .filter(t => {
@@ -304,11 +381,20 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             Hitachi Content Platform (HCP) S3 Quota &amp; Capacity
           </h1>
           <p style={{ margin: '4px 0 0', fontSize: '14px', color: 'var(--text-muted)' }}>
-            Real-time tenant storage thresholds, namespace quotas, and S3 object metrics via HCP MAPI
+            Tenant storage, namespace quotas, and S3 object counts from HCP, synced every 30 minutes
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
+          {activeTenant && (
+            <span
+              title={activeTenant.last_sync_at ? `Last successful sync: ${new Date(asUtc(activeTenant.last_sync_at)).toLocaleString()}. Snoomp syncs every 30 minutes.` : undefined}
+              style={{ fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px', color: isStale ? 'var(--color-warning)' : 'var(--text-muted)', fontWeight: isStale ? 600 : 400 }}
+            >
+              {isStale && <Warning size={16} aria-hidden="true" />}
+              {activeTenant.last_sync_at ? `${isStale ? 'Out of date, updated' : 'Updated'} ${formatAge(syncAge)}` : 'Not synced yet'}
+            </span>
+          )}
           <button
             type="button"
             className="secondary"
@@ -1017,9 +1103,15 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         flexShrink: 0
                                       }}
                                     />
-                                    <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                                    <button
+                                      type="button"
+                                      className="name-link"
+                                      title={t.namespaces_accessible ? `Show the buckets of ${t.name}` : `Show details of ${t.name}`}
+                                      onClick={() => inspectTenant(t.name, Boolean(t.namespaces_accessible))}
+                                    >
                                       {t.name}
-                                    </span>
+                                      <CaretRight size={12} aria-hidden="true" />
+                                    </button>
                                     {t.fetch_failed && (
                                       <span
                                         style={{
@@ -1111,19 +1203,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                       type="button"
                                       className="secondary"
                                       onClick={() => {
-                                        setSelectedSubTenantFilter(t.name);
-                                        if (t.namespaces_accessible) {
-                                          setClusterTab('namespaces');
-                                        }
-                                      }}
-                                      style={{ padding: '4px 12px', fontSize: '12px' }}
-                                    >
-                                      Inspect
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="secondary"
-                                      onClick={() => {
                                         setReportTenantName(t.name);
                                         setReportModalOpen(true);
                                       }}
@@ -1185,6 +1264,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           value={selectedSubTenantFilter}
                           onChange={e => setSelectedSubTenantFilter(e.target.value)}
                           style={{
+                            width: '240px',
                             padding: '8px 12px',
                             fontSize: '12px',
                             borderRadius: '8px',
@@ -1229,7 +1309,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter('all')}
                           style={{ fontSize: '12px', padding: '4px 12px' }}
                         >
-                          All ({rawNamespaces.length})
+                          All ({scopedNamespaces.length})
                         </button>
                         <button
                           type="button"
@@ -1237,7 +1317,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'warning' ? 'all' : 'warning')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-warning)' }}
                         >
-                          Warnings ({overLimit(activeTenant?.metrics?.namespaces_summary)})
+                          Warnings ({scopedOverLimit})
                         </button>
                         <button
                           type="button"
@@ -1245,7 +1325,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'ok' ? 'all' : 'ok')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-up)' }}
                         >
-                          Healthy ({activeTenant?.metrics?.namespaces_summary?.healthy_count || 0})
+                          Healthy ({scopedNamespaces.length - scopedOverLimit})
                         </button>
                       </div>
                     </div>
@@ -1304,11 +1384,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                         <tbody>
                           {filteredNamespaces.map(ns => {
                             const statusColor = ns.status === 'critical' ? 'var(--color-down)' : ns.status === 'warning' ? 'var(--color-warning)' : 'var(--color-up)';
+                            const key = `${ns.tenant_name || ''}/${ns.name}`;
+                            const isOpen = openBucket === key;
                             return (
+                              <React.Fragment key={key}>
                               <tr
-                                key={`${ns.tenant_name || ''}-${ns.name}`}
                                 style={{
-                                  borderBottom: '1px solid var(--border)',
+                                  borderBottom: isOpen ? 'none' : '1px solid var(--border)',
                                   transition: 'background 0.15s ease'
                                 }}
                               >
@@ -1324,14 +1406,30 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                       }}
                                     />
                                     <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                      <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                                      <button
+                                        type="button"
+                                        className="name-link"
+                                        aria-expanded={isOpen}
+                                        title={isOpen ? 'Hide details' : `Show details of ${ns.name}`}
+                                        onClick={() => setOpenBucket(isOpen ? null : key)}
+                                      >
                                         {ns.name}
-                                      </span>
-                                      {isCluster && (
+                                        {isOpen ? <CaretUp size={12} aria-hidden="true" /> : <CaretDown size={12} aria-hidden="true" />}
+                                      </button>
+                                      {isCluster && (selectedSubTenantFilter === 'all' && ns.tenant_name ? (
+                                        <button
+                                          type="button"
+                                          className="name-link is-muted"
+                                          title={`Show only the buckets of ${ns.tenant_name}`}
+                                          onClick={() => inspectTenant(ns.tenant_name, true)}
+                                        >
+                                          {ns.tenant_name}
+                                        </button>
+                                      ) : (
                                         <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                                           {ns.tenant_name || 'default'}
                                         </span>
-                                      )}
+                                      ))}
                                     </div>
                                   </div>
                                 </td>
@@ -1372,6 +1470,12 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                   </button>
                                 </td>
                               </tr>
+                              {isOpen && (
+                                <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                                  <td colSpan={6} style={{ padding: '0 12px 16px 28px' }}><BucketDetails ns={ns} /></td>
+                                </tr>
+                              )}
+                              </React.Fragment>
                             );
                           })}
                         </tbody>
