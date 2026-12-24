@@ -4,7 +4,7 @@ import { Bell, Plus, X } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
 import NotificationDialog, { NotificationItem } from './NotificationDialog';
-import { FAILED_CHECKS, failedChecks } from '../lib/settings';
+import { DEFAULT_SETTINGS, DefaultsSettings, FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, isFailedChecks } from '../lib/settings';
 import { formatDuration } from '../utils/time';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, SITE_TAGS, isSiteTag } from '../utils/tags';
 
@@ -12,8 +12,8 @@ interface MonitorModalProps {
   isOpen: boolean;
   /** Fleet-wide thresholds, shown as the placeholder for each blank field. */
   globalThresholds?: Partial<Record<string, number | null>>;
-  /** General number of failed checks before an alert, less one. */
-  globalRetries?: number;
+  /** Starting values for a new monitor, and the general number of failed checks. */
+  defaults?: DefaultsSettings;
   onClose: () => void;
   onSave: (data: any) => void;
   editingMonitor?: any;
@@ -22,10 +22,16 @@ interface MonitorModalProps {
   onToast?: (msg: string) => void;
 }
 
+/** The parts of config_json that this form shows and saves. */
+const FORM_KEYS = new Set([
+  'notifications', 'notification_ids', 'thresholds', 'retries', 'scheme', 'method', 'ignore_tls', 'timeout', 'community',
+  'username', 'password', 'private_key', 'resolve_type', 'dns_server', 'connection_string', 'query',
+]);
+
 const MonitorModal: React.FC<MonitorModalProps> = ({ 
   isOpen, 
   globalThresholds = {},
-  globalRetries = 0,
+  defaults = DEFAULT_SETTINGS.defaults,
   onClose, 
   onSave, 
   editingMonitor,
@@ -45,6 +51,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [scheme, setScheme] = useState('http');
   const [method, setMethod] = useState('GET');
   const [ignoreTls, setIgnoreTls] = useState(false);
+  const [timeoutSeconds, setTimeoutSeconds] = useState(10);
   const [sshUser, setSshUser] = useState('root');
   const [sshPassword, setSshPassword] = useState('');
   const [sshKey, setSshKey] = useState('');
@@ -56,8 +63,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   /* Per-monitor alarm overrides. Kept as strings so "" reads as "inherit the
      fleet value" rather than being coerced to 0. */
   const [thresholds, setThresholds] = useState<Record<string, string>>({});
-  /** '' uses the general number. */
-  const [retries, setRetries] = useState('');
+  /** Failed checks in a row before an alert, as typed. '' uses the general number. */
+  const [failedChecks, setFailedChecks] = useState('');
   
   const [appriseUri, setAppriseUri] = useState('');
   const [availableNotifications, setAvailableNotifications] = useState<NotificationItem[]>([]);
@@ -170,6 +177,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setScheme(cfg.scheme || 'http');
       setMethod(cfg.method || 'GET');
       setIgnoreTls(!!cfg.ignore_tls);
+      setTimeoutSeconds(cfg.timeout || 10);
       setSshUser(cfg.username || 'root');
       setSshPassword(cfg.password || '');
       setSshKey(cfg.private_key || '');
@@ -184,7 +192,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         ),
       );
       
-      setRetries(cfg.retries === null || cfg.retries === undefined ? '' : String(cfg.retries));
+      setFailedChecks(cfg.retries === null || cfg.retries === undefined ? '' : String(Number(cfg.retries) + 1));
 
       const alerts = cfg.notifications || [];
       if (alerts.length > 0) {
@@ -195,16 +203,17 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       }
     } else {
       setName('');
-      setType('http');
+      setType(defaults.monitor_type || 'http');
       setHost('');
       setPort('');
       setPath('');
-      setCheckInterval(60);
+      setCheckInterval(defaults.check_interval);
       setEnabled(true);
-      setTagsStr('');
+      setTagsStr(defaults.environment_tag);
       setScheme('http');
       setMethod('GET');
       setIgnoreTls(false);
+      setTimeoutSeconds(defaults.request_timeout);
       setSshUser('root');
       setSshPassword('');
       setSshKey('');
@@ -214,7 +223,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setDbConnStr('');
       setDbQuery('SELECT 1');
       setThresholds({});
-      setRetries('');
+      setFailedChecks('');
       setAppriseUri('');
     }
 
@@ -266,13 +275,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           item.host = hostVal;
           item.port = cols[2]?.trim() ? parseInt(cols[2]) : 161;
           item.config_json.community = cols[3]?.trim() || 'public';
-          item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : 60;
+          item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : Number(checkInterval);
         } else if (type === 'ssh') {
           item.host = hostVal;
           item.port = cols[2]?.trim() ? parseInt(cols[2]) : 22;
           item.config_json.username = cols[3]?.trim() || 'root';
           item.config_json.password = cols[4]?.trim() || undefined;
-          item.check_interval = cols[5]?.trim() ? parseInt(cols[5]) : 60;
+          item.check_interval = cols[5]?.trim() ? parseInt(cols[5]) : Number(checkInterval);
         } else if (type === 'http') {
           let cleanHost = hostVal;
           let parsedScheme = cols[4]?.trim() || 'http';
@@ -297,27 +306,27 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           item.config_json.scheme = parsedScheme;
           item.config_json.method = cols[5]?.trim() || 'GET';
           item.config_json.ignore_tls = cols[6]?.trim().toLowerCase() === 'true';
-          item.check_interval = cols[7]?.trim() ? parseInt(cols[7]) : 60;
+          item.check_interval = cols[7]?.trim() ? parseInt(cols[7]) : Number(checkInterval);
         } else if (type === 'ping') {
           item.host = hostVal;
-          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : 60;
+          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
         } else if (type === 'tcp') {
           item.host = hostVal;
           item.port = cols[2]?.trim() ? parseInt(cols[2]) : 80;
-          item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : 60;
+          item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : Number(checkInterval);
         } else if (type === 'dns') {
           item.host = hostVal;
           item.config_json.resolve_type = cols[2]?.trim() || 'A';
           item.config_json.dns_server = cols[3]?.trim() || undefined;
-          item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : 60;
+          item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : Number(checkInterval);
         } else if (type === 'db') {
           item.host = 'postgresql-db';
           item.config_json.connection_string = hostVal;
           item.config_json.query = cols[2]?.trim() || 'SELECT 1';
-          item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : 60;
+          item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : Number(checkInterval);
         } else if (type === 'push') {
           item.host = 'passive-push';
-          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : 60;
+          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
         }
         parsed.push(item);
       }
@@ -378,6 +387,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       config_json.scheme = scheme;
       config_json.method = method;
       config_json.ignore_tls = ignoreTls;
+      config_json.timeout = timeoutSeconds;
     } else if (type === 'snmp') {
       config_json.community = snmpCommunity;
     } else if (type === 'ssh') {
@@ -435,13 +445,21 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     }
   };
 
+  /** What the form does not show, such as headers set through the API: an edit must not delete it. */
+  const keptConfig = () => {
+    if (!editingMonitor || editingMonitor.type !== type) return {};
+    return Object.fromEntries(Object.entries(editingMonitor.config_json || {}).filter(
+      ([key]) => !FORM_KEYS.has(key) || (key === 'timeout' && type !== 'http')));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const notifications: any[] = [];
     if (appriseUri.trim() !== '') {
       notifications.push({ apprise_uri: appriseUri.trim() });
     }
-    const base_config_json: any = { 
+    const base_config_json: any = {
+      ...keptConfig(),
       notifications,
       notification_ids: selectedNotificationIds
     };
@@ -457,11 +475,12 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     if (Object.keys(thresholdOverrides).length > 0) {
       base_config_json.thresholds = thresholdOverrides;
     }
-    if (retries !== '') base_config_json.retries = Number(retries);
+    if (isFailedChecks(failedChecks)) base_config_json.retries = Number(failedChecks) - 1;
     if (type === 'http') {
       base_config_json.scheme = scheme;
       base_config_json.method = method;
       base_config_json.ignore_tls = ignoreTls;
+      base_config_json.timeout = timeoutSeconds;
     } else if (type === 'snmp') {
       base_config_json.community = snmpCommunity;
     } else if (type === 'ssh') {
@@ -524,7 +543,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     }
   };
 
-  const waitSeconds = Number(retries === '' ? globalRetries : retries) * Number(checkInterval);
+  const waitSeconds = (isFailedChecks(failedChecks) ? Number(failedChecks) - 1 : defaults.retries) * Number(checkInterval);
 
   // Guard must remain after all hooks to prevent conditional render violations
   if (!isOpen) return null;
@@ -726,6 +745,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   <option value="PUT">PUT</option>
                 </select>
               </div>
+              <div className="form-group">
+                <label htmlFor="monitor-timeout">Request timeout (seconds)</label>
+                <input id="monitor-timeout" type="number" inputMode="numeric" min="1" max="60" required
+                  value={timeoutSeconds || ''} onChange={(e) => setTimeoutSeconds(Number(e.target.value))} />
+              </div>
               <div className="form-group" style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
                 <input 
                   type="checkbox" 
@@ -866,11 +890,9 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           )}
 
           <div className="form-group">
-            <label htmlFor="monitor-retries">Send an alert after</label>
-            <select id="monitor-retries" value={retries} onChange={e => setRetries(e.target.value)}>
-              <option value="">Use Preferences: {failedChecks(globalRetries + 1)}</option>
-              {FAILED_CHECKS.map(n => <option key={n} value={n - 1}>{failedChecks(n)}</option>)}
-            </select>
+            <label htmlFor="monitor-retries">Failed checks in a row before an alert</label>
+            <input id="monitor-retries" type="number" inputMode="numeric" min={1} max={MAX_FAILED_CHECKS} step={1} title={FAILED_CHECKS_HINT}
+              placeholder={`${defaults.retries + 1} (from Preferences)`} value={failedChecks} onChange={e => setFailedChecks(e.target.value)} />
             {waitSeconds > 0 ? (
               <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
                 The alert comes about {formatDuration(waitSeconds * 1000)} after the first failed check.

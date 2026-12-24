@@ -225,6 +225,16 @@ def start_scheduler() -> BackgroundScheduler:
             misfire_grace_time=600,
             coalesce=True,
         )
+    # Daily: certificates that expire soon, and whether last night's database backup is there
+    from app.services import backups, certificates
+    for job_id, func, hour in (
+        ("certificate_check", certificates.check_job, certificates.DAILY_HOUR),
+        ("backup_check", backups.check_job, backups.DAILY_CHECK_HOUR),
+    ):
+        scheduler.add_job(
+            func=func, trigger=CronTrigger(hour=hour, minute=0, timezone=hcp_log_service.WIB),
+            id=job_id, replace_existing=True, max_instances=1, misfire_grace_time=3600, coalesce=True,
+        )
     logger.info("Scheduled HCP access log read at %s:00 WIB", hcp_log_service.DAILY_HOURS)
 
     scheduler.start()
@@ -256,3 +266,13 @@ def remove_target_job(scheduler: BackgroundScheduler, target_id: str) -> None:
         logger.info(f"Dynamically removed job for target {target_id}")
     except Exception:
         pass
+
+
+def sync_target_jobs(scheduler: BackgroundScheduler, db) -> None:
+    """Make the check jobs match the monitors in the database, after an import changed many at once."""
+    enabled = {t.id: t for t in db.query(Target).filter(Target.enabled.is_(True))}
+    for job in scheduler.get_jobs():
+        if job.id.startswith("check_") and job.id[len("check_"):] not in enabled:
+            scheduler.remove_job(job.id)
+    for target in enabled.values():
+        add_target_job(scheduler, target)

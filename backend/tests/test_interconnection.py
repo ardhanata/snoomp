@@ -113,7 +113,7 @@ def test_hcp_problems(db):  # noqa: F811
 def test_links(monkeypatch):
     monkeypatch.setattr("app.services.settings_store.get_section", lambda name, db=None: {"public_url": ""})
     assert links.monitor_url("a") is None
-    monkeypatch.setenv("SNOOMP_PUBLIC_URL", "http://env/")
+    monkeypatch.setenv("APP_URL", "http://env/")
     assert links.monitor_url("a b") == "http://env/?monitor=a%20b"
     monkeypatch.setattr("app.services.settings_store.get_section", lambda name, db=None: {"public_url": "http://10.1.1.1:8008"})
     assert links.hcp_url("x") == "http://10.1.1.1:8008/?view=hcp&hcp=x"

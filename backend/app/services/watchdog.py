@@ -66,7 +66,9 @@ def _wib(moment: datetime.datetime) -> str:
     return (moment + datetime.timedelta(hours=7)).strftime("%d %b %Y, %H:%M WIB")
 
 
-def _send(db: Session, new_status: str, title: str, body: str) -> int:
+def send(
+    db: Session, new_status: str, title: str, body: str, subject: str = "Snoomp monitoring", kind: str = "self-check",
+) -> int:
     """Deliver to every default channel and the Discord integration. Returns how many accepted it."""
     from app.notifications import discord
     from app.services.notification_service import notify_default_channels
@@ -74,8 +76,8 @@ def _send(db: Session, new_status: str, title: str, body: str) -> int:
     delivered = notify_default_channels(db, new_status, title, body)
     try:
         if discord.alerts_enabled() and discord.send_now([discord.DiscordAlert(
-            target_name="Snoomp monitoring", host="snoomp", target_type="self-check",
-            prev_status="up" if new_status == "down" else "down", new_status=new_status, error=body,
+            target_name=subject, host="snoomp", target_type=kind,
+            prev_status="down" if new_status == "up" else "up", new_status=new_status, error=body,
         )]):
             delivered += 1
     except Exception as exc:  # noqa: BLE001
@@ -95,14 +97,14 @@ class Watchdog:
         if current.running:
             if self.alerted_at is not None:
                 self.alerted_at = None
-                _send(db, "up", "✅ Snoomp is checking again", "Monitor checks have resumed.")
+                send(db, "up", "✅ Snoomp is checking again", "Monitor checks have resumed.")
             return
         if self.alerted_at is not None and now - self.alerted_at < REMIND_EVERY:
             return
 
         last = _wib(current.last_check) if current.last_check else "never"
         logger.error("No monitor check is being recorded. Last check: %s", last)
-        delivered = _send(
+        delivered = send(
             db, "down", "🔴 Snoomp has stopped checking",
             f"No monitor check is being recorded. Last check: {last}.\n"
             "Statuses on the dashboard are out of date and outages are not reported.\n"

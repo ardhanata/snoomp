@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Daily database backup:** a new `backup` container writes a full backup at 01:00 WIB to `data/backups` and keeps the newest 7 (`SNOOMP_BACKUP_DIR`, `SNOOMP_BACKUP_KEEP`). It stops before the disk is full. Preferences, Backup & Restore shows the last one, and Snoomp sends a warning at 06:00 WIB when a day is missing.
+- **Certificates:** one message a day at 08:00 WIB names the HTTPS monitors whose certificate expires in 30 days or less, and again at 7 days. Monitors that ignore certificate errors are not included.
+- **HTTP monitors:** the request timeout is a field in the form.
+
+### Fixed
+- **`scripts/restore.sh`** reported success also when the restore failed, and skipped the steps that TimescaleDB needs. It now restores into a new database and changes to it only when it is complete. The previous database stays as `<name>_old`. CI restores a backup in each run.
+- **New monitor defaults** (interval, timeout, type, environment tag) were saved but never used.
+- **Problems without an end:** a warning that became an outage stayed open in the database, and so did a problem of a monitor that was paused or deleted. Old records are corrected at the first start.
+- **Editing a monitor** deleted settings that the form does not show, such as HTTP headers set through the API.
+- **Export and import:** HCP endpoints are included, and imported monitors are checked at once instead of after a restart.
+- **One address for all links:** alerts and password emails use the address in Preferences, else `APP_URL`. `SNOOMP_PUBLIC_URL` is gone; it never reached the containers. A localhost address is not used.
+
 ### Security
 - **Password reset links (`routes/auth.py`):** the link is built from `APP_URL` only. It used to fall back to the `Origin` or `Host` header, so a forged request could send a user a link to another site with a valid token. **Set `APP_URL`**: without it no reset email is sent.
 - **Tokens in logs:** reset links are no longer logged when email fails, and `token=` values are masked in the uvicorn access log.
@@ -27,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **Preferences is a page** with an address for each section. The save bar stays in view and says if there are changes that are not saved. Those changes stay when you open another page.
+- **Messages** show at the bottom right, also above an open dialog. Errors are red and stay longer.
+- **You type the number of failed checks before an alert**, from 1 to 100, in Preferences and in each monitor.
 - **New Executive summary**, in the order of the Core System page: status now, one card per system, trends. Each card shows how much of the downtime that the SLA permits is used, and the change from the period before. Periods are 7 days, 30 days, a quarter or the year, also in the PDF. The page also shows the longest outages, the status of the Core Systems and HCP storage.
 - **One rule for availability** in the Cockpit, the Executive summary, the monitor reports and all PDF files: only a monitor that is down counts against it, and each monitor has the same weight. A critical limit no longer counts as an outage. The Executive summary showed the share of monitors that were green at that moment, and paused monitors made it lower; it now shows the last 30 days. Months are calendar months in Jakarta.
 - **HCP storage is part of the whole.** Problems with quotas, nodes and data show in the Cockpit, the Executive summary and their PDF files.

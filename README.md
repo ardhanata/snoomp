@@ -151,6 +151,19 @@ two required values are `JWT_SECRET` and `POSTGRES_PASSWORD`. Set
   bridge network. `network_mode: host` is only needed if targets must reach
   Snoomp inbound on arbitrary ports.
 
+### Backup and restore
+
+The `backup` container writes a full database backup to `data/backups` every day at 01:00 WIB and
+keeps the newest 7. Snoomp shows the last one in Preferences and sends a warning when one is missing.
+
+```bash
+docker compose exec backup sh /db-backup.sh once                    # back up now
+sudo bash scripts/restore.sh data/backups/snoomp-YYYYMMDD-HHMM.dump    # restore
+```
+
+The restore goes into a new database first; a failed one changes nothing. Put `SNOOMP_BACKUP_DIR` on
+another disk or a network share, and keep a copy of `.env`: the daily backup does not contain it.
+
 ### Migrating from a previous Windows install
 
 The Windows executable, installer and in-app updater have been removed;
@@ -161,9 +174,7 @@ Compose is the only supported deployment. To carry existing data across:
 pg_dump -U snoomp_admin -d snoomp_db -Fc -f snoomp.dump
 
 # On the new Linux host, after `docker compose up -d`:
-docker compose cp snoomp.dump db:/tmp/snoomp.dump
-docker compose exec db pg_restore -U snoomp_admin -d snoomp_db --clean --if-exists /tmp/snoomp.dump
-docker compose restart api worker
+bash scripts/restore.sh snoomp.dump
 ```
 
 SQLite is no longer supported — the app refuses to start on a `sqlite://` URL

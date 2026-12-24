@@ -5,11 +5,13 @@ Require a running Snoomp to complete one real check, from the API through the wo
     SMOKE_PASSWORD=... python scripts/smoke-test.py --url http://localhost:8008 --target api:8000
 
 --target is an HTTP address as the worker sees it. A temporary monitor is created and removed.
+In CI it also restores the first database backup and requires the monitors in it to come back.
 Uses the standard library only.
 """
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -48,6 +50,23 @@ def wait(what: str, seconds: int, attempt):
     sys.exit(f"FAIL  {what}: nothing after {seconds}s{f' ({last})' if last else ''}")
 
 
+def check_restore(api: Api, sign_in) -> None:
+    """Back up, lose a monitor, restore, and find it again. Only for CI: it replaces the database."""
+    monitor = api.call("POST", "/api/targets", {
+        "name": "In the backup", "type": "ping", "host": "127.0.0.1", "check_interval": 3600, "config_json": {}})
+    run = lambda *command: subprocess.run(command, check=True)  # noqa: E731
+    run("docker", "compose", "exec", "-T", "backup", "sh", "/db-backup.sh", "once")
+    if not api.call("GET", "/api/backup/status")["ok"]:
+        sys.exit("FAIL  Snoomp does not see the backup")
+    api.call("DELETE", f"/api/targets/{monitor['id']}")
+    # The files belong to root.
+    run("sudo", "sh", "-c", "bash scripts/restore.sh \"$(ls data/backups/snoomp-*.dump | tail -n 1)\"")
+    api.token = wait("sign in after the restore", 120, sign_in)["access_token"]
+    if monitor["id"] not in [t["id"] for t in api.call("GET", "/api/targets")]:
+        sys.exit("FAIL  the monitor in the backup did not come back")
+    print("ok    the backup restores", flush=True)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", required=True)
@@ -62,8 +81,11 @@ def main() -> None:
     api = Api(args.url)
     wait("API answers", 120, lambda: api.call("GET", "/api/version"))
     wait("web page is served", 10, lambda: b"<div id=\"root\"" in api.call("GET", "/"))
-    api.token = wait("sign in", 20, lambda: api.call(
-        "POST", "/api/auth/login", {"username": args.username, "password": password}, form=True))["access_token"]
+
+    def sign_in():
+        return api.call("POST", "/api/auth/login", {"username": args.username, "password": password}, form=True)
+
+    api.token = wait("sign in", 20, sign_in)["access_token"]
 
     monitor = api.call("POST", "/api/targets", {
         "name": "Smoke test", "type": "http", "host": host, "port": int(port), "path": "/api/version",
@@ -77,6 +99,8 @@ def main() -> None:
         wait("health reports ok", 10, lambda: api.call("GET", "/api/health")["status"] == "ok")
     finally:
         api.call("DELETE", f"/api/targets/{monitor['id']}")
+    if os.environ.get("CI") == "true":
+        check_restore(api, sign_in)
     print("Snoomp works end to end.")
 
 

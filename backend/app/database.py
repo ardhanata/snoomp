@@ -180,6 +180,35 @@ def _ensure_hcp_log_columns():
         db.close()
 
 
+def _close_replaced_incidents():
+    """
+    Give an end to problems that never got one: those replaced by a later problem of the same
+    monitor, and those of a monitor that is paused or deleted.
+    """
+    if engine.dialect.name != "postgresql":
+        return
+    db = SessionLocal()
+    try:
+        replaced = db.execute(text("""
+            UPDATE incidents i SET resolved_at = GREATEST(i.started_at, n.next_at)
+            FROM (SELECT id, LEAD(started_at) OVER (PARTITION BY target_id ORDER BY id) AS next_at FROM incidents) n
+            WHERE n.id = i.id AND i.resolved_at IS NULL AND n.next_at IS NOT NULL
+        """)).rowcount
+        unwatched = db.execute(text("""
+            UPDATE incidents i SET resolved_at = GREATEST(i.started_at, COALESCE(
+                (SELECT MAX(h.checked_at) FROM heartbeats h WHERE h.target_id = i.target_id), i.started_at))
+            WHERE i.resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM targets t WHERE t.id = i.target_id AND t.enabled)
+        """)).rowcount
+        db.commit()
+        if replaced or unwatched:
+            logger.info("Ended %d replaced problems and %d of paused or deleted monitors", replaced, unwatched)
+    except Exception as e:
+        db.rollback()
+        logger.warning("Old incidents could not be ended: %s", e)
+    finally:
+        db.close()
+
+
 def init_db():
     # Import models to ensure they are registered on Base
     from app.models.user import User
@@ -188,6 +217,7 @@ def init_db():
     from app.models.heartbeat import Heartbeat
     from app.models.incident import Incident
     from app.models.heartbeat_hour import HeartbeatHour  # noqa: F401
+    from app.models.certificate import CertificateWarning  # noqa: F401
     from app.models.setting import Setting
     from app.models.notification import Notification
     from app.models.hcp import HcpTenant
@@ -206,6 +236,7 @@ def init_db():
     _ensure_hcp_columns()
     _ensure_hcp_log_columns()
     _repair_push_statuses()
+    _close_replaced_incidents()
     _migrate_lowercase_tags()
 
     # TimescaleDB extension/hypertable queries are Postgres-only

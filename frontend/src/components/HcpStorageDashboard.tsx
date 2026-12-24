@@ -106,7 +106,7 @@ const UsageCell = ({ used, limit, percent, noLimit, color }: {
 interface HcpStorageDashboardProps {
   token: string | null;
   apiUrl: string;
-  onToast?: (msg: string) => void;
+  onToast?: (msg: string, tone?: 'success' | 'error') => void;
 }
 
 export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
@@ -193,9 +193,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
   const [localToast, setLocalToast] = useState<string | null>(null);
 
-  const triggerToast = (msg: string) => {
+  const triggerToast = (msg: string, tone?: 'success' | 'error') => {
     if (onToast) {
-      onToast(msg);
+      onToast(msg, tone);
     } else {
       setLocalToast(msg);
       setTimeout(() => setLocalToast(null), 3500);
@@ -205,7 +205,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const handleManualSync = async () => {
     if (!activeTenant) return;
     setRefreshing(true);
-    triggerToast(`Syncing metrics for ${activeTenant.name}...`);
+    triggerToast(`The sync of ${activeTenant.name} started`);
     try {
       const res = await fetch(`${apiUrl}/api/hcp/tenants/${encodeURIComponent(activeTenant.id)}/sync`, {
         method: 'POST',
@@ -215,18 +215,18 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         const updated = await res.json();
         setTenants(prev => prev.map(t => (t.id === updated.id ? updated : t)));
         if (updated.last_error) {
-          triggerToast(`Sync error: ${updated.last_error}`);
+          triggerToast(`The sync did not complete: ${updated.last_error}`, 'error');
           return;
         }
         const tenantCount = updated.metrics?.tenants?.length;
         const countSuffix = tenantCount ? ` (${tenantCount} tenants)` : '';
-        triggerToast(`Successfully synced ${activeTenant.name}${countSuffix}`);
+        triggerToast(`${activeTenant.name} is up to date${countSuffix}`);
       } else {
-        triggerToast(`Sync failed: HTTP ${res.status}`);
+        triggerToast(`The sync did not complete (HTTP ${res.status}). Try again.`, 'error');
       }
     } catch (err) {
       console.error('Failed to sync HCP tenant:', err);
-      triggerToast('The sync did not complete. Try again.');
+      triggerToast('The sync did not complete. Try again.', 'error');
     } finally {
       setRefreshing(false);
     }

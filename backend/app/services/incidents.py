@@ -12,7 +12,7 @@ from app.models.target import Target
 logger = logging.getLogger(__name__)
 
 #: One missed check is often the network. `retries` more must fail before the alert.
-MAX_RETRIES = 10
+MAX_RETRIES = 99
 _SEVERITY = {"up": 0, "warning": 1, "degraded": 1, "critical": 2, "down": 3, "off": 3}
 
 
@@ -38,6 +38,13 @@ def retries_of(target: Target, defaults: dict[str, Any]) -> int:
     return 0
 
 
+def end_open(db: Session, target_id: str, moment: Optional[datetime.datetime] = None) -> None:
+    """End what is still open: the next problem took its place, or nobody watches the monitor now."""
+    moment = moment or datetime.datetime.utcnow()
+    for incident in db.query(Incident).filter(Incident.target_id == target_id, Incident.resolved_at.is_(None)):
+        incident.resolved_at = max(moment, incident.started_at)
+
+
 def record_transition(db: Session, target: Target, status: str, retries: int) -> Optional[Transition]:
     """
     Open or close the incident for the check that was just recorded. Returns what to alert, or None.
@@ -53,10 +60,11 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
         .all()
     )
     last = (
-        db.query(Incident.to_status).filter(Incident.target_id == target.id)
+        db.query(Incident.to_status, Incident.resolved_at).filter(Incident.target_id == target.id)
         .order_by(Incident.id.desc()).first()
     )
-    known = last.to_status if last else "up"
+    # A problem that ended without a recovery belongs to a monitor that was paused: start again.
+    known = last.to_status if last and (last.to_status == "up" or last.resolved_at is None) else "up"
     if status == known:
         return None
 
@@ -78,5 +86,7 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
     if len(beats) <= retries or any(_severity(beat.status) < _severity(status) for beat in beats):
         return None
     # The problem began with the first of these checks, not with the alert.
-    db.add(Incident(target_id=target.id, from_status=known, to_status=status, started_at=beats[-1].checked_at))
+    began = beats[-1].checked_at
+    end_open(db, target.id, began)
+    db.add(Incident(target_id=target.id, from_status=known, to_status=status, started_at=began))
     return Transition(known, None)

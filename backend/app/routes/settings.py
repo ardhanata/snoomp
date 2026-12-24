@@ -91,8 +91,8 @@ class DiscordSettings(BaseModel):
 
 class DefaultsSettings(BaseModel):
     check_interval: int = Field(default=60, ge=10, le=86400)
-    retries: int = Field(default=0, ge=0, le=10)
-    request_timeout: int = Field(default=10, ge=1, le=300)
+    retries: int = Field(default=0, ge=0, le=99)
+    request_timeout: int = Field(default=10, ge=1, le=60)
     monitor_type: str = "http"
     environment_tag: str = ""
     retention_days: int = Field(default=90, ge=1, le=3650)

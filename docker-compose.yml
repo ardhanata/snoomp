@@ -85,6 +85,8 @@ services:
       # Optional config.json override, history.json, members.json, and import/ for archive CSVs.
       # Must be writable by uid 10001: sudo mkdir -p data/coresystem/import && sudo chown -R 10001:10001 data/coresystem
       - "${SNOOMP_DATA_DIR:-./data}/coresystem:/app/data/coresystem"
+      # Only to show the state of the daily database backup.
+      - "${SNOOMP_BACKUP_DIR:-./data/backups}:/app/backups:ro"
     ports:
       - "${SNOOMP_BIND_IP:-0.0.0.0}:${SNOOMP_PORT:-8008}:8000"
     # ICMP raw sockets. The container still runs as non-root; this grants the
@@ -125,4 +127,28 @@ services:
       disable: true
     logging: *logging
 
-
+  # Daily database backup at 01:00 WIB (scripts/db-backup.sh). Restore with scripts/restore.sh.
+  backup:
+    image: timescale/timescaledb:2.17.2-pg16
+    container_name: snoomp-backup
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/db-backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: "${POSTGRES_USER:-snoomp_admin}"
+      PGPASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}"
+      PGDATABASE: "${POSTGRES_DB:-snoomp_db}"
+      BACKUP_KEEP: "${SNOOMP_BACKUP_KEEP:-7}"
+    volumes:
+      - "./scripts/db-backup.sh:/db-backup.sh:ro"
+      # Another disk or a network share is better: a lost disk then does not take the backups too.
+      - "${SNOOMP_BACKUP_DIR:-./data/backups}:/backups"
+    depends_on:
+      db:
+        condition: service_healthy
+      # The API creates the tables. Its first start must come before the first backup.
+      api:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    logging: *logging

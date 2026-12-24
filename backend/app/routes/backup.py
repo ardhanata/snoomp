@@ -6,26 +6,42 @@ import datetime
 import json
 import logging
 from typing import Dict, Any, Optional
-from fastapi import APIRouter, Depends, HTTPException, status, Query, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Request, status, Query, UploadFile, File
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth.security import require_admin
+from app.models.hcp import HcpTenant
 from app.models.target import Target
 from app.models.notification import Notification
 from app.models.status_page import StatusPage
 from app.models.setting import Setting
+from app.scheduler.runner import sync_target_jobs
+from app.services import backups
+from app.websockets import publish_update
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/backup", tags=["Backup & Restore"])
 
 
+_HCP_FIELDS = (
+    "id", "name", "host", "port", "tenant_name", "is_cluster", "username", "password", "ignore_tls", "site",
+    "enabled", "check_interval",
+)
+
+
+@router.get("/status")
+def backup_status(_user=Depends(require_admin)):
+    """The daily database backup, as written by the backup container."""
+    return backups.status()
+
+
 @router.get("/export")
 def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
     """
-    Export all Snoomp configurations (targets, notifications, status pages, settings) as JSON.
+    Export all Snoomp configurations (targets, notifications, status pages, HCP endpoints, settings) as JSON.
     """
     targets = db.query(Target).all()
     notifications = db.query(Notification).all()
@@ -76,6 +92,7 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
                 }
                 for sp in status_pages
             ],
+            "hcp_tenants": [{key: getattr(h, key) for key in _HCP_FIELDS} for h in db.query(HcpTenant)],
             "settings": [
                 {
                     "key": s.key,
@@ -102,6 +119,7 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
 
 @router.post("/import")
 async def import_backup(
+    request: Request,
     file: Optional[UploadFile] = File(None),
     mode: str = Query("merge", pattern="^(merge|replace)$"),
     db: Session = Depends(get_db),
@@ -125,7 +143,7 @@ async def import_backup(
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Invalid backup file: missing root 'data' object")
 
-    imported_counts = {"targets": 0, "notifications": 0, "status_pages": 0, "settings": 0}
+    imported_counts = {"targets": 0, "notifications": 0, "status_pages": 0, "hcp_tenants": 0, "settings": 0}
 
     try:
         # Clean existing records if replace mode
@@ -134,6 +152,9 @@ async def import_backup(
             db.query(Target).delete()
             db.query(Notification).delete()
             db.query(Setting).delete()
+            # Backups from before 1.7 have no HCP endpoints; keep the current ones then.
+            if "hcp_tenants" in data:
+                db.query(HcpTenant).delete()
             db.flush()
 
         # Restore notifications
@@ -221,6 +242,19 @@ async def import_backup(
 
         db.flush()
 
+        # Restore HCP endpoints
+        for h_data in data.get("hcp_tenants", []):
+            values = {key: h_data[key] for key in _HCP_FIELDS if h_data.get(key) is not None}
+            hcp = db.query(HcpTenant).filter_by(id=values.get("id")).first()
+            if hcp:
+                for key, value in values.items():
+                    setattr(hcp, key, value)
+            else:
+                db.add(HcpTenant(**values))
+            imported_counts["hcp_tenants"] += 1
+
+        db.flush()
+
         # Restore settings
         for s_data in data.get("settings", []):
             key = s_data.get("key")
@@ -235,6 +269,9 @@ async def import_backup(
             imported_counts["settings"] += 1
 
         db.commit()
+        if hasattr(request.app.state, "scheduler"):
+            sync_target_jobs(request.app.state.scheduler, db)
+        publish_update({"type": "reload"})
 
         logger.info(
             "Admin '%s' restored backup (mode=%s): %d targets, %d notifications, %d status pages, %d settings",
@@ -250,6 +287,7 @@ async def import_backup(
                 "targets": imported_counts["targets"],
                 "notification_channels": imported_counts["notifications"],
                 "status_pages": imported_counts["status_pages"],
+                "hcp_endpoints": imported_counts["hcp_tenants"],
                 "settings": imported_counts["settings"],
             },
             "message": f"Successfully restored {imported_counts['targets']} target(s), {imported_counts['notifications']} notification(s), and {imported_counts['status_pages']} status page(s)."

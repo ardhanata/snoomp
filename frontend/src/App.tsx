@@ -5,6 +5,8 @@ import './styles/toast.css';
 import FleetDashboard from './components/FleetDashboard';
 import { StatusPageState } from './components/StatusPageState';
 import Dialog from './components/Dialog';
+import { Toast } from './components/Toast';
+import type { ToastMessage, ToastTone } from './components/Toast';
 import { ConfirmDialog, confirmAction } from './components/ConfirmDialog';
 import { Meter, ResourceMeter, percentText } from './components/ResourceMeter';
 import { SnoompLogo, SnoompLoader } from './components/SnoompLogo';
@@ -60,7 +62,7 @@ const PublicStatusIndex = React.lazy(() => import('./components/PublicStatusPage
 const isStatusPath = () => /^\/status(\/|$)/.test(window.location.pathname);
 const MonitorModal = React.lazy(() => import('./components/MonitorModal'));
 const BatchEditModal = React.lazy(() => import('./components/BatchEditModal'));
-const UserPreferencesModal = React.lazy(() => import('./components/UserPreferencesModal'));
+const PreferencesPage = React.lazy(() => import('./components/UserPreferencesModal'));
 const UpdateModal = React.lazy(() => import('./components/UpdateModal'));
 const HcpStorageDashboard = React.lazy(() => import('./components/HcpStorageDashboard'));
 
@@ -330,22 +332,25 @@ function App() {
     applyAccent(accentColor, theme);
   }, [theme, accentColor]);
 
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showToast = (msg: string) => {
+  const showToast = useCallback((text: string, tone: ToastTone = 'success') => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    setToastMsg(msg);
-    toastTimer.current = setTimeout(() => setToastMsg(null), 3000);
-  };
+    setToast({ text, tone, id: Date.now() });
+    toastTimer.current = setTimeout(() => setToast(null), tone === 'error' ? 8000 : 5000);
+  }, []);
 
   const searchParams = new URLSearchParams(window.location.search);
 
-  const [view, setView] = useState<'dashboard' | 'status-pages' | 'executive' | 'hcp'>(
+  const [view, setView] = useState<'dashboard' | 'status-pages' | 'executive' | 'hcp' | 'preferences'>(
     (searchParams.get('view') as any) || 'dashboard'
   );
   const [initialLoading, setInitialLoading] = useState(true);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [showPreferencesModal, setShowPreferencesModal] = useState(false);
+  const preferencesOpened = useRef(false);
+  if (view === 'preferences') preferencesOpened.current = true;
+  /** Pages without the list of monitors. */
+  const fullWidth = view === 'executive' || view === 'preferences';
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [latestVersion, setLatestVersion] = useState('');
@@ -532,6 +537,7 @@ function App() {
   useEffect(() => {
     if (view === 'executive') document.title = 'Executive Dashboard - Snoomp';
     else if (view === 'status-pages') document.title = 'Status Pages - Snoomp';
+    else if (view === 'preferences') document.title = 'Preferences - Snoomp';
     else if (view === 'hcp') document.title = 'HCP Storage - Snoomp';
     else if (view === 'dashboard' && selectedMonitor) document.title = `${selectedMonitor.name} - Snoomp`;
     else document.title = 'Snoomp';
@@ -613,6 +619,7 @@ function App() {
       setOrDelete('view', view !== 'dashboard' ? view : null);
       setOrDelete('monitor', selectedMonitor?.id);
       if (view !== 'executive') url.searchParams.delete('execPeriod');
+      if (view !== 'preferences') url.searchParams.delete('section');
       if (view !== 'hcp') HCP_PARAMS.forEach(key => url.searchParams.delete(key));
 
       if (url.toString() !== window.location.href) {
@@ -657,7 +664,7 @@ function App() {
     setDownloadingPdf(key);
     const res = await downloadPdf(`${API_URL}${path}`, token);
     setDownloadingPdf(null);
-    if (!res.ok) showToast(res.error || 'The report is not ready. Try again.');
+    if (!res.ok) showToast(res.error || 'The report is not ready. Try again.', 'error');
     else showToast(`Downloaded ${res.filename}`);
   }, [token]);
 
@@ -683,7 +690,7 @@ function App() {
       if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) {
         setReportData(null);
-        showToast('The report is not ready. Try again.');
+        showToast('The report is not ready. Try again.', 'error');
         return;
       }
 
@@ -714,7 +721,7 @@ function App() {
       });
     } catch {
       setReportData(null);
-      showToast('Snoomp cannot connect to the server. Try again.');
+      showToast('Snoomp cannot connect to the server. Try again.', 'error');
     } finally {
       setReportLoading(false);
     }
@@ -737,7 +744,7 @@ function App() {
       if (res.status === 401) { handleLogout(); return; }
       if (!res.ok) {
         setUtilizationData(null);
-        showToast('The report is not ready. Try again.');
+        showToast('The report is not ready. Try again.', 'error');
         return;
       }
 
@@ -745,7 +752,7 @@ function App() {
       setUtilizationData(d);
     } catch {
       setUtilizationData(null);
-      showToast('Snoomp cannot connect to the server. Try again.');
+      showToast('Snoomp cannot connect to the server. Try again.', 'error');
     } finally {
       setUtilizationLoading(false);
     }
@@ -762,10 +769,10 @@ function App() {
       if (res.ok) {
         showToast('The check starts soon.');
       } else {
-        showToast('The check did not start. Try again.');
+        showToast('The check did not start. Try again.', 'error');
       }
     } catch {
-      showToast('Snoomp cannot connect to the server. Try again.');
+      showToast('Snoomp cannot connect to the server. Try again.', 'error');
     }
   };
 
@@ -881,12 +888,12 @@ function App() {
 
   const handleApiResponseError = async (res: Response, defaultMsg: string = 'Operation failed') => {
     if (res.status === 401) {
-      showToast('Your session ended. Sign in again.');
+      showToast('Your session ended. Sign in again.', 'error');
       setToken(null);
       return true;
     }
     const e = await res.json().catch(() => ({}));
-    showToast(`Error: ${e.detail || defaultMsg}`);
+    showToast(e.detail || defaultMsg, 'error');
     return false;
   };
 
@@ -1177,7 +1184,7 @@ function App() {
         if (event.code === 1008) {
           setWsStatus('disconnected');
           handleLogout();
-          showToast('Your session ended. Sign in again.');
+          showToast('Your session ended. Sign in again.', 'error');
           return;
         }
         setWsStatus('reconnecting');
@@ -1274,7 +1281,7 @@ function App() {
       const res = await fetch(url, { method, headers: h, body: JSON.stringify(data) });
       if (res.ok) { setIsModalOpen(false); setEditingMonitor(null); fetchStats(); }
       else { await handleApiResponseError(res, 'The monitor is not saved.'); }
-    } catch { showToast('The monitor is not saved.'); }
+    } catch { showToast('The monitor is not saved.', 'error'); }
   };
 
   const handleToggleMonitor = async (m: any) => {
@@ -1356,7 +1363,7 @@ function App() {
   };
 
   const handleSaveStatusPage = async () => {
-    if (!spForm.name || !spForm.slug) { showToast('Enter a name and a slug.'); return; }
+    if (!spForm.name || !spForm.slug) { showToast('Enter a name and a slug.', 'error'); return; }
     setSpSaving(true);
     try {
       const h = { 'Content-Type': 'application/json', ...authHeaders() };
@@ -1365,7 +1372,7 @@ function App() {
       const res = await fetch(url, { method, headers: h, body: JSON.stringify(spForm) });
       if (res.ok) { await fetchStatusPages(); setShowSpModal(false); }
       else { await handleApiResponseError(res, 'The status page is not saved.'); }
-    } catch { showToast('The status page is not saved.'); }
+    } catch { showToast('The status page is not saved.', 'error'); }
     setSpSaving(false);
   };
 
@@ -1400,7 +1407,7 @@ function App() {
     }
     const failed = results.filter(r => r.status === 'rejected' || !r.value.ok).length;
     if (failed > 0) {
-      showToast(`Could not ${action} ${failed} of ${plural(results.length, 'monitor')}.`);
+      showToast(`Could not ${action} ${failed} of ${plural(results.length, 'monitor')}.`, 'error');
       await fetchMonitorsDirectly();
     }
   };
@@ -1998,11 +2005,7 @@ function App() {
       {/* Accessible high-contrast skip link in both dark and light themes (WCAG 1.4.3) */}
       <a href="#main-content" style={{ position: 'absolute', top: '-1000px', left: '12px', background: 'var(--bg-elevated)', color: 'var(--text-primary)', border: '2px solid var(--accent)', padding: '8px 16px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '14px', zIndex: 10000, boxShadow: '0 4px 12px var(--shadow)' }} onFocus={e => e.currentTarget.style.top = '12px'} onBlur={e => e.currentTarget.style.top = '-999px'}>Skip to main content</a>
       <ConfirmDialog />
-      {toastMsg && (
-        <div role="status" aria-live="polite" className="toast-notification">
-          {toastMsg}
-        </div>
-      )}
+      {toast ? <Toast key={toast.id} toast={toast} onClose={() => setToast(null)} /> : null}
 
       {/* ─────────────────────────────────────
           TOP NAVBAR
@@ -2010,7 +2013,7 @@ function App() {
       <nav className="top-navbar">
         {/* Drawer toggle — CSS hides it at/above the breakpoint, so it costs
             nothing on desktop and needs no viewport state to render. */}
-        {view !== 'executive' && (
+        {!fullWidth && (
           <button
             type="button"
             ref={drawerToggleRef}
@@ -2122,12 +2125,12 @@ function App() {
                 gap: '4px'
               }}>
                 <button
-                  onClick={() => { setShowProfileMenu(false); setShowPreferencesModal(true); }}
+                  onClick={() => { setShowProfileMenu(false); setSelectedMonitor(null); setView('preferences'); }}
                   style={{ background: 'transparent', border: 'none', padding: '8px 12px', textAlign: 'left', cursor: 'pointer', borderRadius: '4px', fontSize: '14px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}
                   onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(var(--overlay-rgb), 0.05)'}
                   onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                 >
-                  <Sliders size={16} /> User Preferences
+                  <Sliders size={16} /> Preferences
                 </button>
                 <button
                   onClick={() => { setShowProfileMenu(false); setShowUpdateModal(true); }}
@@ -2182,7 +2185,7 @@ function App() {
         <div className="app-layout">
 
           {/* ─── SIDEBAR ─── */}
-          {view !== 'executive' && (
+          {!fullWidth && (
             <aside
               id="sidebar-nav"
               className={`sidebar ${sidebarOpen ? 'is-open' : ''}`}
@@ -2659,7 +2662,31 @@ function App() {
 
           <main id="main-content" className="main-content" ref={mainContentRef}>
 
-            {view === 'executive' ? (
+            {preferencesOpened.current ? (
+              <React.Suspense fallback={<ChartSkeleton height={360} />}>
+                <PreferencesPage
+                isOpen={view === 'preferences'}
+                onToast={showToast}
+                apiUrl={API_URL}
+                token={token}
+                onTokenChange={(next) => { localStorage.setItem('snoomp_token', next); setToken(next); }}
+                role={role}
+                monitors={monitors}
+                allTags={allTags}
+                onRenameTag={handleRenameTag}
+                onDeleteTag={handleDeleteTag}
+                onAddTag={handleAddTag}
+                accent={accentColor}
+                onAccentChange={changeAccent}
+                isLight={theme === 'light'}
+                onSaved={(saved) => {
+                  setInstanceSettings(saved);
+                  applyAppearance(saved.appearance);
+                }}
+              />
+              </React.Suspense>
+            ) : null}
+            {view === 'preferences' ? null : view === 'executive' ? (
               <React.Suspense fallback={<ChartSkeleton height={360} />}>
                 <ExecutiveDashboard
                   monitors={monitors}
@@ -3680,26 +3707,6 @@ curl -X POST -H "Content-Type: application/json" \\
 
       {/* ─── MODALS (LAZY LOADED) ─── */}
       <React.Suspense fallback={null}>
-        <UserPreferencesModal
-          isOpen={showPreferencesModal}
-          onClose={() => setShowPreferencesModal(false)}
-          apiUrl={API_URL}
-          token={token}
-          onTokenChange={(next) => { localStorage.setItem('snoomp_token', next); setToken(next); }}
-          role={role}
-          monitors={monitors}
-          allTags={allTags}
-          onRenameTag={handleRenameTag}
-          onDeleteTag={handleDeleteTag}
-          onAddTag={handleAddTag}
-          accent={accentColor}
-          onAccentChange={changeAccent}
-          isLight={theme === 'light'}
-          onSaved={(saved) => {
-            setInstanceSettings(saved);
-            applyAppearance(saved.appearance);
-          }}
-        />
 
         <BatchEditModal
           isOpen={isBatchEditModalOpen}
@@ -3716,7 +3723,7 @@ curl -X POST -H "Content-Type: application/json" \\
           onSave={handleSaveMonitor}
           editingMonitor={editingMonitor}
           globalThresholds={instanceSettings.thresholds}
-          globalRetries={instanceSettings.defaults.retries}
+          defaults={instanceSettings.defaults}
           token={token}
           existingTags={allTags}
           onToast={showToast}

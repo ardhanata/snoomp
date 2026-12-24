@@ -188,6 +188,7 @@ export function applyAppearance(appearance: AppearanceSettings) {
   }
 }
 
-/** Choices for the number of failed checks in a row before an alert. The server stores one less, as `retries`. */
-export const FAILED_CHECKS = [1, 2, 3, 4, 5, 6, 8, 11];
-export const failedChecks = (count: number) => (count === 1 ? 'the first failed check' : `${count} failed checks in a row`);
+/** Failed checks in a row before an alert, as people type it. The server stores one less, as `retries`. */
+export const MAX_FAILED_CHECKS = 100;
+export const FAILED_CHECKS_HINT = `Enter a whole number from 1 to ${MAX_FAILED_CHECKS}.`;
+export const isFailedChecks = (text: string) => /^\d+$/.test(text.trim()) && Number(text) >= 1 && Number(text) <= MAX_FAILED_CHECKS;

@@ -9,6 +9,7 @@ from sqlalchemy.pool import StaticPool
 from app.main import app
 from app.database import Base, get_db
 from app.models.user import User
+from app.models.hcp import HcpTenant
 from app.models.target import Target
 from app.models.notification import Notification
 from app.models.status_page import StatusPage
@@ -198,3 +199,48 @@ def test_backup_import_invalid_file(client, admin_headers):
     res_bad = client.post("/api/backup/import", files=files_bad, headers=admin_headers)
     assert res_bad.status_code == 400
     assert "missing root 'data'" in res_bad.json()["detail"]
+
+
+def test_backup_has_the_hcp_endpoints(client, admin_headers):
+    db = TestingSessionLocal()
+    try:
+        db.add(HcpTenant(id="h1", name="HCP", host="hcp.local", username="u", password="p", is_cluster=True, enabled=False))
+        db.commit()
+        content = client.get("/api/backup/export", headers=admin_headers).content
+
+        def load(body, mode="replace"):
+            files = {"file": ("b.json", io.BytesIO(body), "application/json")}
+            return client.post(f"/api/backup/import?mode={mode}", files=files, headers=admin_headers).json()
+
+        db.query(HcpTenant).delete()
+        db.commit()
+        assert load(content)["stats"]["hcp_endpoints"] == 1
+        found = db.query(HcpTenant).one()
+        assert (found.id, found.password, found.is_cluster, found.enabled) == ("h1", "p", True, False)
+
+        # A file from before this change says nothing about HCP, so it must not delete it.
+        old = json.loads(content)
+        del old["data"]["hcp_tenants"]
+        load(json.dumps(old).encode())
+        assert db.query(HcpTenant).count() == 1
+    finally:
+        db.close()
+
+
+def test_import_schedules_the_monitors(client, admin_headers):
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    scheduler = BackgroundScheduler()
+    scheduler.start(paused=True)
+    scheduler.add_job(print, id="check_gone", trigger="interval", seconds=60)
+    scheduler.add_job(print, id="retention_purge", trigger="interval", seconds=60)
+    app.state.scheduler = scheduler
+    try:
+        targets = [{"id": i, "name": i, "type": "ping", "host": "h", "check_interval": 30, "enabled": i == "on"} for i in ("on", "off")]
+        body = json.dumps({"data": {"targets": targets}}).encode()
+        client.post("/api/backup/import?mode=replace", headers=admin_headers,
+                    files={"file": ("b.json", io.BytesIO(body), "application/json")})
+        assert {job.id for job in scheduler.get_jobs()} == {"check_on", "retention_purge"}
+    finally:
+        del app.state.scheduler
+        scheduler.shutdown(wait=False)

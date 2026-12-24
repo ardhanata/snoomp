@@ -51,7 +51,7 @@ def test_the_incident_begins_with_the_first_failed_check(db):  # noqa: F811
 
 
 @pytest.mark.parametrize("own,general,expected", [
-    (None, 2, 2), (0, 2, 0), ("3", 0, 3), (99, 0, 10), (-1, 0, 0), ("x", 2, 2), ("", 1, 1), (None, None, 0)])
+    (None, 2, 2), (0, 2, 0), ("3", 0, 3), (200, 0, 99), (-1, 0, 0), ("x", 2, 2), ("", 1, 1), (None, None, 0)])
 def test_own_number_goes_before_the_general_one(own, general, expected):
     config = {} if own is None else {"retries": own}
     assert incidents.retries_of(Target(id="t", config_json=config), {"retries": general}) == expected

@@ -1,20 +1,21 @@
+import DatabaseBackup from './DatabaseBackup';
 import { confirmAction } from './ConfirmDialog';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
-  X, Sliders, Shield, Palette, Bell, Gear, Tag,
+  Shield, Palette, Bell, Gear, Tag,
   CheckCircle, Warning, WarningCircle, FloppyDisk, Info, PaperPlaneTilt, CircleNotch,
   Plus, PencilSimple, Database, DownloadSimple, UploadSimple, ArrowCircleUp, ArrowSquareOut,
   TerminalWindow, Copy, Check, ArrowsClockwise, User
 } from '@phosphor-icons/react';
-import Dialog from './Dialog';
-import IconButton from './IconButton';
+import '../styles/preferences.css';
+import { setUrlParams, useUrlParam } from '../utils/urlState';
 import { copyToClipboard } from '../utils/clipboard';
 import PreferencesTagsTab from './PreferencesTagsTab';
 import { NotificationDialog, NotificationItem } from './NotificationDialog';
 import {
   DEFAULT_SETTINGS, InstanceSettings, REDACTED,
   fetchSettings, saveSettings, testDiscord, parseDecimal,
-  FAILED_CHECKS, failedChecks,
+  FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, isFailedChecks,
 } from '../lib/settings';
 
 export interface SlaConfig {
@@ -23,9 +24,10 @@ export interface SlaConfig {
   critical: number;
 }
 
-interface UserPreferencesModalProps {
+interface PreferencesPageProps {
+  /** The page stays mounted when it is not shown, so changes that are not saved survive a visit to another page. */
   isOpen: boolean;
-  onClose: () => void;
+  onToast: (text: string, tone?: 'success' | 'error') => void;
   apiUrl: string;
   token: string | null;
   onTokenChange: (token: string) => void;
@@ -67,15 +69,16 @@ function toDraft(n: number | null | undefined): string {
   return n === null || n === undefined ? '' : String(n);
 }
 
-export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
-  isOpen, onClose, apiUrl, token, onTokenChange, role, onSaved, accent, onAccentChange,
+const PreferencesPage: React.FC<PreferencesPageProps> = ({
+  isOpen, onToast, apiUrl, token, onTokenChange, role, onSaved, accent, onAccentChange,
   monitors = [], allTags = [], onRenameTag, onDeleteTag, onAddTag, isLight,
 }) => {
-  const [activeTab, setActiveTab] = useState<TabId>('sla');
+  const wantedTab = useUrlParam('section', 'sla');
+  const activeTab: TabId = TABS.find(t => t.id === wantedTab)?.id ?? 'sla';
+  const setActiveTab = (id: TabId) => setUrlParams({ section: id === 'sla' ? null : id });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const canEdit = role === 'admin';
 
@@ -85,6 +88,10 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   const [discord, setDiscord] = useState(DEFAULT_SETTINGS.discord);
   const [defaults, setDefaults] = useState(DEFAULT_SETTINGS.defaults);
   const [appearance, setAppearance] = useState(DEFAULT_SETTINGS.appearance);
+  /** Failed checks in a row before an alert, as typed. The server stores one less, as `retries`. */
+  const [failedChecks, setFailedChecks] = useState('1');
+  /** The drafts as they were loaded or saved. */
+  const [stored, setStored] = useState('');
   const [testing, setTesting] = useState(false);
 
   const [notificationsList, setNotificationsList] = useState<NotificationItem[]>([]);
@@ -108,7 +115,6 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   const [accountPassword, setAccountPassword] = useState('');
   const [accountConfirmPassword, setAccountConfirmPassword] = useState('');
   const [savingAccount, setSavingAccount] = useState(false);
-  const [accountNotice, setAccountNotice] = useState('');
   const [accountError, setAccountError] = useState('');
 
   useEffect(() => {
@@ -130,7 +136,6 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   const handleSaveAccount = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setAccountError('');
-    setAccountNotice('');
     if (accountPassword && (accountPassword.length < 8 || !/[A-Za-z]/.test(accountPassword) || !/[0-9]/.test(accountPassword))) {
       setAccountError('Use 8 or more characters. Include a letter and a number.');
       return;
@@ -162,7 +167,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
         if (updated.access_token) onTokenChange(updated.access_token);
         setAccountPassword('');
         setAccountConfirmPassword('');
-        setAccountNotice('Account saved.');
+        onToast('Account saved');
       } else {
         const err = await res.json().catch(() => ({}));
         setAccountError(err.detail || 'The account is not saved.');
@@ -254,7 +259,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     if (importMode === 'replace') {
       const confirmed = await confirmAction({
         title: 'Replace everything with this backup?',
-        body: 'Snoomp deletes all monitors, channels and status pages before the import.',
+        body: 'Snoomp deletes all monitors, channels, status pages and HCP endpoints before the import.',
         action: 'Delete and import',
       });
       if (!confirmed) return;
@@ -276,9 +281,10 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
       const targetCount = data.stats?.targets ?? data.imported?.targets ?? 0;
       const channelCount = data.stats?.notification_channels ?? data.imported?.notifications ?? 0;
       const pageCount = data.stats?.status_pages ?? data.imported?.status_pages ?? 0;
+      const hcpCount = data.stats?.hcp_endpoints ?? 0;
       setBackupMsg({
         type: 'success',
-        text: `Imported: ${targetCount} monitors, ${channelCount} channels, ${pageCount} status pages.`,
+        text: `Imported: ${targetCount} monitors, ${channelCount} channels, ${pageCount} status pages, ${hcpCount} HCP endpoints.`,
       });
       loadNotifications();
       fetchSettings(apiUrl, token).then(s => hydrate(s)).catch(() => {});
@@ -293,33 +299,55 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   };
 
   const hydrate = (s: InstanceSettings) => {
-    setSla({
-      normal: toDraft(s.sla.normal),
-      warning: toDraft(s.sla.warning),
-      critical: toDraft(s.sla.critical),
-    });
-    setThresholds(Object.fromEntries(
-      Object.entries(s.thresholds).map(([k, v]) => [k, toDraft(v)]),
-    ));
-    setDiscord(s.discord);
-    setDefaults(s.defaults);
-    setAppearance(s.appearance);
+    const draft = {
+      sla: { normal: toDraft(s.sla.normal), warning: toDraft(s.sla.warning), critical: toDraft(s.sla.critical) },
+      thresholds: Object.fromEntries(Object.entries(s.thresholds).map(([k, v]) => [k, toDraft(v)])),
+      discord: s.discord, defaults: s.defaults, appearance: s.appearance, failedChecks: String(s.defaults.retries + 1),
+    };
+    setSla(draft.sla);
+    setThresholds(draft.thresholds);
+    setDiscord(draft.discord);
+    setDefaults(draft.defaults);
+    setAppearance(draft.appearance);
+    setFailedChecks(draft.failedChecks);
+    setStored(JSON.stringify(draft));
   };
+  const changed = stored !== '' && stored !== JSON.stringify({ sla, thresholds, discord, defaults, appearance, failedChecks });
+  const hydrateStored = () => {
+    const draft = JSON.parse(stored);
+    setSla(draft.sla);
+    setThresholds(draft.thresholds);
+    setDiscord(draft.discord);
+    setDefaults(draft.defaults);
+    setAppearance(draft.appearance);
+    setFailedChecks(draft.failedChecks);
+  };
+  const changedRef = useRef(false);
+  changedRef.current = changed;
+
+  // An error is about what was typed before.
+  useEffect(() => { setError(''); }, [sla, thresholds, discord, defaults, appearance, failedChecks]);
+
+  useEffect(() => {
+    if (!changed) return;
+    const ask = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [changed]);
 
   // Load on open — settings are instance-wide, so another admin may have
   // changed them since this tab was last opened.
   useEffect(() => {
     if (!isOpen) return;
+    loadNotifications();
+    if (changedRef.current) return;
     let cancelled = false;
     setError('');
-    setNotice('');
     setLoading(true);
     fetchSettings(apiUrl, token)
       .then(s => { if (!cancelled) hydrate(s); })
       .catch(e => { if (!cancelled) setError(e.message || 'The settings did not load.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
-
-    loadNotifications();
     return () => { cancelled = true; };
   }, [isOpen, apiUrl, token]);
 
@@ -360,19 +388,16 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     return '';
   }, [thresholds]);
 
-  const blockingError = activeTab === 'sla' ? slaError
-    : activeTab === 'defaults' ? thresholdError
-      : '';
+  const failedChecksError = isFailedChecks(failedChecks) ? '' : FAILED_CHECKS_HINT;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEdit) return;
     if (slaError) { setActiveTab('sla'); setError(slaError); return; }
-    if (thresholdError) { setActiveTab('defaults'); setError(thresholdError); return; }
+    if (thresholdError || failedChecksError) { setActiveTab('defaults'); setError(failedChecksError || thresholdError); return; }
 
     setSaving(true);
     setError('');
-    setNotice('');
     try {
       const numeric = (v: string) => parseDecimal(v);
       const saved = await saveSettings(apiUrl, token, {
@@ -385,12 +410,12 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
           Object.entries(thresholds).map(([k, v]) => [k, numeric(v)]),
         ) as any,
         discord,
-        defaults,
+        defaults: { ...defaults, retries: Number(failedChecks) - 1 },
         appearance,
       });
       hydrate(saved);
       onSaved(saved);
-      setNotice('Settings saved.');
+      onToast('Settings saved');
     } catch (err: any) {
       setError(err.message || 'The settings are not saved.');
     } finally {
@@ -401,12 +426,11 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   const handleTestDiscord = async () => {
     setTesting(true);
     setError('');
-    setNotice('');
     try {
       const res = await testDiscord(apiUrl, token);
-      setNotice(res.detail || 'Test alert sent.');
+      onToast(res.detail || 'Test alert sent');
     } catch (err: any) {
-      setError(err.message || 'Test alert failed');
+      onToast(err.message || 'The test alert is not sent.', 'error');
     } finally {
       setTesting(false);
     }
@@ -452,125 +476,37 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
     </div>
   );
 
+  if (!isOpen) return null;
+  const savable = ['sla', 'appearance', 'notifications', 'defaults'].includes(activeTab);
+
   return (
     <>
-      <Dialog
-        guardInput
-        isOpen={isOpen}
-        onClose={onClose}
-      aria-labelledby="pref-modal-title"
-      className="pref-modal-dialog"
-      style={{ padding: 0, margin: 'auto', background: 'transparent', border: 'none', maxWidth: '660px', width: '100%' }}
-    >
-      <div style={{ width: '100%', maxHeight: '90vh', overflowY: 'auto', padding: 'var(--space-5)', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+      <div className="prefs">
+        <header className="prefs-head">
+          <h1>Preferences</h1>
+          <p>{canEdit ? 'These settings apply to all users, except for your account.' : 'Only an administrator can change these settings.'}</p>
+        </header>
 
-          {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-4)', gap: 'var(--space-3)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-              <div style={{ padding: '8px', borderRadius: 'var(--radius-md)', background: 'var(--accent-dim)', color: 'var(--accent-text)', flexShrink: 0 }}>
-                <Sliders size={20} aria-hidden="true" />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <h3 id="pref-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Preferences
-                </h3>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  These settings apply to all users.
-                </span>
-              </div>
-            </div>
-            <IconButton
-              icon={<X size={20} />}
-              variant="neutral"
-              size="sm"
-              title="Close preferences"
-              aria-label="Close preferences"
-              onClick={onClose}
-            />
-          </div>
-
-          {!canEdit && (
-            <div role="status" style={{ ...card, borderColor: 'var(--border)', marginBottom: 'var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', gap: '8px', alignItems: 'center' }}>
-              <Info size={16} aria-hidden="true" />
-              Only an administrator can change these settings.
-            </div>
-          )}
-
-          {/* Tabs */}
-          <div role="tablist" aria-label="Preference sections"
-            style={{ display: 'flex', gap: '4px', background: 'var(--bg-void)', padding: '4px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', marginBottom: 'var(--space-4)', flexWrap: 'wrap' }}>
+        <div className="prefs-layout">
+          <div role="tablist" aria-label="Preference sections" aria-orientation="vertical" className="prefs-tabs">
             {TABS.map(tab => {
               const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
               return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  id={`pref-tab-${tab.id}`}
-                  aria-selected={isActive}
-                  aria-controls={`pref-panel-${tab.id}`}
-                  onClick={() => setActiveTab(tab.id)}
-                  style={{
-                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
-                    padding: '8px 8px', borderRadius: 'var(--radius-sm)', fontSize: '12px', fontWeight: 600,
-                    whiteSpace: 'nowrap', cursor: 'pointer', border: 'none',
-                    background: isActive ? 'var(--bg-secondary)' : 'transparent',
-                    color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
-                    transition: 'background-color var(--t-fast), color var(--t-fast)',
-                  }}
-                >
-                  <Icon size={16} aria-hidden="true" />
-                  <span>{tab.label}</span>
+                <button key={tab.id} type="button" role="tab" id={`pref-tab-${tab.id}`} className={`prefs-tab ${activeTab === tab.id ? 'is-active' : ''}`}
+                  aria-selected={activeTab === tab.id} aria-controls={`pref-panel-${tab.id}`} onClick={() => setActiveTab(tab.id)}>
+                  <Icon size={20} aria-hidden="true" />{tab.label}
                 </button>
               );
             })}
           </div>
 
-          {/* Async feedback. aria-live so a save result is announced, not just
-              shown: the button that triggered it may be off-screen. */}
-          {(error || notice) && (
-            <div
-              role="status"
-              aria-live="polite"
-              style={{
-                ...card,
-                marginBottom: 'var(--space-3)',
-                borderColor: error ? 'var(--color-down)' : 'var(--color-up)',
-                color: error ? 'var(--color-down)' : 'var(--color-up)',
-                fontSize: '12px', display: 'flex', gap: '8px', alignItems: 'flex-start',
-              }}
-            >
-              {error ? <WarningCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 0 }} />
-                : <CheckCircle size={16} aria-hidden="true" style={{ flexShrink: 0, marginTop: 0 }} />}
-              <span>{error || notice}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleSave}>
+          <form onSubmit={handleSave} noValidate>
 
             {/* ── ACCOUNT ── */}
             {activeTab === 'account' && (
               <div id="pref-panel-account" role="tabpanel" aria-labelledby="pref-tab-account"
                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
 
-                {accountNotice && (
-                  <div
-                    role="status"
-                    style={{
-                      ...card,
-                      borderColor: 'var(--color-up)',
-                      color: 'var(--color-up)',
-                      fontSize: '12px',
-                      display: 'flex',
-                      gap: '8px',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <CheckCircle size={16} aria-hidden="true" />
-                    <span>{accountNotice}</span>
-                  </div>
-                )}
                 {accountError && (
                   <div
                     role="alert"
@@ -1133,7 +1069,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'var(--space-3)' }}>
                     {numberField('pref-def-interval', 'Check interval', String(defaults.check_interval),
                       v => setDefaults(d => ({ ...d, check_interval: Number(parseDecimal(v) ?? 0) })), { suffix: 'seconds', placeholder: '60' })}
-                    {numberField('pref-def-timeout', 'Request timeout', String(defaults.request_timeout),
+                    {numberField('pref-def-timeout', 'HTTP request timeout', String(defaults.request_timeout),
                       v => setDefaults(d => ({ ...d, request_timeout: Number(parseDecimal(v) ?? 0) })), { suffix: 'seconds', placeholder: '10' })}
                     <div>
                       <label htmlFor="pref-def-type" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
@@ -1148,6 +1084,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         <option value="snmp">SNMP Metrics</option>
                         <option value="ssh">SSH System Metrics</option>
                         <option value="db">PostgreSQL</option>
+                        <option value="mongodb">MongoDB</option>
+                        <option value="redis">Redis</option>
+                        <option value="push">Push</option>
                       </select>
                     </div>
                     <div>
@@ -1162,14 +1101,25 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                         <option value="dev">dev</option>
                       </select>
                     </div>
-                    {numberField('pref-def-retention', 'Heartbeat retention', String(defaults.retention_days),
+                  </div>
+                </fieldset>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Stored checks
+                  </legend>
+                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
+                    Snoomp deletes older checks and metrics of all monitors.
+                  </p>
+                  <div style={{ maxWidth: '240px' }}>
+                    {numberField('pref-def-retention', 'Keep for', String(defaults.retention_days),
                       v => setDefaults(d => ({ ...d, retention_days: Number(parseDecimal(v) ?? 0) })), { suffix: 'days', placeholder: '90' })}
                   </div>
                 </fieldset>
 
                 <fieldset style={card}>
                   <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
-                    Links in alerts
+                    Links in alerts and emails
                   </legend>
                   <label htmlFor="pref-def-url" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
                     Address of Snoomp
@@ -1183,7 +1133,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     ) : null}
                   </div>
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
-                    Each alert gets a link to its monitor or HCP endpoint. An empty field gives no link.
+                    Alerts and password emails use this address in their links. If the field is empty, Snoomp uses APP_URL from the server.
                   </p>
                 </fieldset>
 
@@ -1192,14 +1142,14 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                     Alert delay
                   </legend>
                   <label htmlFor="pref-def-retries" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                    Send an alert after
+                    Failed checks in a row before an alert
                   </label>
-                  <select id="pref-def-retries" disabled={!canEdit} value={defaults.retries} style={{ ...field, maxWidth: '320px' }}
-                    onChange={e => setDefaults(d => ({ ...d, retries: Number(e.target.value) }))}>
-                    {FAILED_CHECKS.map(n => <option key={n} value={n - 1}>{failedChecks(n)}</option>)}
-                  </select>
+                  <input id="pref-def-retries" type="number" inputMode="numeric" min={1} max={MAX_FAILED_CHECKS} step={1} disabled={!canEdit}
+                    value={failedChecks} onChange={e => setFailedChecks(e.target.value)} aria-invalid={Boolean(failedChecksError)}
+                    style={{ ...field, maxWidth: '160px', fontFamily: 'var(--font-mono)', borderColor: failedChecksError ? 'var(--color-down)' : 'var(--border)' }} />
+                  {failedChecksError ? <p style={{ fontSize: '12px', color: 'var(--color-down)', margin: '4px 0 0' }}>{failedChecksError}</p> : null}
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '8px 0 0' }}>
-                    This applies to all monitors without their own number. A recovery alert is sent at once.
+                    With 1, the first failed check sends an alert. Monitors with their own number do not use this one. A recovery alert is sent at once.
                   </p>
                 </fieldset>
 
@@ -1280,6 +1230,8 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                 )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                  <DatabaseBackup apiUrl={apiUrl} token={token} />
+
                   {/* Export Section */}
                   <fieldset style={{
                     border: '1px solid var(--border)',
@@ -1291,7 +1243,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                       Export
                     </legend>
                     <p style={{ margin: '0 0 var(--space-3)', fontSize: '14px', color: 'var(--text-secondary)' }}>
-                      Save the monitors, channels, status pages and settings in a file.
+                      Save the monitors, channels, status pages, HCP endpoints and settings in a file. User accounts and history are not in it. The file contains passwords: keep it in a safe place.
                     </p>
                     <button
                       type="button"
@@ -1420,9 +1372,9 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
               <div id="pref-panel-updates" role="tabpanel" aria-labelledby="pref-tab-updates" style={{ marginBottom: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div>
-                    <h3 style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+                    <h2 style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
                       Software version
-                    </h3>
+                    </h2>
                     <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
                       Update Snoomp.
                     </p>
@@ -1620,7 +1572,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             {copiedDockerCmd ? 'Copied' : 'Copy'}
                           </button>
                         </div>
-                        <code style={{
+                        <code tabIndex={0} style={{
                           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                           fontSize: '12px',
                           color: 'var(--accent-text)',
@@ -1667,7 +1619,7 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
                             {copiedInstallerCmd ? 'Copied' : 'Copy'}
                           </button>
                         </div>
-                        <code style={{
+                        <code tabIndex={0} style={{
                           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                           fontSize: '12px',
                           color: 'var(--accent-text)',
@@ -1707,38 +1659,18 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
               </div>
             )}
 
-            {/* Footer */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)', alignItems: 'center' }}>
-              {loading && <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginRight: 'auto' }}>Loading...</span>}
-              <button type="button" onClick={onClose}
-                style={{ padding: '12px 16px', borderRadius: 'var(--radius-sm)', background: 'transparent', border: '1px solid var(--border)', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: '14px', fontWeight: 600 }}>
-                {canEdit ? 'Cancel' : 'Close'}
-              </button>
-              {canEdit && activeTab !== 'account' && activeTab !== 'tags' && activeTab !== 'backup' && activeTab !== 'updates' && (
-                <button
-                  type="submit"
-                  /* Stays enabled while invalid so the message is reachable —
-                     a disabled button gives no clue why it is disabled. */
-                  aria-disabled={saving || Boolean(blockingError)}
-                  style={{
-                    padding: '12px 24px', borderRadius: 'var(--radius-sm)',
-                    background: blockingError ? 'var(--surface-raised)' : 'var(--accent)',
-                    border: blockingError ? '1px solid var(--border)' : 'none',
-                    color: blockingError ? 'var(--text-muted)' : '#fff',
-                    cursor: saving ? 'wait' : 'pointer',
-                    fontSize: '14px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px',
-                  }}
-                >
-                  {saving
-                    ? <><CircleNotch size={16} className="spin" aria-hidden="true" /> Saving...</>
-                    : <><FloppyDisk size={16} aria-hidden="true" /> Save Preferences</>}
+            {canEdit && (savable || changed) ? (
+              <div className="prefs-bar">
+                <p className={error ? 'is-error' : ''} role={error ? 'alert' : undefined}>{error || (loading ? 'Loading…' : changed ? 'You have changes that are not saved.' : 'No changes')}</p>
+                {changed ? <button type="button" className="secondary" disabled={saving} onClick={() => { setError(''); hydrateStored(); }}>Discard changes</button> : null}
+                <button type="submit" className="primary" disabled={!changed || saving}>
+                  <FloppyDisk size={16} aria-hidden="true" /> {saving ? 'Saving…' : 'Save changes'}
                 </button>
-              )}
-            </div>
-
+              </div>
+            ) : error ? <p className="fleet-error" role="alert">{error}</p> : null}
           </form>
         </div>
-    </Dialog>
+      </div>
 
     <NotificationDialog
       isOpen={isNotifDialogOpen}
@@ -1757,4 +1689,4 @@ export const UserPreferencesModal: React.FC<UserPreferencesModalProps> = ({
   );
 };
 
-export default UserPreferencesModal;
+export default PreferencesPage;

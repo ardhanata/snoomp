@@ -21,6 +21,7 @@ from app.auth.security import (
     get_current_user,
     require_admin
 )
+from app.services import links
 from app.services.email_service import send_password_reset_email
 from app.net import client_ip as _client_ip
 
@@ -255,9 +256,9 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
         return {"message": generic_msg}
 
     # The link must never be built from request headers: whoever sends the request controls them.
-    app_url = os.environ.get("APP_URL", "").strip().rstrip("/")
+    app_url = links.base_url()
     if not app_url:
-        logger.error("Password reset requested but APP_URL is not set; no email sent")
+        logger.error("Password reset requested but Snoomp has no address (Preferences, Defaults, or APP_URL); no email sent")
         return {"message": generic_msg}
 
     token = secrets.token_urlsafe(32)

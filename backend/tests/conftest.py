@@ -10,6 +10,8 @@ if TEST_DATABASE_URL:
 if TEST_REDIS_URL:
     os.environ["CELERY_BROKER_URL"] = TEST_REDIS_URL
 
+# Its value decides the links in alerts and emails; tests that need one set it.
+os.environ.pop("APP_URL", None)
 os.environ.setdefault("JWT_SECRET", "test_secret_for_e2e_tests_123")
 os.environ.setdefault("DATABASE_URL", "postgresql://snoomp_admin:dummy@localhost:5432/snoomp_db")
 

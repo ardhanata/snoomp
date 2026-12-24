@@ -14,6 +14,7 @@ from app.auth.security import require_editor, require_viewer
 from app.redaction import restore_target_config, reuses_secret_on_new_endpoint
 from app.scheduler.runner import add_target_job, remove_target_job
 from app.services.dashboard import compile_initial_data
+from app.services.incidents import end_open
 from app.websockets import publish_update
 from worker.tasks import execute_checker
 
@@ -113,7 +114,9 @@ def update_target(target_id: str, target_in: TargetCreateUpdate, request: Reques
     target.tags = normalize_tags(target_in.tags)
 
     target.config_json = new_cfg
-    
+    if not target.enabled:
+        end_open(db, target.id)
+
     db.commit()
     db.refresh(target)
     
@@ -137,6 +140,7 @@ def delete_target(target_id: str, request: Request, db: Session = Depends(get_db
     for page in db.query(StatusPage):
         if target_id in (page.monitor_ids or []):
             page.monitor_ids = [i for i in page.monitor_ids if i != target_id]
+    end_open(db, target_id)
     db.delete(target)
     db.commit()
     
