@@ -40,6 +40,8 @@ POLL_SECONDS = 10
 GIVE_UP_AFTER = datetime.timedelta(hours=1)
 #: HCP refuses or drops a connection now and then; that must not end an hour of waiting.
 CONNECT_PATIENCE = datetime.timedelta(minutes=5)
+#: How long HCP may report that it is doing nothing after it was asked to prepare the logs.
+IDLE_PATIENCE = datetime.timedelta(minutes=2)
 ACTIVE = ("pending", "preparing", "ready", "downloading", "parsing")
 
 #: Slowest requests kept per ingest, and kinds of error kept per status.
@@ -295,7 +297,8 @@ def _client(hcp: HcpTenant, timeout: Any) -> httpx.AsyncClient:
 
 
 def _reason(response: httpx.Response) -> str:
-    return response.headers.get("x-hcp-errormessage") or f"HTTP {response.status_code}"
+    message = response.headers.get("x-hcp-errormessage")
+    return f"{message} (HTTP {response.status_code})" if message else f"HTTP {response.status_code}"
 
 
 class IngestError(Exception):
@@ -332,18 +335,32 @@ async def _package_status(client: httpx.AsyncClient, waiting: Callable[[str], No
     return response.json()
 
 
-async def _prepare(client: httpx.AsyncClient, now: datetime.datetime, waiting: Callable[[str], None]) -> None:
-    first = (now - datetime.timedelta(days=1)).strftime("%m/%d/%Y")
+def _busy(status: Dict[str, Any]) -> bool:
+    return bool(status.get("readyForStreaming") or status.get("started") or status.get("streamingInProgress"))
+
+
+# Both request bodies are the ones of the HCP SDK (hcpsdk.mapi.logs). HCP answers 400 to others.
+def _prepare_body(first: datetime.date, last: datetime.date) -> str:
+    return (f"{_XML}<logPrepare><startDate>{first:%m/%d/%Y}</startDate>"
+            f"<endDate>{last:%m/%d/%Y}</endDate></logPrepare>")
+
+
+_XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+_DOWNLOAD_BODY = f"{_XML}<logDownload><snodes></snodes><content>ACCESS</content></logDownload>"
+
+
+async def _prepare(client: httpx.AsyncClient, today: datetime.date, waiting: Callable[[str], None]) -> None:
     request = client.build_request(
-        "POST", "/mapi/logs/prepare",
-        headers={"Accept": "application/json", "Content-Type": "application/xml"},
-        content=f"<logDownloadPrepare><startDate>{first}</startDate>"
-                f"<endDate>{now.strftime('%m/%d/%Y')}</endDate></logDownloadPrepare>",
+        "POST", "/mapi/logs/prepare", headers={"Content-Type": "application/xml"},
+        content=_prepare_body(today - datetime.timedelta(days=1), today),
     )
     response = await _send(client, request, "asking it to prepare the logs", waiting=waiting)
-    # 400 means that a package is being prepared already.
-    if not response.is_success and response.status_code != 400:
-        raise IngestError(f"HCP refused to prepare the logs: {_reason(response)}")
+    if response.is_success:
+        return
+    # 400 is also the answer when a package is being prepared already, which is as good.
+    if response.status_code == 400 and _busy(await _package_status(client, waiting)):
+        return
+    raise IngestError(f"HCP refused to prepare the logs: {_reason(response)}")
 
 
 async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
@@ -357,15 +374,19 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
     deadline = datetime.datetime.utcnow() + GIVE_UP_AFTER
     async with _client(hcp, 15.0) as client:
         status = await _package_status(client, waiting)
-        if not (status.get("readyForStreaming") or status.get("started") or status.get("streamingInProgress")):
-            await _prepare(client, datetime.datetime.now(), waiting)
+        if not _busy(status):
+            await _prepare(client, datetime.date.today(), waiting)
         progress("preparing")
+        idle_since: Optional[datetime.datetime] = None
         while True:
             status = await _package_status(client, waiting)
             if status.get("readyForStreaming") and not status.get("streamingInProgress"):
                 break
             if status.get("error"):
                 raise IngestError("HCP reported an error while preparing the logs")
+            idle_since = None if _busy(status) else idle_since or datetime.datetime.utcnow()
+            if idle_since and datetime.datetime.utcnow() - idle_since > IDLE_PATIENCE:
+                raise IngestError("HCP accepted the request but is not preparing any logs")
             if datetime.datetime.utcnow() > deadline:
                 raise IngestError("HCP did not finish preparing the logs within an hour")
             progress("preparing", "Another download of the logs is active on HCP"
@@ -375,8 +396,8 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
     with tempfile.TemporaryFile() as package:
         progress("downloading")
         async with _client(hcp, httpx.Timeout(15.0, read=300.0)) as client:
-            request = client.build_request("POST", "/mapi/logs/download", json={"content": "ACCESS"},
-                                           headers={"Accept": "application/octet-stream, application/zip"})
+            request = client.build_request("POST", "/mapi/logs/download", content=_DOWNLOAD_BODY,
+                                           headers={"Accept": "*/*", "Content-Type": "application/xml"})
             response = await _send(client, request, "starting the download", stream=True, waiting=waiting)
             try:
                 if not response.is_success:

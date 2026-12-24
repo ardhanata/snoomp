@@ -150,7 +150,8 @@ def test_damaged_and_unknown_content_is_reported():
 
 @pytest.fixture
 def hcp_server(monkeypatch):
-    server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200, "drop": {}}
+    server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200, "drop": {},
+              "refuse": False, "prepares": True}
 
     def handle(request):
         server["calls"].append(request.url.path)
@@ -159,9 +160,13 @@ def hcp_server(monkeypatch):
             raise httpx.ConnectTimeout("")
         if request.url.path == "/mapi/logs":
             return httpx.Response(200, json={"readyForStreaming": server["ready"]})
+        body = request.content.decode()
         if request.url.path == "/mapi/logs/prepare":
-            server["ready"] = True
+            if "<logPrepare><startDate>" not in body or server["refuse"]:
+                return httpx.Response(400, headers={"x-hcp-errormessage": "Invalid request"})
+            server["ready"] = server["prepares"]
             return httpx.Response(200)
+        assert "<content>ACCESS</content></logDownload>" in body
         return httpx.Response(server["download"], content=server["package"], headers={"x-hcp-errormessage": "busy"})
 
     monkeypatch.setattr(logs, "_client", lambda hcp, timeout: httpx.AsyncClient(
@@ -190,7 +195,7 @@ def test_failed_download_is_explained(env, hcp_server):
     hcp_server["download"] = 500
     logs.start(env, env.get(HcpTenant, "h"))
     job = _finish(env)
-    assert (job.status, job.error_message) == ("failed", "The logs could not be downloaded: busy")
+    assert (job.status, job.error_message) == ("failed", "The logs could not be downloaded: busy (HTTP 500)")
 
 
 @pytest.mark.parametrize("path", ["/mapi/logs", "/mapi/logs/prepare", "/mapi/logs/download"])
@@ -201,6 +206,17 @@ def test_a_dropped_connection_does_not_end_the_ingest(env, hcp_server, monkeypat
     job = _finish(env)
     assert (job.status, job.records_processed, job.error_message) == ("completed", 5, None)
     assert hcp_server["calls"].count(path) >= 3
+
+
+def test_refused_and_ignored_requests_end_soon(env, hcp_server, monkeypatch):
+    monkeypatch.setattr(logs, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(logs, "IDLE_PATIENCE", datetime.timedelta(seconds=0.05))
+    hcp_server["prepares"] = False
+    logs.start(env, env.get(HcpTenant, "h"))
+    assert _finish(env).error_message == "HCP accepted the request but is not preparing any logs"
+    hcp_server["refuse"] = True
+    logs.start(env, env.get(HcpTenant, "h"))
+    assert _finish(env).error_message == "HCP refused to prepare the logs: Invalid request (HTTP 400)"
 
 
 def test_unreachable_hcp_is_explained(env, hcp_server, monkeypatch):
