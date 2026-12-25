@@ -9,6 +9,7 @@ saturation analysis, and downsampled timeline intervals for reporting.
 from __future__ import annotations
 
 import datetime
+from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException
@@ -16,6 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.models.metrics import SystemMetrics
 from app.models.target import Target
+from app.services import thresholds
+from app.services.settings_store import get_section
 
 
 def _metric_stats(samples: List[Tuple[float, datetime.datetime]]) -> Optional[Dict[str, Any]]:
@@ -48,6 +51,48 @@ def _metric_stats(samples: List[Tuple[float, datetime.datetime]]) -> Optional[Di
     }
 
 
+class _Breaches:
+    """
+    Times at which one resource was above its limit. Samples in a row are one time, with its peak:
+    a disk that is full for a month is one finding and not 43,000.
+    """
+
+    def __init__(self, metric: str, warn: Optional[float], crit: Optional[float]):
+        self.metric, self.warn, self.crit = metric, warn, crit
+        self.count = self.warnings = self.criticals = 0
+        self.recent: deque = deque(maxlen=_LISTED)
+        self._open: Optional[Dict[str, Any]] = None
+
+    def add(self, value: float, at: datetime.datetime) -> None:
+        critical = self.crit is not None and value >= self.crit
+        if not critical and (self.warn is None or value < self.warn):
+            self._open = None
+            return
+        self.criticals += critical
+        self.warnings += not critical
+        if self._open is None:
+            self.count += 1
+            self._open = {"timestamp": at.isoformat(), "metric": self.metric, "value": 0.0}
+            self.recent.append(self._open)
+        entry = self._open
+        entry["until"] = at.isoformat()
+        if value >= entry["value"]:
+            entry.update(
+                value=round(value, 1), severity="critical" if critical else "warning", threshold=self.crit if critical else self.warn)
+
+    @property
+    def level(self) -> int:
+        return 2 if self.criticals else 1 if self.warnings else 0
+
+
+#: Times above a limit with their details in the report
+_LISTED = 25
+
+
+def _aware(moment: datetime.datetime) -> datetime.datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+
+
 def get_target_utilization_report(target_id: str, hours: int = 168, db: Session = None) -> Dict[str, Any]:
     """
     Generate comprehensive utilization report for a monitor over the specified hours window.
@@ -60,17 +105,13 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
     now = datetime.datetime.now(datetime.timezone.utc)
     window_start = now - datetime.timedelta(hours=hours)
 
-    rows = (
-        db.query(SystemMetrics)
-        .filter(SystemMetrics.target_id == target_id)
-        .filter(SystemMetrics.checked_at >= window_start)
-        .order_by(SystemMetrics.checked_at.asc())
-        .all()
-    )
+    in_period = db.query(SystemMetrics).filter(
+        SystemMetrics.target_id == target_id, SystemMetrics.checked_at >= window_start)
+    newest = in_period.order_by(SystemMetrics.checked_at.desc()).first()
 
     is_metric_target = target.type.lower() in ["ssh", "snmp", "push", "db", "mongodb", "redis"]
 
-    if not rows:
+    if newest is None:
         return {
             "target_id": target_id,
             "target_name": target.name or target_id,
@@ -81,13 +122,13 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
             "supports_metrics": is_metric_target,
             "total_samples": 0,
             "message": (
-                "No system telemetry recorded in this window."
+                "The server sent no figures in this period."
                 if is_metric_target
-                else f"Monitor type {target.type.upper()} does not collect OS resource metrics."
+                else "This type of monitor does not read the CPU, memory and disk of a server."
             ),
-            "verdict": "No Data",
+            "verdict": "No data",
             "verdict_level": "nodata",
-            "verdict_summary": "No resource utilization samples recorded in the selected period.",
+            "verdict_summary": "No figures in this period.",
             "cpu": None,
             "memory": None,
             "disk": None,
@@ -107,145 +148,63 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
             "timeline": [],
         }
 
-    cpu_samples: List[Tuple[float, datetime.datetime]] = []
-    mem_samples: List[Tuple[float, datetime.datetime]] = []
-    disk_samples: List[Tuple[float, datetime.datetime]] = []
+    # Database checks store connections and operations in these columns, not percentages.
+    has_resources = target.type.lower() in thresholds.RESOURCE_METRIC_TYPES
+    limits = thresholds.resolve(target.config_json, get_section("thresholds", db))
+    names = {"cpu": "CPU", "mem": "Memory", "disk": "Disk"}
+    samples: Dict[str, List[Tuple[float, datetime.datetime]]] = {k: [] for k in names}
+    breaches = {k: _Breaches(label, limits[f"{k}_warn"], limits[f"{k}_crit"]) for k, label in names.items()}
 
-    latest_details: Dict[str, Any] = {}
-    latest_uptime: Optional[str] = None
+    bucket_count = {24: 24, 168: 14, 720: 30, 2160: 30}.get(hours, 30)
+    bucket_seconds = (hours * 3600) / bucket_count
+    buckets: List[Dict[str, List[float]]] = [{k: [] for k in names} for _ in range(bucket_count)]
 
-    # Custom database metrics series
     db_conns: List[Tuple[float, datetime.datetime]] = []
     db_cache_hits: List[Tuple[float, datetime.datetime]] = []
     db_ops: List[Tuple[float, datetime.datetime]] = []
+    total_n = 0
 
-    # Saturation threshold tracking
-    cpu_warn_count = 0
-    cpu_crit_count = 0
-    mem_warn_count = 0
-    mem_crit_count = 0
-    disk_warn_count = 0
-    disk_crit_count = 0
-    spikes: List[Dict[str, Any]] = []
-
-    for r in rows:
-        ts = r.checked_at
-        if not ts:
+    # Read in parts: 90 days are 130,000 samples, and their details do not fit in memory at once.
+    columns = [SystemMetrics.checked_at, SystemMetrics.cpu_percent, SystemMetrics.mem_percent, SystemMetrics.disk_percent]
+    if not has_resources:
+        columns.append(SystemMetrics.details_json)
+    for row in in_period.with_entities(*columns).order_by(SystemMetrics.checked_at).yield_per(2000):
+        at = _aware(row[0])
+        total_n += 1
+        if has_resources:
+            bucket = buckets[min(bucket_count - 1, max(0, int((at - window_start).total_seconds() // bucket_seconds)))]
+            for key, value in zip(names, row[1:4]):
+                if value is not None:
+                    value = max(0.0, float(value))
+                    samples[key].append((value, at))
+                    breaches[key].add(value, at)
+                    bucket[key].append(value)
             continue
-        # Ensure UTC timezone awareness
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=datetime.timezone.utc)
+        details = row[4] if isinstance(row[4], dict) else {}
+        for series, keys in (
+            (db_conns, ("active_connections", "connected_clients", "current_connections")),
+            (db_cache_hits, ("cache_hit_ratio", "buffer_cache_hit_ratio")),
+            (db_ops, ("queries_per_sec", "ops_per_sec", "qps")),
+        ):
+            value = next((details[k] for k in keys if isinstance(details.get(k), (int, float))), None)
+            if value is not None:
+                series.append((float(value), at))
 
-        if r.uptime:
-            latest_uptime = r.uptime
-        if r.details_json and isinstance(r.details_json, dict):
-            latest_details = r.details_json
-
-        if r.cpu_percent is not None:
-            c = max(0.0, float(r.cpu_percent))
-            cpu_samples.append((c, ts))
-            if c >= 90.0:
-                cpu_crit_count += 1
-                spikes.append({
-                    "timestamp": ts.isoformat(),
-                    "metric": "CPU",
-                    "value": round(c, 1),
-                    "threshold": 90.0,
-                    "severity": "critical",
-                    "note": f"Critical CPU load: {c:.1f}%",
-                })
-            elif c >= 80.0:
-                cpu_warn_count += 1
-                spikes.append({
-                    "timestamp": ts.isoformat(),
-                    "metric": "CPU",
-                    "value": round(c, 1),
-                    "threshold": 80.0,
-                    "severity": "warning",
-                    "note": f"Elevated CPU load: {c:.1f}%",
-                })
-
-        if r.mem_percent is not None:
-            m = max(0.0, float(r.mem_percent))
-            mem_samples.append((m, ts))
-            if m >= 95.0:
-                mem_crit_count += 1
-                spikes.append({
-                    "timestamp": ts.isoformat(),
-                    "metric": "Memory",
-                    "value": round(m, 1),
-                    "threshold": 95.0,
-                    "severity": "critical",
-                    "note": f"Critical Memory exhaustion: {m:.1f}%",
-                })
-            elif m >= 85.0:
-                mem_warn_count += 1
-                spikes.append({
-                    "timestamp": ts.isoformat(),
-                    "metric": "Memory",
-                    "value": round(m, 1),
-                    "threshold": 85.0,
-                    "severity": "warning",
-                    "note": f"Elevated Memory consumption: {m:.1f}%",
-                })
-
-        if r.disk_percent is not None:
-            d = max(0.0, float(r.disk_percent))
-            disk_samples.append((d, ts))
-            if d >= 90.0:
-                disk_crit_count += 1
-                spikes.append({
-                    "timestamp": ts.isoformat(),
-                    "metric": "Disk",
-                    "value": round(d, 1),
-                    "threshold": 90.0,
-                    "severity": "critical",
-                    "note": f"Critical Storage capacity: {d:.1f}%",
-                })
-            elif d >= 85.0:
-                disk_warn_count += 1
-                spikes.append({
-                    "timestamp": ts.isoformat(),
-                    "metric": "Disk",
-                    "value": round(d, 1),
-                    "threshold": 85.0,
-                    "severity": "warning",
-                    "note": f"Elevated Storage utilization: {d:.1f}%",
-                })
-
-        # Database metric series extraction from details_json
-        if r.details_json and isinstance(r.details_json, dict):
-            dj = r.details_json
-            # Connections / Clients
-            conns = dj.get("active_connections") or dj.get("connected_clients") or dj.get("current_connections")
-            if conns is not None and isinstance(conns, (int, float)):
-                db_conns.append((float(conns), ts))
-            # Cache hit ratio
-            chr_val = dj.get("cache_hit_ratio") or dj.get("buffer_cache_hit_ratio")
-            if chr_val is not None and isinstance(chr_val, (int, float)):
-                db_cache_hits.append((float(chr_val), ts))
-            # Throughput / ops / qps
-            qps = dj.get("queries_per_sec") or dj.get("ops_per_sec") or dj.get("qps")
-            if qps is not None and isinstance(qps, (int, float)):
-                db_ops.append((float(qps), ts))
-
-    cpu_stats = _metric_stats(cpu_samples)
-    mem_stats = _metric_stats(mem_samples)
-    disk_stats = _metric_stats(disk_samples)
-
-    total_n = len(rows)
+    cpu_stats, mem_stats, disk_stats = (_metric_stats(samples[k]) for k in names)
+    latest_details = newest.details_json if isinstance(newest.details_json, dict) else {}
+    latest_uptime = newest.uptime
 
     from app.checkers.ssh import parse_uptime_str
-    raw_uptime = latest_uptime or latest_details.get("uptime") or "Active"
-    host_uptime = parse_uptime_str(raw_uptime) if raw_uptime != "Active" else "Active"
+    raw_uptime = latest_uptime or latest_details.get("uptime") or None
+    host_uptime = parse_uptime_str(raw_uptime) if raw_uptime else None
     host_info = {
         "uptime": host_uptime,
-        "cpu_cores": latest_details.get("cpu_cores") or 1,
+        "cpu_cores": latest_details.get("cpu_cores"),
         "ram_total_gb": latest_details.get("ram_total_gb"),
         "disk_total_gb": latest_details.get("disk_total_gb"),
         "load_1min": latest_details.get("load_1min"),
         "load_percent": latest_details.get("load_percent"),
-        "os_type": latest_details.get("os_type") or ("Windows" if "Windows" in str(raw_uptime) else "Linux/POSIX"),
+        "os_type": latest_details.get("os_type") or latest_details.get("os"),
     }
 
     partitions: List[Dict[str, Any]] = []
@@ -302,76 +261,36 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
             "keyspace_keys": latest_details.get("keyspace_keys"),
         }
 
-    saturation = {
-        "cpu_warning_pct": round(cpu_warn_count / total_n * 100, 2) if total_n else 0.0,
-        "cpu_critical_pct": round(cpu_crit_count / total_n * 100, 2) if total_n else 0.0,
-        "mem_warning_pct": round(mem_warn_count / total_n * 100, 2) if total_n else 0.0,
-        "mem_critical_pct": round(mem_crit_count / total_n * 100, 2) if total_n else 0.0,
-        "disk_warning_pct": round(disk_warn_count / total_n * 100, 2) if total_n else 0.0,
-        "disk_critical_pct": round(disk_crit_count / total_n * 100, 2) if total_n else 0.0,
-        "total_spikes": len(spikes),
-    }
+    share = lambda n: round(n / total_n * 100, 2) if total_n else 0.0  # noqa: E731
+    saturation: Dict[str, Any] = {"total_spikes": sum(b.count for b in breaches.values())}
+    for key, b in breaches.items():
+        saturation[f"{key}_warning_pct"], saturation[f"{key}_critical_pct"] = share(b.warnings), share(b.criticals)
 
-    peak_cpu = cpu_stats["max"] if cpu_stats else 0.0
-    peak_mem = mem_stats["max"] if mem_stats else 0.0
-    peak_disk = disk_stats["max"] if disk_stats else 0.0
-
-    if peak_cpu >= 90.0 or peak_mem >= 95.0 or peak_disk >= 90.0:
-        verdict = "Critical Saturation"
-        verdict_level = "critical"
-        verdict_summary = "One or more resources exceeded critical operating capacity limits."
-    elif peak_cpu >= 80.0 or peak_mem >= 85.0 or peak_disk >= 85.0:
-        verdict = "Elevated Load"
-        verdict_level = "warning"
-        verdict_summary = "Elevated resource demand observed during peak operational periods."
+    level = max(b.level for b in breaches.values())
+    crossed = [b.metric for b in breaches.values() if b.level == level]
+    if not has_resources:
+        verdict, verdict_level = "Database figures", "database"
+        verdict_summary = "This monitor reads the database. For the CPU, memory and disk, use an SSH or SNMP monitor."
+    elif not any(samples.values()):
+        verdict, verdict_level, verdict_summary = "No data", "nodata", "The server sent no CPU, memory or disk figures."
+    elif level == 2:
+        verdict, verdict_level, verdict_summary = "Critical limit crossed", "critical", f"Above the critical limit: {', '.join(crossed)}."
+    elif level == 1:
+        verdict, verdict_level, verdict_summary = "Warning limit crossed", "warning", f"Above the warning limit: {', '.join(crossed)}."
     else:
-        verdict = "Optimal Headroom"
-        verdict_level = "optimal"
-        verdict_summary = "Monitored resources maintained safe operational headroom throughout the period."
-
-    # Downsampled Timeline Bucketing
-    bucket_count = 24 if hours <= 24 else (14 if hours <= 168 else 30)
-    bucket_seconds = (hours * 3600) / bucket_count
-    buckets: List[Dict[str, Any]] = [
-        {"cpus": [], "mems": [], "disks": []} for _ in range(bucket_count)
-    ]
-
-    for r in rows:
-        ts = r.checked_at
-        if not ts:
-            continue
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=datetime.timezone.utc)
-        idx = int((ts - window_start).total_seconds() // bucket_seconds)
-        if 0 <= idx < bucket_count:
-            b = buckets[idx]
-            if r.cpu_percent is not None:
-                b["cpus"].append(max(0.0, float(r.cpu_percent)))
-            if r.mem_percent is not None:
-                b["mems"].append(max(0.0, float(r.mem_percent)))
-            if r.disk_percent is not None:
-                b["disks"].append(max(0.0, float(r.disk_percent)))
+        verdict, verdict_level, verdict_summary = "Below all limits", "optimal", "CPU, memory and disk stayed below their limits."
 
     timeline = []
-    for i, b in enumerate(buckets):
-        b_start = window_start + datetime.timedelta(seconds=bucket_seconds * i)
-        c_vals = b["cpus"]
-        m_vals = b["mems"]
-        d_vals = b["disks"]
-        timeline.append({
-            "start": b_start.isoformat(),
-            "samples": max(len(c_vals), len(m_vals), len(d_vals)),
-            "avg_cpu": round(sum(c_vals) / len(c_vals), 1) if c_vals else None,
-            "max_cpu": round(max(c_vals), 1) if c_vals else None,
-            "avg_mem": round(sum(m_vals) / len(m_vals), 1) if m_vals else None,
-            "max_mem": round(max(m_vals), 1) if m_vals else None,
-            "avg_disk": round(sum(d_vals) / len(d_vals), 1) if d_vals else None,
-            "max_disk": round(max(d_vals), 1) if d_vals else None,
-        })
+    for i, b in enumerate(buckets if has_resources else []):
+        entry: Dict[str, Any] = {
+            "start": (window_start + datetime.timedelta(seconds=bucket_seconds * i)).isoformat(),
+            "samples": max(len(v) for v in b.values())}
+        for key, values in b.items():
+            entry[f"avg_{key}"] = round(sum(values) / len(values), 1) if values else None
+            entry[f"max_{key}"] = round(max(values), 1) if values else None
+        timeline.append(entry)
 
-    # Sort spikes descending by timestamp, cap at 25 items
-    spikes.sort(key=lambda s: s["timestamp"], reverse=True)
-    recent_spikes = spikes[:25]
+    recent_spikes = sorted((e for b in breaches.values() for e in b.recent), key=lambda e: e["timestamp"], reverse=True)[:_LISTED]
 
     return {
         "target_id": target_id,
@@ -393,5 +312,6 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
         "database": database_summary,
         "spikes": recent_spikes,
         "saturation": saturation,
+        "limits": limits,
         "timeline": timeline,
     }

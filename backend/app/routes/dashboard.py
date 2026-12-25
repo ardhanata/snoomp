@@ -16,7 +16,7 @@ from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
-from app.services import executive, hcp_sync, history, incidents, maintenance, watchdog
+from app.services import availability_report, executive, hcp_sync, history, incidents, maintenance, watchdog
 from app.services.dashboard import latest_resources, recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
@@ -243,148 +243,18 @@ def _fleet_mttr(db: Session, since: datetime.datetime) -> Dict[str, Any]:
     }
 
 
-#: What counts as an outage, by the rule of history.availability.
-_DOWN_STATUSES = frozenset({"down"})
-
-
-def _report_bucket_count(hours: int) -> int:
-    """Readable number of chart buckets for a given window."""
-    if hours <= 24:
-        return 12
-    if hours <= 168:
-        return 7
-    return 30
+def _check_period(hours: int) -> None:
+    if hours not in history.PERIODS:
+        raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
 
 
 @router.get("/targets/{target_id}/report", dependencies=[Depends(require_viewer)])
 def get_target_report(target_id: str, hours: int = 168, db: Session = Depends(get_db)):
-    """
-    Availability report for one monitor, aggregated server-side.
-
-    Replaces a client-side calculation that derived a row limit from the check
-    interval, fetched that many heartbeats, then filtered and reduced them in
-    the browser — roughly 130k rows over the wire for a 90-day report.
-
-    Only four columns are read, and a single pass produces every figure.
-    """
-    hours = max(1, min(hours, 24 * 400))
-    target = db.query(Target).filter_by(id=target_id).first()
-    if not target:
+    """Availability report for one monitor."""
+    _check_period(hours)
+    if db.get(Target, target_id) is None:
         raise HTTPException(status_code=404, detail="Target not found")
-
-    now = datetime.datetime.utcnow()
-    window_start = now - datetime.timedelta(hours=hours)
-    interval_sec = target.check_interval or 60
-
-    rows = (
-        db.query(
-            Heartbeat.checked_at,
-            Heartbeat.status,
-            Heartbeat.response_time_ms,
-            Heartbeat.error,
-        )
-        .filter(Heartbeat.target_id == target_id, Heartbeat.checked_at >= window_start)
-        .order_by(Heartbeat.checked_at.asc())
-        .all()
-    )
-
-    bucket_count = _report_bucket_count(hours)
-    bucket_ms = (hours * 3600 * 1000) / bucket_count
-    buckets = [{"up": 0, "down": 0, "lat_sum": 0.0, "lat_n": 0} for _ in range(bucket_count)]
-
-    latencies: List[float] = []
-    down_checks = 0
-    failures = 0
-    outages: List[Dict[str, Any]] = []
-    current: Optional[Dict[str, Any]] = None
-    prev_down = False
-    windows = maintenance.windows(db, window_start, now, target_id)
-    planned_checks = 0
-
-    for checked_at, status, response_ms, error in rows:
-        if windows and maintenance.covers(windows, target_id, checked_at):
-            planned_checks += 1
-            if current is not None:
-                current["ended"] = checked_at
-                outages.append(current)
-                current = None
-            prev_down = False
-            continue
-        is_down = (status or "").lower() in _DOWN_STATUSES
-
-        if is_down:
-            down_checks += 1
-            if not prev_down:
-                failures += 1
-                current = {"started": checked_at, "ended": None, "error": error}
-        elif current is not None:
-            current["ended"] = checked_at
-            outages.append(current)
-            current = None
-        prev_down = is_down
-
-        idx = int((checked_at - window_start).total_seconds() * 1000 // bucket_ms)
-        if 0 <= idx < bucket_count:
-            b = buckets[idx]
-            b["down" if is_down else "up"] += 1
-            if response_ms and response_ms > 0:
-                b["lat_sum"] += response_ms
-                b["lat_n"] += 1
-
-        if response_ms and response_ms > 0:
-            latencies.append(response_ms)
-
-    # An outage still open at the end of the window has no recovery timestamp.
-    if current is not None:
-        outages.append(current)
-
-    total = len(rows) - planned_checks
-    uptime_pct = ((total - down_checks) / total * 100) if total else 100.0
-    total_downtime_sec = down_checks * interval_sec
-
-    latencies.sort()
-    avg_latency = (sum(latencies) / len(latencies)) if latencies else None
-    p95_latency = (
-        latencies[min(len(latencies) - 1, int(len(latencies) * 0.95))] if latencies else None
-    )
-
-    timeline = []
-    for i, b in enumerate(buckets):
-        checks = b["up"] + b["down"]
-        timeline.append({
-            "start": (window_start + datetime.timedelta(milliseconds=bucket_ms * i)).isoformat() + "Z",
-            "checks": checks,
-            "uptime_pct": round(b["up"] / checks * 100, 3) if checks else None,
-            "avg_latency": round(b["lat_sum"] / b["lat_n"], 1) if b["lat_n"] else None,
-        })
-
-    return {
-        "target_id": target_id,
-        "range_hours": hours,
-        "total_checks": total,
-        "maintenance_checks": planned_checks,
-        "uptime_pct": round(uptime_pct, 4),
-        "downtime_pct": round(100 - uptime_pct, 4),
-        "total_downtime_sec": total_downtime_sec,
-        "failures": failures,
-        "mttr_min": round((total_downtime_sec / 60) / failures) if failures else 0,
-        "mtbf_hours": (
-            round(((total - down_checks) * interval_sec / 3600) / failures) if failures else hours
-        ),
-        "avg_response_ms": round(avg_latency, 1) if avg_latency is not None else None,
-        "p95_response_ms": round(p95_latency, 1) if p95_latency is not None else None,
-        "bucket_ms": bucket_ms,
-        "timeline": timeline,
-        # Latest first, matching how the report table reads.
-        "outages": [
-            {
-                "started": o["started"].isoformat() + "Z",
-                "ended": o["ended"].isoformat() + "Z" if o["ended"] else None,
-                "error": o["error"],
-            }
-            for o in reversed(outages)
-        ],
-    }
+    return availability_report.build(db, target_id, hours)
 
 
 @router.get("/targets/{target_id}/utilization-report", dependencies=[Depends(require_viewer)])
@@ -393,14 +263,14 @@ def get_target_utilization_report_endpoint(target_id: str, hours: int = 168, db:
     Metric utilization report for one monitor, aggregated server-side.
     Provides CPU, Memory, Disk, Database, and saturation statistics.
     """
+    _check_period(hours)
     return get_target_utilization_report(target_id=target_id, hours=hours, db=db)
 
 
 @router.get("/fleet", dependencies=[Depends(require_viewer)])
 def get_fleet(hours: int = 24, db: Session = Depends(get_db)):
     """Availability, response times, problems and resource use of every monitor, for the Cockpit."""
-    if hours not in history.PERIODS:
-        raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
+    _check_period(hours)
 
     def load() -> Dict[str, Any]:
         now = datetime.datetime.utcnow()

@@ -54,7 +54,7 @@ import { InstanceSettings, readCache, fetchSettings, applyAppearance } from './l
 import { downloadPdf } from './lib/downloadPdf';
 import { copyToClipboard } from './utils/clipboard';
 import { plural } from './utils/plural';
-import { formatDateTime } from './utils/time';
+import { formatDateTime, formatDuration } from './utils/time';
 import { maintenanceNow, withMaintenance } from './utils/maintenance';
 import { HCP_PARAMS, INCIDENT_PARAMS } from './utils/urlState';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, mergeTags, removeTags, SITE_TAGS, isSiteTag } from './utils/tags';
@@ -711,7 +711,7 @@ function App() {
         totalDowntimeSec: d.total_downtime_sec,
         failures: d.failures,
         mttrMin: d.mttr_min,
-        mtbfHours: d.mtbf_hours,
+        dataSince: d.data_since,
         totalChecks: d.total_checks,
         avgLatency: d.avg_response_ms,
         p95Latency: d.p95_response_ms,
@@ -3037,20 +3037,7 @@ function App() {
                             }}
                           >
                             <Icon icon={FileText} size={16} />
-                            <span>Availability report (7 days)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            className="dropdown-item"
-                            onClick={() => {
-                              setDetailMenuOpen(false);
-                              detailMenuBtnRef.current?.focus();
-                              handleGenerateUtilizationReport(sm, 168);
-                            }}
-                          >
-                            <Icon icon={Pulse} size={16} />
-                            <span>Utilization report (7 days)</span>
+                            <span>Reports</span>
                           </button>
 
                           {role !== 'viewer' && (
@@ -3977,7 +3964,7 @@ curl -X POST -H "Content-Type: application/json" \\
         <Dialog isOpen={showReportModal} onClose={() => setShowReportModal(false)} aria-labelledby="report-modal-title" className="modal-content" style={{ width: '640px', maxWidth: '95vw', background: 'var(--bg-elevated)' }}>
           <div className="modal-header">
             <h3 id="report-modal-title">
-              {reportTab === 'availability' ? 'Availability Report' : 'Metric Utilization Report'}
+              Reports
             </h3>
             <IconButton
               icon={<X size={16} />}
@@ -4002,7 +3989,7 @@ curl -X POST -H "Content-Type: application/json" \\
               }}
             >
               <FileText size={16} style={{ marginRight: '8px' }} />
-              Availability & SLA
+              Availability
             </button>
             <button
               type="button"
@@ -4015,7 +4002,7 @@ curl -X POST -H "Content-Type: application/json" \\
               }}
             >
               <Pulse size={16} style={{ marginRight: '8px' }} />
-              Metric Utilization
+              Utilization
             </button>
           </div>
 
@@ -4040,10 +4027,10 @@ curl -X POST -H "Content-Type: application/json" \\
               }}
               style={{ width: '100%', padding: '12px' }}
             >
-              <option value={24}>Last 24 Hours</option>
-              <option value={168}>Last 7 Days</option>
-              <option value={720}>Last 30 Days</option>
-              <option value={2160}>Last 90 Days</option>
+              <option value={24}>Last 24 hours</option>
+              <option value={168}>Last 7 days</option>
+              <option value={720}>Last 30 days</option>
+              <option value={2160}>Last 90 days</option>
             </select>
           </div>
 
@@ -4055,45 +4042,29 @@ curl -X POST -H "Content-Type: application/json" \\
               </div>
             ) : reportData ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {/* Stats Summary Preview */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-                  <div style={{ background: 'var(--surface-raised)', padding: '12px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Uptime</div>
-                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--color-up)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
-                      {reportData.uptimePct.toFixed(2)}%
-                    </div>
-                  </div>
-                  <div style={{ background: 'var(--surface-raised)', padding: '12px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>MTTR</div>
-                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
-                      {reportData.mttrMin} Mins
-                    </div>
-                  </div>
-                  <div style={{ background: 'var(--surface-raised)', padding: '12px', borderRadius: '8px', textAlign: 'center', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>MTBF</div>
-                    <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
-                      {reportData.mtbfHours} Hours
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  Outages: <span style={{ fontWeight: '700', color: reportData.failures > 0 ? 'var(--color-down)' : 'var(--text-muted)' }}>{reportData.failures}</span>
-                </div>
+                {reportData.uptimePct === null ? <p className="fleet-empty">No checks that count in this period.</p> : (
+                  <dl className="report-facts">
+                    <div><dt>Availability</dt><dd>{reportData.uptimePct.toFixed(2)}%</dd></div>
+                    <div><dt>Outages</dt><dd className={reportData.failures ? 'tone-down' : undefined}>{reportData.failures}</dd></div>
+                    <div><dt>Downtime</dt><dd>{formatDuration(reportData.totalDowntimeSec * 1000)}</dd></div>
+                    <div><dt>Mean outage</dt><dd>{reportData.mttrMin === null ? '—' : formatDuration(reportData.mttrMin * 60_000)}</dd></div>
+                  </dl>
+                )}
+                {reportData.dataSince ? <p className="fleet-note">Checks since {formatDateTime(reportData.dataSince)}.</p> : null}
 
                 <div className="form-actions" style={{ marginTop: '12px' }}>
                   <button className="secondary" onClick={() => setShowReportModal(false)}>Close</button>
                   <button
                     type="button"
                     className="btn-primary"
-                    disabled={downloadingPdf === 'monitor'}
+                    disabled={downloadingPdf === 'monitor' || reportData.uptimePct === null}
                     onClick={() => reportTarget && getPdf(
                       `/api/reports/targets/${encodeURIComponent(reportTarget.id)}.pdf?hours=${reportRange}`,
                       'monitor',
                     )}
                   >
                     <DownloadSimple size={16} aria-hidden="true" />
-                    {downloadingPdf === 'monitor' ? 'Building PDF…' : 'Download Availability PDF'}
+                    {downloadingPdf === 'monitor' ? 'Building PDF…' : 'Download PDF'}
                   </button>
                 </div>
               </div>
@@ -4130,53 +4101,23 @@ curl -X POST -H "Content-Type: application/json" \\
                           {utilizationData.verdict_summary}
                         </div>
                       </div>
-                      <span className={`report-verdict-badge ${utilizationData.verdict_level}`}>
-                        {utilizationData.verdict_level.toUpperCase()}
-                      </span>
                     </div>
 
-                    {/* KPI 3-Card Summary */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px' }}>
-                      <div className="report-metric-card" style={{ textAlign: 'center' }}>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>CPU Utilization</div>
-                        <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px' }}>
-                          {utilizationData.cpu ? `${utilizationData.cpu.avg}%` : 'N/A'}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          {utilizationData.cpu ? `Peak: ${utilizationData.cpu.max}% · p95: ${utilizationData.cpu.p95}%` : 'No readings'}
-                        </div>
-                      </div>
-
-                      <div className="report-metric-card" style={{ textAlign: 'center' }}>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Memory (RAM)</div>
-                        <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px' }}>
-                          {utilizationData.memory ? `${utilizationData.memory.avg}%` : 'N/A'}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          {utilizationData.memory ? `Peak: ${utilizationData.memory.max}%` : 'No readings'}
-                          {utilizationData.host_info?.ram_total_gb ? ` · ${utilizationData.host_info.ram_total_gb} GB` : ''}
-                        </div>
-                      </div>
-
-                      <div className="report-metric-card" style={{ textAlign: 'center' }}>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Storage / Disk</div>
-                        <div style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-primary)', marginTop: '4px' }}>
-                          {utilizationData.disk ? `${utilizationData.disk.avg}%` : 'N/A'}
-                        </div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                          {utilizationData.disk ? `Peak: ${utilizationData.disk.max}%` : 'No readings'}
-                          {utilizationData.partitions?.length ? ` · ${utilizationData.partitions.length} vols` : ''}
-                        </div>
-                      </div>
-                    </div>
+                    <dl className="report-facts">
+                      {([['CPU', utilizationData.cpu, '%'], ['Memory', utilizationData.memory, '%'], ['Disk', utilizationData.disk, '%'],
+                        ['Connections', utilizationData.database?.connections, ''], ['Cache hit ratio', utilizationData.database?.cache_hit_ratio, '%']] as [string, any, string][])
+                        .filter(([, stats]) => stats).map(([label, stats, unit]) => (
+                          <div key={label}><dt>{label}</dt><dd>{stats.avg}{unit}</dd><dd className="fleet-note">Peak {stats.max}{unit}</dd></div>
+                        ))}
+                    </dl>
 
                     {/* Partitions list if present */}
                     {utilizationData.partitions && utilizationData.partitions.length > 0 && (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                          Volume Breakdown
+                          Fullest volumes
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '112px', overflowY: 'auto' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                           {utilizationData.partitions.slice(0, 4).map((p: any, idx: number) => (
                             <div key={idx} className="report-partition-row">
                               <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>{p.mount}</span>
@@ -4185,7 +4126,7 @@ curl -X POST -H "Content-Type: application/json" \\
                                   ? `${p.used_gb >= 1 ? `${p.used_gb.toFixed(1)}` : `${Math.round(p.used_gb * 1024)}M`} / ${p.size_gb >= 1 ? `${p.size_gb.toFixed(1)} GB` : `${Math.round(p.size_gb * 1024)} MB`}`
                                   : (p.size_gb != null ? (p.size_gb >= 1 ? `${p.size_gb.toFixed(1)} GB` : `${Math.round(p.size_gb * 1024)} MB`) : '')}
                               </span>
-                              <span style={{ fontWeight: '700', color: (p.use_pct >= 90) ? 'var(--color-down)' : (p.use_pct >= 80 ? 'var(--color-warn)' : 'var(--text-primary)') }}>
+                              <span style={{ fontWeight: '700', color: p.use_pct >= (utilizationData.limits?.disk_crit ?? 101) ? 'var(--color-down)' : p.use_pct >= (utilizationData.limits?.disk_warn ?? 101) ? 'var(--warn)' : 'var(--text-primary)' }}>
                                 {p.use_pct != null ? `${p.use_pct.toFixed(1)}%` : '-'}
                               </span>
                             </div>
@@ -4194,14 +4135,10 @@ curl -X POST -H "Content-Type: application/json" \\
                       </div>
                     )}
 
-                    {/* Saturation summary text */}
-                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                      Times above 80%:{' '}
-                      <span style={{ fontWeight: '700', color: utilizationData.saturation?.total_spikes > 0 ? 'var(--color-warn)' : 'var(--color-up)' }}>
-                        {utilizationData.saturation?.total_spikes || 0}
-                      </span>
-                      {utilizationData.host_info?.uptime ? ` · Uptime: ${formatUptime(utilizationData.host_info.uptime)}` : ''}
-                    </div>
+                    <p className="fleet-note">
+                      {utilizationData.cpu ? `${plural(utilizationData.saturation?.total_spikes ?? 0, 'time')} above a limit.` : null}
+                      {utilizationData.host_info?.uptime ? ` Uptime ${formatUptime(utilizationData.host_info.uptime)}.` : ''}
+                    </p>
                   </>
                 )}
 
@@ -4217,7 +4154,7 @@ curl -X POST -H "Content-Type: application/json" \\
                     )}
                   >
                     <DownloadSimple size={16} aria-hidden="true" />
-                    {downloadingPdf === 'utilization' ? 'Building PDF…' : 'Download Utilization PDF'}
+                    {downloadingPdf === 'utilization' ? 'Building PDF…' : 'Download PDF'}
                   </button>
                 </div>
               </div>

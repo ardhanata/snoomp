@@ -29,13 +29,13 @@ class Period(NamedTuple):
 
 def period_of(name: str, now: Optional[datetime.datetime] = None) -> Period:
     """
-    7d, 30d, year, or q1 to q4. A quarter is the latest one that has begun. Raises ValueError.
+    7d, 30d, 90d, year, or q1 to q4. A quarter is the latest one that has begun. Raises ValueError.
 
     Quarters and years are those of Jakarta; the current one ends today.
     """
     now = now or datetime.datetime.utcnow()
-    if name in ("7d", "30d"):
-        hours = 168 if name == "7d" else 720
+    if name in ("7d", "30d", "90d"):
+        hours = int(name[:-1]) * 24
         return Period(f"the last {name[:-1]} days", *history.period_start(hours, now), now)
     local = now + history.WIB
     if name == "year":
@@ -48,7 +48,7 @@ def period_of(name: str, now: Optional[datetime.datetime] = None) -> Period:
         after = (first + datetime.timedelta(days=95)).replace(day=1)
         label, seconds = f"quarter {quarter} of {year}", DAY
     else:
-        raise ValueError("period must be 7d, 30d, year or q1 to q4")
+        raise ValueError("period must be 7d, 30d, 90d, year or q1 to q4")
     first = first.replace(hour=0, minute=0, second=0, microsecond=0)
     until = local if after is None else min(local, after.replace(hour=0, minute=0, second=0, microsecond=0))
     count = max(1, -(-int((until - first).total_seconds()) // seconds))

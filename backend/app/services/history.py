@@ -24,7 +24,7 @@ WARN = ("warning", "degraded", "critical")
 KEEP = datetime.timedelta(days=400)
 
 #: Period in hours: seconds per bucket. A day comes from the heartbeats, the rest from the hours.
-PERIODS = {24: 1800, 168: 3 * 3600, 720: 24 * 3600}
+PERIODS = {24: 1800, 168: 3 * 3600, 720: 24 * 3600, 2160: 24 * 3600}
 
 
 def _epoch(db: Session, column):

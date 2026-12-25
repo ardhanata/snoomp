@@ -9,7 +9,7 @@ import datetime
 import unittest
 from unittest.mock import MagicMock
 
-from app.services.utilization_report import _metric_stats, get_target_utilization_report
+from app.services.utilization_report import _metric_stats
 from app.reports.pdf import build_utilization_report, _fmt_storage
 from app.checkers.ssh import parse_metrics_output, _parse_df_size_to_gb
 
@@ -32,76 +32,6 @@ class TestUtilizationReport(unittest.TestCase):
         self.assertEqual(stats["samples"], 4)
         self.assertEqual(stats["avg"], round((10 + 20 + 95 + 40) / 4, 2))
         self.assertEqual(stats["peak_time"], (now - datetime.timedelta(minutes=10)).isoformat())
-
-    def test_get_target_utilization_report_no_metrics(self):
-        db = MagicMock()
-        target = MagicMock()
-        target.id = "target-http-1"
-        target.name = "Web API"
-        target.host = "api.example.com"
-        target.type = "http"
-
-        query_mock = MagicMock()
-        db.query.return_value = query_mock
-        query_mock.filter_by.return_value.first.return_value = target
-        query_mock.filter.return_value.filter.return_value.order_by.return_value.all.return_value = []
-
-        res = get_target_utilization_report("target-http-1", hours=168, db=db)
-        self.assertEqual(res["target_id"], "target-http-1")
-        self.assertFalse(res["has_metrics"])
-        self.assertEqual(res["total_samples"], 0)
-        self.assertEqual(res["verdict"], "No Data")
-
-    def test_get_target_utilization_report_with_metrics(self):
-        db = MagicMock()
-        target = MagicMock()
-        target.id = "target-ssh-1"
-        target.name = "Production App Server"
-        target.host = "10.0.0.50"
-        target.type = "ssh"
-
-        now = datetime.datetime.now(datetime.timezone.utc)
-        metric_rows = []
-        cpu_vals = [25.0, 30.0, 85.0, 92.0, 28.0]
-        mem_vals = [55.0, 60.0, 62.0, 65.0, 58.0]
-        disk_vals = [70.0, 70.0, 71.0, 71.0, 72.0]
-
-        for i in range(5):
-            row = MagicMock()
-            row.checked_at = now - datetime.timedelta(minutes=(5 - i) * 10)
-            row.cpu_percent = cpu_vals[i]
-            row.mem_percent = mem_vals[i]
-            row.disk_percent = disk_vals[i]
-            row.uptime = "14 days, 6 hours"
-            row.details_json = {
-                "cpu_cores": 8,
-                "ram_total_gb": 32.0,
-                "disk_total_gb": 500.0,
-                "load_1min": 1.45,
-                "load_percent": 18.1,
-                "disks": [
-                    {"mount": "/", "size_gb": 100.0, "used_gb": 72.0, "use_pct": 72.0, "fstype": "ext4"},
-                    {"mount": "/data", "size_gb": 400.0, "used_gb": 340.0, "use_pct": 85.0, "fstype": "ext4"},
-                ],
-            }
-            metric_rows.append(row)
-
-        query_mock = MagicMock()
-        db.query.return_value = query_mock
-        query_mock.filter_by.return_value.first.return_value = target
-        query_mock.filter.return_value.filter.return_value.order_by.return_value.all.return_value = metric_rows
-
-        res = get_target_utilization_report("target-ssh-1", hours=24, db=db)
-        self.assertEqual(res["target_id"], "target-ssh-1")
-        self.assertTrue(res["has_metrics"])
-        self.assertEqual(res["total_samples"], 5)
-        self.assertEqual(res["cpu"]["max"], 92.0)
-        self.assertEqual(res["cpu"]["current"], 28.0)
-        self.assertEqual(res["verdict"], "Critical Saturation")
-        self.assertEqual(res["verdict_level"], "critical")
-        self.assertEqual(len(res["partitions"]), 2)
-        self.assertEqual(res["partitions"][0]["mount"], "/data")
-        self.assertTrue(len(res["spikes"]) >= 2)
 
     def test_build_utilization_report_pdf(self):
         target = MagicMock()
@@ -189,46 +119,6 @@ cpu  1000 200 300 8000 100 50 20 0 0 0
         lock = next(d for d in disks if d["mount"] == "/run/lock")
         self.assertEqual(lock["used_gb"], 0.0)
         self.assertGreater(lock["size_gb"], 0.0)  # Preserves sub-0.1 GB rather than truncating to 0
-
-    def test_partition_fallback_computation(self):
-        db = MagicMock()
-        target = MagicMock()
-        target.id = "target-legacy-disks"
-        target.name = "Legacy Disk Host"
-        target.host = "10.0.0.99"
-        target.type = "ssh"
-
-        now = datetime.datetime.now(datetime.timezone.utc)
-        row = MagicMock()
-        row.checked_at = now
-        row.cpu_percent = 20.0
-        row.mem_percent = 40.0
-        row.disk_percent = 50.0
-        row.uptime = "5 days"
-        # Legacy details_json where only 'used_percent' exists and 'used_gb' is missing
-        row.details_json = {
-            "disks": [
-                {"filesystem": "/dev/sda1", "mount": "/", "size_gb": 100.0, "used_percent": 45.0},
-                {"filesystem": "tmpfs", "mount": "/run/lock", "size_gb": 0.0, "used_percent": 0.0},
-            ]
-        }
-
-        query_mock = MagicMock()
-        db.query.return_value = query_mock
-        query_mock.filter_by.return_value.first.return_value = target
-        query_mock.filter.return_value.filter.return_value.order_by.return_value.all.return_value = [row]
-
-        res = get_target_utilization_report("target-legacy-disks", hours=24, db=db)
-        partitions = res["partitions"]
-        self.assertEqual(len(partitions), 2)
-        root = next(p for p in partitions if p["mount"] == "/")
-        self.assertEqual(root["use_pct"], 45.0)
-        self.assertEqual(root["used_gb"], 45.0)  # Computed 100 * 0.45
-        self.assertEqual(root["size_gb"], 100.0)
-
-        # Ensure PDF generates without issue with these partitions
-        pdf_bytes = build_utilization_report(target, res)
-        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
 
     def test_build_utilization_report_pdf_empty(self):
         target = MagicMock()

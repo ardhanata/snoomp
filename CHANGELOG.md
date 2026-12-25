@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Password reset links** are stored as a hash.
 
 ### Added
+- **90 days** in the Executive summary and its PDF.
 - **Users** (Preferences, Users): administrators add people, change roles, stop access and set a temporary password, which the person must replace at the next sign-in. At least one administrator always stays.
 - **Change log** (Preferences, Change log): who changed what, when and from which address, with the old and new values, and all sign-ins. Secrets are named but never shown. It has a search, filters and a CSV download, and keeps entries for one year.
 - **Shared credentials:** one SSH or SNMP credential for many monitors (Preferences, Credentials). An administrator changes a password in one place. Each credential has a list of permitted addresses, and Snoomp sends it to no other address. Editors can choose a credential for a monitor, but cannot read or change it.
@@ -25,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP monitors:** the request timeout is a field in the form.
 
 ### Fixed
+- **The utilization report of 90 days** needed 1.5 GB of memory for one server, enough to stop Snoomp. It now needs 64 MB and is ten times faster.
+- **Reports of one monitor agree with the other pages.** Availability and outages come from the same counts and the same incidents, with their cause. A monitor without checks showed 100% and now shows that it has no checks. A monitor younger than the period shows since when. An outage without an error text showed an invented "Connection timeout".
+- **The utilization report uses the limits of the monitor**, not fixed ones. One long time above a limit counts once, not once per check. Database monitors no longer show their connections as memory and their queries as CPU.
 - **SSH and SNMP monitors of `127.0.0.1` or `localhost`** showed invented CPU, memory and disk figures. Snoomp checks these addresses like any other now.
 - **PDF reports** showed all times in UTC without saying so. They now show WIB.
 - **HCP access logs:** a read that ended while the page asked for its state could be shown as "Snoomp restarted during this task".
@@ -56,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **CI (`.github/workflows/ci.yml`):** tests with PostgreSQL and Redis, the frontend build, and a run of the real image in which one check must pass through API, Redis, worker and database.
 
 ### Changed
+- **One menu item, Reports,** on the page of a monitor. The two items before opened the same window.
 - **Preferences is a page** with an address for each section. The save bar stays in view and says if there are changes that are not saved. Those changes stay when you open another page.
 - **Messages** show at the bottom right, also above an open dialog. Errors are red and stay longer.
 - **You type the number of failed checks before an alert**, from 1 to 100, in Preferences and in each monitor.

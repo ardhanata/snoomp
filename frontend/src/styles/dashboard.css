@@ -2860,37 +2860,14 @@ dialog::backdrop {
   border-color: rgba(var(--down-rgb), 0.3);
 }
 
-.report-verdict-badge {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  padding: 4px 8px;
-  border-radius: 12px;
-}
 
-.report-verdict-badge.optimal {
-  background: rgba(var(--up-rgb), 0.2);
-  color: var(--color-up);
-}
 
-.report-verdict-badge.warning {
-  background: rgba(var(--warn-rgb), 0.2);
-  color: var(--color-warn);
-}
 
-.report-verdict-badge.critical {
-  background: rgba(var(--down-rgb), 0.2);
-  color: var(--color-down);
-}
 
-.report-metric-card {
-  background: var(--surface-raised);
-  padding: 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  font-variant-numeric: tabular-nums;
-}
+.report-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px 24px; margin: 0; }
+.report-facts dt { font-size: 12px; color: var(--muted); }
+.report-facts dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.report-facts dd.fleet-note { font-size: 12px; font-weight: 400; }
 
 .report-partition-row {
   display: flex;

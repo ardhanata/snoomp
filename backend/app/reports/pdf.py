@@ -387,13 +387,16 @@ class UtilizationVerdictBand(Flowable):
         c = self.canv
         if self.verdict_level == "optimal":
             col = GREEN
-            tag = "OPTIMAL"
+            tag = "NORMAL"
         elif self.verdict_level == "warning":
             col = AMBER
-            tag = "ELEVATED"
+            tag = "WARNING"
         elif self.verdict_level == "critical":
             col = RED
-            tag = "SATURATED"
+            tag = "CRITICAL"
+        elif self.verdict_level == "database":
+            col = OFF
+            tag = "DATABASE"
         else:
             col = OFF
             tag = "NO DATA"
@@ -415,9 +418,9 @@ class UtilizationVerdictBand(Flowable):
             peaks.append(f"RAM peak {self.peak_mem:.1f}%")
         if self.peak_disk is not None:
             peaks.append(f"Disk peak {self.peak_disk:.1f}%")
-        peaks_str = " · ".join(peaks) if peaks else "Resource metrics tracked across period"
+        peaks_str = " · ".join(peaks)
 
-        c.drawString(6 * mm, self.height - 15.5 * mm, f"System capacity assessment over {self.period}")
+        c.drawString(6 * mm, self.height - 15.5 * mm, f"CPU, memory and disk, {self.period}" if peaks else f"Connections, cache and operations, {self.period}")
         c.drawString(6 * mm, self.height - 20.5 * mm, peaks_str)
 
         # Verdict capsule
@@ -444,7 +447,7 @@ class ResourceTrendChart(Flowable):
     def __init__(self, avg_values: Sequence[Optional[float]], width: float, label: str,
                  max_values: Optional[Sequence[Optional[float]]] = None,
                  height: float = 24 * mm, color=INK, fill_hex="#e8edf5",
-                 threshold_pct: float = 80.0):
+                 threshold_pct: Optional[float] = 80.0):
         super().__init__()
         self.avg_values = list(avg_values)
         self.max_values = list(max_values) if max_values else [None] * len(self.avg_values)
@@ -484,7 +487,9 @@ class ResourceTrendChart(Flowable):
 
         c.setFont(FONT, 6.8)
         c.setFillColor(MUTED)
-        stat_summary = f"Average {overall_avg:.1f}% · Peak {overall_peak:.1f}% · {self.threshold_pct:.0f}% threshold"
+        stat_summary = f"Average {overall_avg:.1f}% · Peak {overall_peak:.1f}%"
+        if self.threshold_pct is not None:
+            stat_summary += f" · warning limit {self.threshold_pct:.0f}%"
         c.drawRightString(self.width, self.height - 3.2 * mm, stat_summary)
 
         # Coordinate transforms
@@ -496,9 +501,10 @@ class ResourceTrendChart(Flowable):
         ticks = [
             (0.0, "0%", RULE),
             (50.0, "50%", colors.HexColor("#ebeef2")),
-            (self.threshold_pct, f"{self.threshold_pct:.0f}%", colors.HexColor("#f3d2d2")),
             (100.0, "100%", colors.HexColor("#ebeef2")),
         ]
+        if self.threshold_pct is not None:
+            ticks.append((self.threshold_pct, f"{self.threshold_pct:.0f}%", colors.HexColor("#f3d2d2")))
 
         for val, label_txt, line_col in ticks:
             y_pos = Y(val)
@@ -743,10 +749,8 @@ def _fmt_storage(val_gb: Optional[float], is_size: bool = False) -> str:
 # Report document builders
 def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float = 99.9) -> bytes:
     hours = report.get("range_hours", 168)
-    period = ("last 24 hours" if hours <= 24 else
-              f"last {round(hours / 24)} days" if hours < 24 * 45 else
-              f"last {round(hours / 720)} months")
-    uptime = float(report.get("uptime_pct") or 0.0)
+    period = "last 24 hours" if hours <= 24 else f"last {round(hours / 24)} days"
+    uptime = report.get("uptime_pct")
     timeline = report.get("timeline") or []
     outages = report.get("outages") or []
 
@@ -760,6 +764,14 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
         [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
     )
 
+    if uptime is None:
+        story += [Paragraph(
+            "No checks that count in this period: Snoomp did not check this monitor, or it was in planned maintenance.", S_BODY)]
+        return _render(story, "Availability Report", getattr(target, "name", "Monitor"))
+    since = _parse(report.get("data_since"))
+    if since:
+        period = f"{since:%d %b %Y} to {_now():%d %b %Y}"
+
     story += [VerdictBand(uptime, sla_target, period, CONTENT_W), Spacer(1, 12)]
 
     story += [_kpis([
@@ -767,8 +779,9 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
          f"{report.get('downtime_pct', 0):.2f}% of period", None),
         ("Outages", fmt_num(report.get("failures")),
          f"{fmt_num(report.get('total_checks'))} checks", RED if report.get("failures") else None),
-        ("MTTR", f"{fmt_num(report.get('mttr_min'))} min", "Mean time to recovery", None),
-        ("MTBF", f"{fmt_num(report.get('mtbf_hours'))} h", "Mean time between failures", None),
+        ("Mean outage", fmt_duration(report["mttr_min"] * 60) if report.get("mttr_min") is not None else "—",
+         "Mean time to recovery (MTTR)", None),
+        ("Between outages", fmt_num(report.get("mtbf_hours"), " h"), "Mean time (MTBF)", None),
         ("Response", f"{fmt_num(report.get('avg_response_ms'), ' ms')}",
          f"p95 {fmt_num(report.get('p95_response_ms'), ' ms')}", None),
     ]), Spacer(1, 14)]
@@ -794,9 +807,12 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
             story += _section("Response time", "average per interval")
             story += [Sparkline(lat, CONTENT_W), Spacer(1, 12)]
 
-    story += _section("Outage log", f"{len(outages)} recorded" if outages else "")
+    total = report.get("failures") or 0
+    story += _section("Outages", f"the newest {len(outages)} of {total}" if total > len(outages) else str(total) if total else "")
     if not outages:
-        story += [Paragraph("No downtime recorded during this period.", S_BODY)]
+        story += [Paragraph(
+            "Some checks failed, but not enough in a row to be an outage." if report.get("total_downtime_sec")
+            else "No outages in this period.", S_BODY)]
     else:
         rows = []
         for o in outages:
@@ -808,12 +824,13 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
                 _cell(end.strftime("%d %b %Y, %H:%M:%S") if end else "Ongoing", colour=INK if end else RED,
                       bold=not end),
                 _cell(fmt_duration(dur) if dur is not None else "—", bold=True),
-                _cell(o.get("error") or "Connection timeout", 7.5, MUTED),
+                _cell(o.get("cause") or "—"),
+                _cell(o.get("error") or "—", 7.5, MUTED),
             ])
         story += [_table(
-            ["Started", "Recovered", "Duration", "Reported error"],
+            ["Started", "Recovered", "Duration", "Cause", "Reported error"],
             rows,
-            [CONTENT_W * 0.22, CONTENT_W * 0.22, CONTENT_W * 0.13, CONTENT_W * 0.43],
+            [CONTENT_W * 0.20, CONTENT_W * 0.20, CONTENT_W * 0.12, CONTENT_W * 0.16, CONTENT_W * 0.32],
             {2: "RIGHT"},
         )]
 
@@ -823,9 +840,7 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
 def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
     """Metric utilization report for one monitor."""
     hours = report.get("range_hours", 168)
-    period = ("last 24 hours" if hours <= 24 else
-              f"last {round(hours / 24)} days" if hours < 24 * 45 else
-              f"last {round(hours / 720)} months")
+    period = "last 24 hours" if hours <= 24 else f"last {round(hours / 24)} days"
     has_metrics = report.get("has_metrics", False)
     cpu = report.get("cpu") or {}
     mem = report.get("memory") or {}
@@ -837,6 +852,23 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
     timeline = report.get("timeline") or []
     verdict = report.get("verdict", "Optimal Headroom")
     verdict_level = report.get("verdict_level", "optimal")
+    limits = {**{"cpu_warn": 80.0, "cpu_crit": 95.0, "mem_warn": 85.0, "mem_crit": 95.0, "disk_warn": 85.0, "disk_crit": 95.0},
+              **(report.get("limits") or {})}
+
+    def _level(key: str, value: Optional[float]) -> tuple[str, Any]:
+        """The same limits as the alerts of this monitor."""
+        warn, crit = limits[f"{key}_warn"], limits[f"{key}_crit"]
+        if value is None:
+            return "No data", MUTED
+        if crit is not None and value >= crit:
+            return "Critical", RED
+        if warn is not None and value >= warn:
+            return "Warning", AMBER
+        return "Normal", GREEN
+
+    def _tile_colour(key: str, value: Optional[float]):
+        name, colour = _level(key, value)
+        return colour if name in ("Critical", "Warning") else None
 
     target_name = getattr(target, "name", None) or report.get("target_name") or "Monitor"
     target_host = getattr(target, "host", None) or report.get("target_host") or ""
@@ -879,27 +911,32 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
 
     # Executive KPI Tiles
     cpu_peak_str = f"peak {cpu.get('max', 0):.1f}%" if cpu else "no data"
-    cpu_col = RED if (cpu.get("max") or 0) >= 90 else (AMBER if (cpu.get("max") or 0) >= 80 else None)
+    cpu_col = _tile_colour("cpu", cpu.get("max"))
     mem_peak_str = f"peak {mem.get('max', 0):.1f}%" if mem else "no data"
-    mem_col = RED if (mem.get("max") or 0) >= 95 else (AMBER if (mem.get("max") or 0) >= 85 else None)
+    mem_col = _tile_colour("mem", mem.get("max"))
     disk_peak_str = f"peak {disk.get('max', 0):.1f}%" if disk else "no data"
-    disk_col = RED if (disk.get("max") or 0) >= 90 else (AMBER if (disk.get("max") or 0) >= 85 else None)
-    spike_cnt = len(spikes)
+    disk_col = _tile_colour("disk", disk.get("max"))
+    spike_cnt = (report.get("saturation") or {}).get("total_spikes", 0)
 
     kpi_items = [
         ("Avg CPU", f"{cpu.get('avg', 0):.1f}%" if cpu else "—", cpu_peak_str, cpu_col),
         ("Avg Memory", f"{mem.get('avg', 0):.1f}%" if mem else "—", mem_peak_str, mem_col),
         ("Avg Disk", f"{disk.get('avg', 0):.1f}%" if disk else "—", disk_peak_str, disk_col),
-        ("Saturation Spikes", str(spike_cnt),
-         f"{report.get('saturation', {}).get('total_spikes', 0)} threshold breaches",
-         RED if spike_cnt > 0 else GREEN),
-        ("Host Uptime", str(host_info.get("uptime") or "Active"),
-         f"{host_info.get('cpu_cores', 1)} cores · {host_info.get('os_type', 'OS')}", None),
+        ("Above a limit", str(spike_cnt), "times", RED if spike_cnt else None),
+        ("Host uptime", str(host_info.get("uptime") or "—"), " · ".join(filter(None, (
+            f"{host_info['cpu_cores']} cores" if host_info.get("cpu_cores") else "", str(host_info.get("os_type") or "")))) or " ", None),
     ]
+    is_database = verdict_level == "database"
+    if is_database:
+        kpi_items = [
+            (label, f"{stats['avg']:,.0f}{unit}" if stats else "—", f"peak {stats['max']:,.0f}{unit}" if stats else "no data", None)
+            for label, stats, unit in (
+                ("Avg connections", (database or {}).get("connections"), ""), ("Avg cache hit", (database or {}).get("cache_hit_ratio"), "%"),
+                ("Avg operations", (database or {}).get("ops_per_sec"), "/s"))]
     story += [_kpis(kpi_items), Spacer(1, 14)]
 
     # Resource trends sparklines
-    if timeline:
+    if timeline and not is_database:
         story += _section("Resource trends", f"{len(timeline)} intervals · earliest to latest")
         cpu_series = [b.get("avg_cpu") for b in timeline]
         cpu_peaks = [b.get("max_cpu") for b in timeline]
@@ -913,7 +950,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
                 ResourceTrendChart(
                     cpu_series, CONTENT_W, "CPU Utilization (%)",
                     max_values=cpu_peaks, height=22 * mm,
-                    color=INK, fill_hex="#e8edf5", threshold_pct=80.0,
+                    color=INK, fill_hex="#e8edf5", threshold_pct=limits["cpu_warn"],
                 ),
                 Spacer(1, 6),
             ]
@@ -922,7 +959,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
                 ResourceTrendChart(
                     mem_series, CONTENT_W, "Memory Utilization (%)",
                     max_values=mem_peaks, height=22 * mm,
-                    color=colors.HexColor("#2f6f44"), fill_hex="#e9f3ec", threshold_pct=80.0,
+                    color=colors.HexColor("#2f6f44"), fill_hex="#e9f3ec", threshold_pct=limits["mem_warn"],
                 ),
                 Spacer(1, 6),
             ]
@@ -931,7 +968,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
                 ResourceTrendChart(
                     disk_series, CONTENT_W, "Storage Utilization (%)",
                     max_values=disk_peaks, height=22 * mm,
-                    color=colors.HexColor("#7a5214"), fill_hex="#f6efe5", threshold_pct=80.0,
+                    color=colors.HexColor("#7a5214"), fill_hex="#f6efe5", threshold_pct=limits["disk_warn"],
                 ),
                 Spacer(1, 6),
             ]
@@ -939,25 +976,15 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         story += [
             RibbonAxis(timeline, CONTENT_W, hours),
             Spacer(1, 4),
-            Paragraph("Dotted line indicates intra-interval peaks. Dashed red line represents 80% saturation threshold.", S_SMALL),
+            Paragraph("Dotted line: peak of each interval. Dashed red line: warning limit.", S_SMALL),
             Spacer(1, 12),
         ]
 
     # Metrics statistical breakdown table
-    story += _section("Metrics breakdown", "statistical summary")
     table_rows = []
 
-    def _status_badge(max_val: Optional[float], warn: float = 80.0, crit: float = 90.0) -> tuple[str, Any]:
-        if max_val is None:
-            return ("No data", MUTED)
-        if max_val >= crit:
-            return ("CRITICAL", RED)
-        if max_val >= warn:
-            return ("ELEVATED", AMBER)
-        return ("OPTIMAL", GREEN)
-
     if cpu:
-        s_text, s_col = _status_badge(cpu.get("max"), 80.0, 90.0)
+        s_text, s_col = _level("cpu", cpu.get("max"))
         table_rows.append([
             _cell("CPU Utilization", bold=True),
             _cell(f"{cpu.get('current', 0):.1f}%"),
@@ -968,7 +995,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         ])
 
     if mem:
-        s_text, s_col = _status_badge(mem.get("max"), 85.0, 95.0)
+        s_text, s_col = _level("mem", mem.get("max"))
         table_rows.append([
             _cell("Memory (RAM)", bold=True),
             _cell(f"{mem.get('current', 0):.1f}%"),
@@ -979,7 +1006,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         ])
 
     if disk:
-        s_text, s_col = _status_badge(disk.get("max"), 85.0, 90.0)
+        s_text, s_col = _level("disk", disk.get("max"))
         table_rows.append([
             _cell("Storage (Max Volume)", bold=True),
             _cell(f"{disk.get('current', 0):.1f}%"),
@@ -996,7 +1023,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
             _cell("—"),
             _cell("—"),
             _cell(f"1m: {host_info.get('load_1min', 0):.2f}"),
-            _cell(f"{host_info.get('cpu_cores', 1)} Cores", colour=MUTED),
+            _cell(f"{host_info['cpu_cores']} cores" if host_info.get("cpu_cores") else "—", colour=MUTED),
         ])
 
     if database:
@@ -1024,6 +1051,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
             ])
 
     if table_rows:
+        story += _section("Metrics breakdown", "statistical summary")
         story += [_table(
             ["Resource", "Current", "Average", "p95", "Peak (Max)", "Status"],
             table_rows,
@@ -1037,7 +1065,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         p_rows = []
         for p in partitions:
             pct = float(p.get("use_pct") or 0.0)
-            col = RED if pct >= 90 else (AMBER if pct >= 80 else INK)
+            col = _tile_colour("disk", pct) or INK
             sz_str = _fmt_storage(p.get("size_gb"), is_size=True)
             used_str = _fmt_storage(p.get("used_gb"), is_size=False)
             p_rows.append([
@@ -1054,27 +1082,31 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
             {2: "RIGHT", 3: "RIGHT", 4: "RIGHT"},
         ), Spacer(1, 12)]
 
+    if is_database:
+        return _render(story, "Metric Utilization Report", target_name)
+
     # Saturation / Spikes Log
-    story += _section("Saturation incidents", f"{len(spikes)} spikes recorded" if spikes else "")
+    story += _section("Times above a limit", f"the newest {min(15, len(spikes))} of {spike_cnt}" if spike_cnt > 15 else str(spike_cnt) if spike_cnt else "")
     if not spikes:
-        story += [Paragraph("No resource saturation incidents recorded during this period (all metrics remained within safe operating limits).", S_BODY)]
+        story += [Paragraph("No figure was above a limit in this period.", S_BODY)]
     else:
         s_rows = []
         for sp in spikes[:15]:
             ts = _parse(sp.get("timestamp"))
-            ts_str = ts.strftime("%d %b %Y, %H:%M:%S") if ts else "—"
-            sev = str(sp.get("severity", "warning")).upper()
-            sev_col = RED if sev == "CRITICAL" else AMBER
+            until = _parse(sp.get("until"))
+            ts_str = ts.strftime("%d %b %Y, %H:%M") if ts else "—"
+            sev = str(sp.get("severity", "warning")).capitalize()
+            sev_col = RED if sev == "Critical" else AMBER
             s_rows.append([
                 _cell(ts_str),
                 _cell(str(sp.get("metric")), bold=True),
                 _cell(f"{sp.get('value'):.1f}%", bold=True, colour=sev_col),
                 _cell(f"{sp.get('threshold'):.0f}%", 7.5, MUTED),
                 _cell(sev, bold=True, colour=sev_col),
-                _cell(str(sp.get("note") or ""), 7.5, MUTED),
+                _cell(fmt_duration((until - ts).total_seconds()) if ts and until and until > ts else "one check"),
             ])
         story += [_table(
-            ["Timestamp", "Resource", "Peak Value", "Threshold", "Severity", "Incident Note"],
+            ["Began", "Resource", "Peak", "Limit", "Level", "Duration"],
             s_rows,
             [CONTENT_W * 0.22, CONTENT_W * 0.14, CONTENT_W * 0.14, CONTENT_W * 0.12, CONTENT_W * 0.14, CONTENT_W * 0.24],
             {2: "RIGHT", 3: "RIGHT"},

@@ -58,7 +58,7 @@ def _pdf(data: bytes, filename: str) -> Response:
     )
 
 
-_PERIOD_NAMES = {24: "the last 24 hours", 168: "the last 7 days", 720: "the last 30 days"}
+_PERIOD_NAMES = {24: "the last 24 hours", 168: "the last 7 days", 720: "the last 30 days", 2160: "the last 90 days"}
 
 
 def _sla_target(db: Session) -> float:
@@ -101,6 +101,8 @@ def monitor_utilization_pdf(target_id: str, hours: int = 168, db: Session = Depe
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
 
+    if hours not in history.PERIODS:
+        raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
     report = get_target_utilization_report(target_id=target_id, hours=hours, db=db)
     pdf = build_utilization_report(target, report)
     return _pdf(pdf, _filename("utilization", target.name or target_id))

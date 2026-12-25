@@ -51,7 +51,7 @@ interface ExecutiveDashboardProps {
 type Tone = 'normal' | 'warning' | 'critical' | 'unknown';
 const TONE_LABEL: Record<Tone, string> = { normal: 'Normal', warning: 'Warning', critical: 'Critical', unknown: 'No data' };
 const LIMIT_STATES = ['warning', 'degraded', 'critical'];
-const PERIODS: [string, string][] = [['7d', '7 days'], ['30d', '30 days'], ['q1', 'I'], ['q2', 'II'], ['q3', 'III'], ['q4', 'IV'], ['year', 'Year']];
+const PERIODS: [string, string][] = [['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['q1', 'I'], ['q2', 'II'], ['q3', 'III'], ['q4', 'IV'], ['year', 'Year']];
 
 const Tag = ({ tone, children }: { tone: Tone; children?: React.ReactNode }) => <span className={`exec-tag is-${tone}`}>{children ?? TONE_LABEL[tone]}</span>;
 const minutes = (value: number) => (value > 0 && value < 1 ? '< 1 min' : formatDuration(Math.round(value) * 60_000));
@@ -220,9 +220,9 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token
       </div>
       <div className="fleet-tools">
         <div className="fleet-chips" role="group" aria-label="Period">
-          {PERIODS.slice(0, 2).map(chip)}
+          {PERIODS.slice(0, 3).map(chip)}
           <span className="exec-quarter">Quarter</span>
-          {PERIODS.slice(2).map(chip)}
+          {PERIODS.slice(3).map(chip)}
         </div>
         <button type="button" className="secondary" disabled={downloading} onClick={() => onDownload(period)}><FileText size={16} aria-hidden="true" /> {downloading ? 'Building PDF…' : 'Download PDF'}</button>
       </div>
