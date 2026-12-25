@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP monitors:** the request timeout is a field in the form.
 
 ### Fixed
+- **HTTP monitors show the certificate** with its name, issuer and end date, also when an `http` address redirects to `https`. The daily warning before a certificate expires now includes these monitors.
+- **The time of each step** comes from the request itself. A second connection was measured before, so the server got the time of the connection too and the steps did not add up to the total. Response times are some 20 ms lower, because they no longer contain the preparation inside Snoomp. Steps that were not measured are no longer estimated.
 - **The Incidents page stopped with an error** when another period was selected.
 - **The utilization report of 90 days** needed 1.5 GB of memory for one server, enough to stop Snoomp. It now needs 64 MB and is ten times faster.
 - **Reports of one monitor agree with the other pages.** Availability and outages come from the same counts and the same incidents, with their cause. A monitor without checks showed 100% and now shows that it has no checks. A monitor younger than the period shows since when. An outage without an error text showed an invented "Connection timeout".

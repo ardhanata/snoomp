@@ -2880,3 +2880,7 @@ dialog::backdrop {
   font-variant-numeric: tabular-nums;
 }
 
+
+.http-fact { padding: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 12px; overflow-wrap: anywhere; }
+.http-fact h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.http-fact p { margin: 0; padding: 2px 0; }

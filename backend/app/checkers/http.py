@@ -1,41 +1,154 @@
-import time
-import httpx
-import ssl
-import socket
 import asyncio
 import datetime
-from typing import Dict, Any, List, Tuple
+import functools
+import socket
+import ssl
+import time
+import urllib.request
+from typing import Any, Dict, List, Optional
+
+import httpcore
+import httpx
+from cryptography import x509
+from cryptography.x509.oid import NameOID
+
 from app.checkers.base import CheckerResult
 
 DEGRADED_THRESHOLD_MS = 5000
 
-def parse_cert_expiry_days(cert: dict) -> int | None:
-    """Extract remaining validity days from an SSL peer certificate."""
-    if not cert:
-        return None
-    expiry_str = cert.get('notAfter')
-    if not expiry_str:
-        return None
-    try:
-        expire_date = datetime.datetime.strptime(expiry_str, '%b %d %H:%M:%S %Y %Z')
-    except ValueError:
-        try:
-            expire_date = datetime.datetime.strptime(expiry_str, '%b %d %H:%M:%S %Y')
-        except ValueError:
-            return None
-    remaining = expire_date - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    return max(0, remaining.days)
 
-def get_ssl_expiry_days(hostname: str, port: int = 443) -> int | None:
-    try:
-        context = ssl.create_default_context()
-        context.check_hostname = True
-        context.verify_mode = ssl.CERT_REQUIRED
-        with socket.create_connection((hostname, port or 443), timeout=3) as sock:
-            with context.wrap_socket(sock, server_hostname=hostname) as ssock:
-                return parse_cert_expiry_days(ssock.getpeercert())
-    except Exception:
+@functools.lru_cache(maxsize=2)
+def _ssl_context(verify: bool) -> ssl.SSLContext:
+    """Cached: reading the certificate authorities takes some 20 ms."""
+    return httpx.create_ssl_context(verify=verify)
+
+
+class _Steps:
+    """Time in ms that the request spent on each step, over all redirects."""
+
+    def __init__(self) -> None:
+        self.dns = self.tcp = self.tls = 0.0
+
+
+class _Timed:
+    """Counts the time of a block that fails too."""
+
+    def __init__(self, steps: _Steps, step: str) -> None:
+        self.steps, self.step = steps, step
+
+    def __enter__(self) -> None:
+        self.start = time.monotonic()
+
+    def __exit__(self, *_exc) -> None:
+        setattr(self.steps, self.step, getattr(self.steps, self.step) + (time.monotonic() - self.start) * 1000)
+
+
+class _Stream(httpcore.AsyncNetworkStream):
+    def __init__(self, stream: httpcore.AsyncNetworkStream, steps: _Steps) -> None:
+        self._stream, self._steps = stream, steps
+
+    async def read(self, max_bytes: int, timeout: Optional[float] = None) -> bytes:
+        return await self._stream.read(max_bytes, timeout)
+
+    async def write(self, buffer: bytes, timeout: Optional[float] = None) -> None:
+        await self._stream.write(buffer, timeout)
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
+
+    async def start_tls(self, ssl_context, server_hostname=None, timeout=None) -> httpcore.AsyncNetworkStream:
+        with _Timed(self._steps, "tls"):
+            stream = await self._stream.start_tls(ssl_context, server_hostname, timeout)
+        return _Stream(stream, self._steps)
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._stream.get_extra_info(info)
+
+
+class _Backend(httpcore.AsyncNetworkBackend):
+    """Resolves names itself, to measure the lookup apart from the connection."""
+
+    def __init__(self, steps: _Steps) -> None:
+        self._steps, self._network = steps, httpcore.AnyIOBackend()
+
+    async def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        with _Timed(self._steps, "dns"):
+            try:
+                found = await asyncio.wait_for(
+                    asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM), timeout)
+            except asyncio.TimeoutError:
+                raise httpcore.ConnectTimeout(f"The name {host} was not resolved in time") from None
+            except OSError as exc:
+                raise httpcore.ConnectError(str(exc)) from exc
+        with _Timed(self._steps, "tcp"):
+            addresses = list(dict.fromkeys(item[4][0] for item in found))
+            for address in addresses:
+                try:
+                    stream = await self._network.connect_tcp(address, port, timeout, local_address, socket_options)
+                    return _Stream(stream, self._steps)
+                except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                    if address == addresses[-1]:
+                        raise
+        raise httpcore.ConnectError(f"The name {host} has no address")
+
+    async def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        return await self._network.connect_unix_socket(path, timeout, socket_options)
+
+    async def sleep(self, seconds: float) -> None:
+        await self._network.sleep(seconds)
+
+
+def _client(verify: bool, timeout: float, steps: _Steps) -> httpx.AsyncClient:
+    context = _ssl_context(verify)
+    if urllib.request.getproxies():
+        # Through a proxy all of the time counts as "Server".
+        return httpx.AsyncClient(verify=context, timeout=timeout, follow_redirects=True)
+    transport = httpx.AsyncHTTPTransport(verify=context)
+    transport._pool = httpcore.AsyncConnectionPool(ssl_context=context, network_backend=_Backend(steps))
+    return httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=True)
+
+
+def _name(name: x509.Name) -> str:
+    for oid in (NameOID.COMMON_NAME, NameOID.ORGANIZATION_NAME):
+        found = name.get_attributes_for_oid(oid)
+        if found:
+            return str(found[0].value)
+    return name.rfc4514_string()
+
+
+def read_certificate(response: httpx.Response) -> Optional[Dict[str, str]]:
+    """None if the connection was not encrypted."""
+    stream = response.extensions.get("network_stream")
+    connection = stream.get_extra_info("ssl_object") if stream else None
+    content = connection.getpeercert(binary_form=True) if connection else None
+    if not content:
         return None
+    cert = x509.load_der_x509_certificate(content)
+    return {
+        "subject": _name(cert.subject), "issuer": _name(cert.issuer),
+        "issued_at": cert.not_valid_before_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expires_at": cert.not_valid_after_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def days_until(moment: str) -> int:
+    end = datetime.datetime.strptime(moment, "%Y-%m-%dT%H:%M:%SZ")
+    return max(0, (end - datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)).days)
+
+
+def _timing(steps: _Steps, answered_ms: float, total_ms: float) -> Dict[str, Any]:
+    """The steps add up to the response time."""
+    phases = {
+        "DNS Lookup": steps.dns, "TCP Connect": steps.tcp, "TLS Handshake": steps.tls,
+        "Server": max(0.0, answered_ms - steps.dns - steps.tcp - steps.tls), "Download": max(0.0, total_ms - answered_ms),
+    }
+    slowest = max(phases, key=phases.get)
+    dns, tcp, tls, ttfb, transfer = (round(v, 1) for v in phases.values())
+    return {
+        "dns_ms": dns, "tcp_ms": tcp, "tls_ms": tls, "ttfb_ms": ttfb, "transfer_ms": transfer, "total_ms": round(total_ms, 1),
+        "bottleneck": slowest, "bottleneck_pct": round(phases[slowest] / total_ms * 100, 1) if total_ms else 0.0,
+    }
+
 
 async def check_http(
     host: str,
@@ -49,182 +162,54 @@ async def check_http(
     accepted_status_codes: List[int] | None = None,
     ignore_tls: bool = False
 ) -> CheckerResult:
-    # Build URL
     port_str = f":{port}" if port else ""
     clean_path = path if path.startswith("/") else f"/{path}"
     url = f"{scheme}://{host}{port_str}{clean_path}"
+    accepted_status_codes = accepted_status_codes or [200, 201, 202, 301, 302]
 
-    if accepted_status_codes is None:
-        accepted_status_codes = [200, 201, 202, 301, 302]
-
-    start = time.monotonic()
     details: Dict[str, Any] = {"url": url}
-    target_port = port or (443 if scheme == "https" else 80)
+    steps = _Steps()
+    client = _client(not ignore_tls, timeout, steps)
+    answered: Optional[float] = None
+    start = time.monotonic()
 
-    dns_ms = 0.0
-    tcp_ms = 0.0
-    tls_ms = 0.0
-    ttfb_ms = 0.0
-    transfer_ms = 0.0
+    def elapsed() -> float:
+        return (time.monotonic() - start) * 1000
 
-    # Measure DNS & socket connection phases (TCP + TLS)
-    loop = asyncio.get_running_loop()
-    resolved_ip = host
-    
-    # DNS Phase
-    addr_info = None
-    try:
-        t_dns_start = time.monotonic()
-        addr_info = await asyncio.wait_for(
-            loop.getaddrinfo(host, target_port, type=socket.SOCK_STREAM),
-            timeout=min(timeout, 3.0)
-        )
-        dns_ms = max(0.1, round((time.monotonic() - t_dns_start) * 1000, 1))
-        if addr_info:
-            resolved_ip = addr_info[0][4][0]
-    except Exception:
-        dns_ms = max(0.1, round((time.monotonic() - start) * 1000, 1))
-
-    # TCP & TLS Handshake Phase + SSL Expiry Inspection
-    addr_family = addr_info[0][0] if addr_info else socket.AF_INET
-
-    def _probe_socket_and_tls() -> Tuple[float, float, int | None, bool]:
-        t_tcp = 0.0
-        t_tls = 0.0
-        exp_days = None
-        is_valid_ssl = False
-        
-        sock = socket.socket(addr_family, socket.SOCK_STREAM)
-        sock.settimeout(min(timeout, 3.0))
-        t0 = time.monotonic()
-        try:
-            sock.connect((resolved_ip, target_port))
-            t_tcp = max(0.1, round((time.monotonic() - t0) * 1000, 1))
-            
-            if scheme == "https" and not ignore_tls:
-                t_tls_start = time.monotonic()
-                context = ssl.create_default_context()
-                context.check_hostname = True
-                context.verify_mode = ssl.CERT_REQUIRED
-                with context.wrap_socket(sock, server_hostname=host) as ssock:
-                    t_tls = max(0.1, round((time.monotonic() - t_tls_start) * 1000, 1))
-                    cert = ssock.getpeercert()
-                    exp_days = parse_cert_expiry_days(cert)
-                    is_valid_ssl = (exp_days is not None)
-            else:
-                sock.close()
-        except Exception:
-            try:
-                sock.close()
-            except Exception:
-                pass
-        return t_tcp, t_tls, exp_days, is_valid_ssl
-
-    # An unresolved name would only make both probes wait for the resolver again;
-    # the HTTP request below reports the failure.
-    if addr_info:
-        try:
-            p_tcp, p_tls, p_exp_days, p_valid_ssl = await loop.run_in_executor(None, _probe_socket_and_tls)
-            tcp_ms = p_tcp
-            tls_ms = p_tls
-            if scheme == "https" and not ignore_tls:
-                details["valid_ssl"] = p_valid_ssl
-                if p_exp_days is not None:
-                    details["ssl_expiry_days"] = p_exp_days
-        except Exception:
-            pass
-
-    # Fallback for SSL expiry if socket probe didn't capture it
-    if addr_info and scheme == "https" and not ignore_tls and "ssl_expiry_days" not in details:
-        ssl_days = await loop.run_in_executor(None, get_ssl_expiry_days, host, target_port)
-        if ssl_days is not None:
-            details["ssl_expiry_days"] = ssl_days
-            details["valid_ssl"] = True
-        else:
-            details["valid_ssl"] = False
+    def failed(error: str) -> CheckerResult:
+        total = elapsed()
+        details["timing"] = _timing(steps, answered or total, total)
+        return CheckerResult(status="down", response_time_ms=round(total, 2), error=error, details=details)
 
     try:
-        # Configure client and measure HTTP TTFB & Body Transfer
-        verify = not ignore_tls
-        req_headers = headers or {}
-        content_bytes = body.encode("utf-8") if body else None
-
-        async with httpx.AsyncClient(verify=verify, timeout=timeout, follow_redirects=True) as client:
-            req = client.build_request(method, url, headers=req_headers, content=content_bytes)
-            
-            t_ttfb_start = time.monotonic()
-            response = await client.send(req, stream=True)
-            ttfb_ms = max(0.1, round((time.monotonic() - t_ttfb_start) * 1000, 1))
-
-            t_trans_start = time.monotonic()
+        async with client:
+            request = client.build_request(method, url, headers=headers or {}, content=body.encode("utf-8") if body else None)
+            response = await client.send(request, stream=True)
+            answered = elapsed()
+            certificate = read_certificate(response)
             await response.aread()
-            transfer_ms = max(0.1, round((time.monotonic() - t_trans_start) * 1000, 1))
+            total = elapsed()
             await response.aclose()
+    except httpx.TimeoutException as exc:
+        return failed(f"Timeout: {exc}" if str(exc) else f"Timeout: no answer in {timeout} s")
+    except Exception as exc:  # noqa: BLE001 — whatever goes wrong, the monitor is down
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            details["valid_ssl"] = False
+        return failed(str(exc) or type(exc).__name__)
 
-        elapsed = (time.monotonic() - start) * 1000
-        details["status_code"] = response.status_code
+    details["status_code"] = response.status_code
+    details["timing"] = _timing(steps, answered, total)
+    if response.history:
+        # Without the path: it can hold a token.
+        details["redirected_to"] = f"{response.url.scheme}://{response.url.netloc.decode()}"
+    if certificate:
+        details["certificate"] = certificate
+        if not ignore_tls:
+            details["valid_ssl"] = True
+            details["ssl_expiry_days"] = days_until(certificate["expires_at"])
 
-        # Bottleneck calculation
-        phases = [
-            ("DNS Resolution", dns_ms),
-            ("TCP Connect", tcp_ms),
-            ("TLS Handshake", tls_ms if scheme == "https" and not ignore_tls else 0.0),
-            ("Server Processing (TTFB)", ttfb_ms),
-            ("Content Download", transfer_ms)
-        ]
-        bottleneck_name, bottleneck_val = max(phases, key=lambda x: x[1])
-        bottleneck_pct = round((bottleneck_val / max(elapsed, 0.001)) * 100, 1) if elapsed > 0 else 0.0
-
-        details["timing"] = {
-            "dns_ms": dns_ms,
-            "tcp_ms": tcp_ms,
-            "tls_ms": tls_ms if scheme == "https" and not ignore_tls else 0.0,
-            "ttfb_ms": ttfb_ms,
-            "transfer_ms": transfer_ms,
-            "total_ms": round(elapsed, 1),
-            "bottleneck": bottleneck_name,
-            "bottleneck_pct": bottleneck_pct
-        }
-
-        if response.status_code in accepted_status_codes:
-            status = "degraded" if elapsed > DEGRADED_THRESHOLD_MS else "up"
-            return CheckerResult(
-                status=status,
-                response_time_ms=round(elapsed, 2),
-                details=details
-            )
-        else:
-            return CheckerResult(
-                status="down",
-                response_time_ms=round(elapsed, 2),
-                error=f"Unaccepted status code: {response.status_code}",
-                details=details
-            )
-
-    except httpx.TimeoutException as e:
-        elapsed = (time.monotonic() - start) * 1000
-        details["timing"] = {
-            "dns_ms": dns_ms,
-            "tcp_ms": tcp_ms,
-            "tls_ms": tls_ms,
-            "ttfb_ms": round(elapsed, 1),
-            "transfer_ms": 0.0,
-            "total_ms": round(elapsed, 1),
-            "bottleneck": "Request Timeout",
-            "bottleneck_pct": 100.0
-        }
-        return CheckerResult(status="down", response_time_ms=round(elapsed, 2), error=f"Timeout: {e}", details=details)
-    except Exception as e:
-        elapsed = (time.monotonic() - start) * 1000
-        details["timing"] = {
-            "dns_ms": dns_ms,
-            "tcp_ms": tcp_ms,
-            "tls_ms": tls_ms,
-            "ttfb_ms": ttfb_ms,
-            "transfer_ms": transfer_ms,
-            "total_ms": round(elapsed, 1),
-            "bottleneck": "Connection Error",
-            "bottleneck_pct": 100.0
-        }
-        return CheckerResult(status="down", response_time_ms=round(elapsed, 2), error=str(e), details=details)
-
+    if response.status_code not in accepted_status_codes:
+        return CheckerResult(
+            status="down", response_time_ms=round(total, 2), error=f"Unaccepted status code: {response.status_code}", details=details)
+    return CheckerResult(
+        status="degraded" if total > DEGRADED_THRESHOLD_MS else "up", response_time_ms=round(total, 2), details=details)

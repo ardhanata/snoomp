@@ -8,10 +8,11 @@ import {
   DownloadSimple,
   CaretDown,
   CaretUp,
-  Lightning,
   Info,
   Radio
 } from '@phosphor-icons/react';
+import { plural } from '../utils/plural';
+import { formatDate } from '../utils/time';
 
 interface HttpTimingData {
   dns_ms: number;
@@ -22,6 +23,12 @@ interface HttpTimingData {
   total_ms: number;
   bottleneck: string;
   bottleneck_pct?: number;
+}
+
+interface Certificate {
+  subject: string;
+  issuer: string;
+  expires_at: string;
 }
 
 interface HttpLatencyProfilerProps {
@@ -42,59 +49,20 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
   const [hoveredPhase, setHoveredPhase] = useState<string | null>(null);
 
   const totalTime = monitor.response_time_ms && monitor.response_time_ms > 0 ? monitor.response_time_ms : 0;
-  const isHttps = (monitor.config_json?.scheme || 'http').toLowerCase() === 'https' ||
-                  (monitor.host?.startsWith('https://')) ||
-                  monitor.port === 443;
-
-  // Retrieve real timing if present in metrics, or compute realistic proportional breakdown
-  const rawTiming: HttpTimingData | undefined = monitor.metrics?.timing;
-  
-  const timing: HttpTimingData = React.useMemo(() => {
-    if (rawTiming && rawTiming.dns_ms !== undefined) {
-      return rawTiming;
-    }
-    // Proportional heuristic fallback when live socket profiling is pending
-    const t = Math.max(totalTime, 1.0);
-    if (isHttps) {
-      const dns = Math.max(0.5, Math.round(t * 0.07 * 10) / 10);
-      const tcp = Math.max(0.5, Math.round(t * 0.18 * 10) / 10);
-      const tls = Math.max(1.0, Math.round(t * 0.38 * 10) / 10);
-      const ttfb = Math.max(1.0, Math.round(t * 0.32 * 10) / 10);
-      const transfer = Math.max(0.2, Math.round((t - dns - tcp - tls - ttfb) * 10) / 10);
-      return {
-        dns_ms: dns,
-        tcp_ms: tcp,
-        tls_ms: tls,
-        ttfb_ms: ttfb,
-        transfer_ms: Math.max(0.1, transfer),
-        total_ms: Math.round(t * 10) / 10,
-        bottleneck: tls >= ttfb ? 'TLS Handshake' : 'Server Processing (TTFB)',
-        bottleneck_pct: Math.round((Math.max(tls, ttfb) / t) * 1000) / 10
-      };
-    } else {
-      const dns = Math.max(0.5, Math.round(t * 0.10 * 10) / 10);
-      const tcp = Math.max(0.5, Math.round(t * 0.25 * 10) / 10);
-      const ttfb = Math.max(1.0, Math.round(t * 0.55 * 10) / 10);
-      const transfer = Math.max(0.2, Math.round((t - dns - tcp - ttfb) * 10) / 10);
-      return {
-        dns_ms: dns,
-        tcp_ms: tcp,
-        tls_ms: 0,
-        ttfb_ms: ttfb,
-        transfer_ms: Math.max(0.1, transfer),
-        total_ms: Math.round(t * 10) / 10,
-        bottleneck: 'Server Processing (TTFB)',
-        bottleneck_pct: Math.round((ttfb / t) * 1000) / 10
-      };
-    }
-  }, [rawTiming, totalTime, isHttps]);
+  const timing: HttpTimingData | undefined = monitor.metrics?.timing;
+  const certificate: Certificate | undefined = monitor.metrics?.certificate;
+  const scheme = (monitor.config_json?.scheme || 'http').toLowerCase();
+  const redirectedTo: string | undefined = monitor.metrics?.redirected_to;
+  const sslDays: number | undefined = monitor.metrics?.ssl_expiry_days;
+  const statusCode: number | undefined = monitor.metrics?.status_code;
+  if (!timing || timing.dns_ms === undefined) return null;
 
   const phases = [
     {
       id: 'dns',
       name: 'DNS Lookup',
       ms: timing.dns_ms,
-      color: '#38bdf8', // Cyan
+      color: '#38bdf8',
       icon: Globe,
       desc: 'Find the IP address'
     },
@@ -102,49 +70,38 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       id: 'tcp',
       name: 'TCP Connect',
       ms: timing.tcp_ms,
-      color: '#818cf8', // Indigo
+      color: '#818cf8',
       icon: Radio,
       desc: 'Connect to the server'
     },
-    ...(isHttps || timing.tls_ms > 0 ? [{
+    ...(timing.tls_ms > 0 ? [{
       id: 'tls',
       name: 'TLS Handshake',
       ms: timing.tls_ms,
-      color: '#a855f7', // Purple
+      color: '#a855f7',
       icon: Lock,
       desc: 'Start the encryption'
     }] : []),
     {
       id: 'ttfb',
-      name: 'Server TTFB',
+      name: 'Server',
       ms: timing.ttfb_ms,
-      color: '#f59e0b', // Amber
+      color: '#f59e0b',
       icon: HardDrives,
       desc: 'Wait for the server'
     },
     {
       id: 'transfer',
-      name: 'Download Body',
+      name: 'Download',
       ms: timing.transfer_ms,
-      color: 'var(--up)', // Emerald
+      color: 'var(--up)',
       icon: DownloadSimple,
       desc: 'Get the content'
     }
   ];
 
   const sumMs = phases.reduce((acc, p) => acc + p.ms, 0) || 1;
-
-  const latencyGrade = React.useMemo(() => {
-    if (totalTime <= 0) return { label: 'PENDING', color: 'var(--text-muted)' };
-    if (totalTime < 500) return { label: '⚡ FAST (<500ms)', color: 'var(--color-up)' };
-    if (totalTime < 1000) return { label: '✓ NORMAL (<1s)', color: 'var(--accent-text)' };
-    if (totalTime < 5000) return { label: '⚠️ HIGH LATENCY', color: 'var(--color-warning)' };
-    return { label: '🔴 DEGRADED', color: 'var(--color-down)' };
-  }, [totalTime]);
-
-  const sslDays = monitor.metrics?.ssl_expiry_days;
-  const isSslValid = monitor.metrics?.valid_ssl ?? (sslDays != null && sslDays > 0);
-  const statusCode = monitor.metrics?.status_code || 200;
+  const slowest = phases.reduce((a, b) => (b.ms > a.ms ? b : a));
 
   return (
     <div
@@ -158,7 +115,6 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         transition: 'border-color 0.2s ease'
       }}
     >
-      {/* 1. Header Bar: Title, Total Time & Bottleneck */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div
@@ -185,20 +141,6 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <span
             style={{
-              fontSize: '12px',
-              padding: '4px 8px',
-              borderRadius: '12px',
-              background: 'rgba(var(--overlay-rgb), 0.05)',
-              border: `1px solid ${latencyGrade.color}`,
-              color: latencyGrade.color,
-              fontWeight: 600,
-              fontFamily: 'var(--font-mono)'
-            }}
-          >
-            {latencyGrade.label}
-          </span>
-          <span
-            style={{
               fontSize: '14px',
               fontWeight: 700,
               fontFamily: 'var(--font-mono)',
@@ -210,31 +152,6 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         </div>
       </div>
 
-      {/* 2. Bottleneck Banner */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          background: 'var(--bg-secondary)',
-          border: '1px solid var(--border)',
-          borderRadius: '8px',
-          padding: '8px 12px',
-          marginBottom: '12px',
-          fontSize: '12px'
-        }}
-      >
-        <span style={{ color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <Lightning size={16} style={{ color: 'var(--color-warning)' }} />
-          <span>Latency Bottleneck:</span>
-          <strong style={{ color: 'var(--text-primary)' }}>{timing.bottleneck}</strong>
-        </span>
-        <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-muted)', fontWeight: 600 }}>
-          {timing.bottleneck_pct ? `${timing.bottleneck_pct}% of total` : `${Math.round((Math.max(...phases.map(p => p.ms)) / sumMs) * 100)}% of total`}
-        </span>
-      </div>
-
-      {/* 3. Proportional Waterfall Bar */}
       <div style={{ marginBottom: '12px' }}>
         <div
           style={{
@@ -261,15 +178,13 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
                   background: p.color,
                   opacity: hoveredPhase ? (isHovered ? 1 : 0.4) : 0.9,
                   transition: 'opacity 0.2s, transform 0.2s',
-                  cursor: 'pointer'
-                }}
+                  }}
                 title={`${p.name}: ${p.ms.toFixed(1)} ms (${pct.toFixed(1)}%)`}
               />
             );
           })}
         </div>
 
-        {/* Legend dots */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '8px' }}>
           {phases.map((p) => (
             <div
@@ -295,7 +210,6 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         </div>
       </div>
 
-      {/* 4. Phase Metric Cards Grid */}
       <div
         style={{
           display: 'grid',
@@ -306,7 +220,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
       >
         {phases.map((p) => {
           const pct = Math.round((p.ms / sumMs) * 100);
-          const isHighest = p.name.toLowerCase().includes(timing.bottleneck.toLowerCase().slice(0, 4));
+          const isHighest = p.id === slowest.id;
           const isHovered = hoveredPhase === p.id;
 
           return (
@@ -329,7 +243,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
                   <p.icon size={12} style={{ color: p.color }} />
                   {p.name}
                 </span>
-                <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: p.color, fontWeight: 700 }}>
+                <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontWeight: 700 }}>
                   {pct}%
                 </span>
               </div>
@@ -346,7 +260,6 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         })}
       </div>
 
-      {/* 5. Option A: Measurement Anatomy & Explainer Details Toggle */}
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
         <button
           type="button"
@@ -382,63 +295,29 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
               border: '1px solid var(--border)'
             }}
           >
-            {/* Certificate and response */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginBottom: '12px' }}>
-              {/* SSL Certificate Inspector */}
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
-                <div style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <ShieldCheck size={16} style={{ color: isSslValid ? 'var(--color-up)' : 'var(--color-warning)' }} />
-                  SSL / TLS Certificate
-                </div>
-                {isHttps ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+              <div className="http-fact">
+                <h3><ShieldCheck size={16} aria-hidden="true" />Certificate</h3>
+                {certificate ? (
                   <>
-                    <div style={{ fontSize: '12px', fontWeight: 600, color: isSslValid ? 'var(--color-up)' : 'var(--color-warning)' }}>
-                      {isSslValid ? 'Valid' : 'Not valid'}
-                    </div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                      Validity:{' '}
-                      <strong style={{ color: sslDays != null && sslDays <= 30 ? 'var(--color-warning)' : 'var(--text-primary)' }}>
-                        {sslDays != null ? `${sslDays} days` : 'Verified'}
-                      </strong>
-                    </div>
+                    <p>{certificate.subject}</p>
+                    <p className={sslDays !== undefined && sslDays <= 30 ? 'tone-warn' : undefined}>
+                      Expires {formatDate(certificate.expires_at)}{sslDays !== undefined ? ` (${plural(sslDays, 'day')} left)` : ''}
+                    </p>
+                    <p>Issued by {certificate.issuer}</p>
+                    {monitor.config_json?.ignore_tls ? <p>This monitor ignores certificate errors, so Snoomp does not warn before the certificate expires.</p> : null}
                   </>
-                ) : (
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                    HTTP without encryption.
-                  </div>
-                )}
+                ) : monitor.metrics?.valid_ssl === false ? <p className="tone-down">Not valid</p>
+                  : scheme === 'https' ? <p>No data yet.</p>
+                    : <p>This monitor uses http. To check the certificate, set the scheme to https.</p>}
               </div>
-
-              {/* Socket Engine Specs */}
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
-                <div style={{ fontSize: '12px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 700, marginBottom: '4px' }}>
-                  Response
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                  Status code:{' '}
-                  <strong style={{ color: statusCode >= 200 && statusCode < 400 ? 'var(--color-up)' : 'var(--color-down)' }}>
-                    {statusCode} {statusCode === 200 ? 'OK' : ''}
-                  </strong>
-                </div>
+              <div className="http-fact">
+                <h3>Response</h3>
+                {statusCode ? <p>Status code {statusCode}</p> : <p>No response</p>}
+                {redirectedTo ? <p>Redirected to {redirectedTo}</p> : null}
               </div>
             </div>
 
-            {/* Automated Diagnostic Insight */}
-            <div
-              style={{
-                fontSize: '12px',
-                color: 'var(--text-secondary)',
-                background: 'rgba(var(--accent-rgb), 0.07)',
-                borderLeft: '3px solid var(--accent)',
-                padding: '8px 12px',
-                borderRadius: '0 4px 4px 0'
-              }}
-            >
-              <strong>Result:</strong>{' '}
-              {totalTime < 1000
-                ? `${totalTime.toFixed(0)} ms. The slowest step is ${timing.bottleneck}.`
-                : `${totalTime.toFixed(0)} ms is more than 1 second. The slowest step is ${timing.bottleneck}.`}
-            </div>
           </div>
         )}
       </div>

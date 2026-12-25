@@ -3715,7 +3715,6 @@ function App() {
                       <div style={{ color: 'var(--text-muted)', fontSize: '12px', textAlign: 'center', padding: '20px' }}>No chart data.</div>
                     )}
 
-                    {/* Only with measured phases: without them the profiler shows estimates */}
                     {sm.type?.toLowerCase() === 'http' && sm.metrics?.timing?.dns_ms != null && (
                       <HttpLatencyProfiler monitor={sm} />
                     )}
