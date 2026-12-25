@@ -130,7 +130,8 @@ const Explain = ({ incidents, token, apiUrl, onClose, onSaved }: {
 
 /* ── The list ─────────────────────────────────────────────────────────── */
 const Problems = ({ monitors, token, apiUrl, role, onOpenMonitor, onToast }: IncidentsPageProps) => {
-  const hours = PERIODS.find(p => p[0] === useUrlParam('incPeriod', '720'))?.[0] ?? '720';
+  const asked = useUrlParam('incPeriod', '720');
+  const hours = PERIODS.some(p => p[0] === asked) ? asked : '720';
   const kind = useUrlParam('incKind', 'all');
   const state = useUrlParam('incState', 'all');
   const explained = useUrlParam('incCause', 'all');

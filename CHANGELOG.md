@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP monitors:** the request timeout is a field in the form.
 
 ### Fixed
+- **The Incidents page stopped with an error** when another period was selected.
 - **The utilization report of 90 days** needed 1.5 GB of memory for one server, enough to stop Snoomp. It now needs 64 MB and is ten times faster.
 - **Reports of one monitor agree with the other pages.** Availability and outages come from the same counts and the same incidents, with their cause. A monitor without checks showed 100% and now shows that it has no checks. A monitor younger than the period shows since when. An outage without an error text showed an invented "Connection timeout".
 - **The utilization report uses the limits of the monitor**, not fixed ones. One long time above a limit counts once, not once per check. Database monitors no longer show their connections as memory and their queries as CPU.
