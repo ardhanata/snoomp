@@ -66,7 +66,7 @@ const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'updates', label: 'Updates', icon: ArrowCircleUp },
 ];
 
-const ADMIN_ONLY = new Set<TabId>(['credentials', 'users', 'log']);
+const ADMIN_ONLY = new Set<TabId>(['credentials', 'users', 'log', 'backup']);
 
 /** Percentages are entered as text so a half-typed "99." isn't clobbered. */
 type SlaDraft = { normal: string; warning: string; critical: string };
@@ -1207,6 +1207,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
             {activeTab === 'tags' && (
               <div id="pref-panel-tags" role="tabpanel" aria-labelledby="pref-tab-tags" style={{ marginBottom: 'var(--space-4)' }}>
                 <PreferencesTagsTab
+                  canEdit={canEdit}
                   monitors={monitors}
                   allTags={allTags}
                   onRenameTag={onRenameTag}

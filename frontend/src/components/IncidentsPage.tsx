@@ -7,6 +7,7 @@ import Dialog from './Dialog';
 import IconButton from './IconButton';
 import { MaintenanceDialog, useMaintenance } from './MaintenanceDialog';
 import type { MaintenanceItem } from './MaintenanceDialog';
+import { causeOf, Finding } from '../lib/findings';
 import { plural } from '../utils/plural';
 import { formatDateTime, formatDuration, formatMoment } from '../utils/time';
 import { setUrlParams, useUrlParam } from '../utils/urlState';
@@ -23,6 +24,7 @@ export interface Incident {
   ended_at: string | null;
   planned: boolean;
   cause: string | null;
+  finding: Finding | null;
   note: string | null;
   owner: string | null;
   updated_by: string | null;
@@ -66,7 +68,9 @@ const Explain = ({ incidents, token, apiUrl, onClose, onSaved }: {
   const [people, setPeople] = useState<string[]>([]);
   // A value that all of them share is shown. Fields that nobody changes are not sent, so they stay different.
   const shared = (key: 'cause' | 'note' | 'owner') => (incidents.every(i => i[key] === incidents[0][key]) ? incidents[0][key] ?? '' : '');
-  const [draft, setDraft] = useState<Partial<Record<'cause' | 'note' | 'owner', string>>>({});
+  // Incidents that Snoomp explains in the same way need only a Save to confirm it.
+  const suggested = incidents.every(i => !i.cause && i.finding?.cause === incidents[0].finding?.cause) ? incidents[0].finding?.cause ?? '' : '';
+  const [draft, setDraft] = useState<Partial<Record<'cause' | 'note' | 'owner', string>>>(suggested ? { cause: suggested } : {});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const value = (key: 'cause' | 'note' | 'owner') => draft[key] ?? shared(key);
@@ -103,10 +107,12 @@ const Explain = ({ incidents, token, apiUrl, onClose, onSaved }: {
       <form onSubmit={save}>
         {one ? <p className="inc-dialog-facts">{labelOf(one.status)} from {formatDateTime(one.started_at)}, {one.ended_at ? `for ${formatDuration(lengthOf(one))}` : 'still open'}</p>
           : <p className="inc-dialog-facts">Your changes apply to all of them. Fields that you do not change stay as they are.</p>}
+        {one?.finding ? <p className="inc-finding"><strong>Snoomp found</strong> {one.finding.text}</p> : null}
         <div className="form-row">
           <div className="form-group">
             <label htmlFor="incident-cause">Cause</label>
             <select {...field('cause')}><option value="">Not recorded</option>{CAUSES.map(c => <option key={c}>{c}</option>)}</select>
+            {suggested && value('cause') === suggested ? <p className="fleet-note">Suggested by Snoomp. Save to confirm it.</p> : null}
           </div>
           <div className="form-group">
             <label htmlFor="incident-owner">Owner</label>
@@ -199,7 +205,7 @@ const Problems = ({ monitors, token, apiUrl, role, onOpenMonitor, onToast }: Inc
         <div className="fleet-chips" role="group" aria-label="Show only">
           {chip('incState', state, 'open', 'Open')}
           {chip('incKind', kind, 'down', 'Down')}
-          {chip('incCause', explained, 'no', 'Without a cause')}
+          {chip('incCause', explained, 'no', 'Not confirmed')}
         </div>
         {target ? <button type="button" className="filter-chip active" onClick={() => setUrlParams({ incMonitor: null }, true)}>{targetName}<X size={12} aria-label="Show all monitors" /></button> : null}
       </div>
@@ -207,7 +213,7 @@ const Problems = ({ monitors, token, apiUrl, role, onOpenMonitor, onToast }: Inc
       {found ? (
         <section className="fleet-panel" aria-label="Incidents">
           <div className="fleet-panel-head">
-            <p className="inc-facts"><strong>{plural(found.total, 'incident')}</strong> <span>{found.open} open</span> <span>{found.unexplained} without a cause</span></p>
+            <p className="inc-facts"><strong>{plural(found.total, 'incident')}</strong> <span>{found.open} open</span> <span>{found.unexplained} not confirmed</span></p>
             {canEdit && items.length ? (
               <label className="inc-all"><input type="checkbox" checked={items.every(i => selected.has(i.id))} onChange={e => setSelected(new Set(e.target.checked ? items.map(i => i.id) : []))} />Select all {items.length}</label>
             ) : null}
@@ -228,8 +234,8 @@ const Problems = ({ monitors, token, apiUrl, role, onOpenMonitor, onToast }: Inc
                     {canEdit && together[n].length > 1 ? <button type="button" className="link-button" onClick={() => setSelected(new Set(together[n]))}>Select {together[n].length} at this time</button> : null}
                   </div>
                   <div className="inc-why">
-                    {i.cause ? <span>{i.cause}{i.owner ? <small> {i.owner}</small> : null}</span> : <span className="is-empty">{i.owner ? `${i.owner} looks for the cause` : 'No cause recorded'}</span>}
-                    {i.note ? <p title={i.note}>{i.note}</p> : null}
+                    <span>{causeOf(i)}{i.owner ? <small> {i.owner}</small> : null}</span>
+                    {i.note || i.finding ? <p title={i.note ?? i.finding?.text}>{i.note ?? i.finding?.text}</p> : null}
                   </div>
                   {canEdit ? <IconButton icon={<PencilSimple size={16} />} variant="neutral" size="sm" title="Edit cause and owner" aria-label={`Edit cause and owner of ${i.name}`} onClick={() => setEditing([i])} /> : null}
                 </li>
@@ -374,7 +380,7 @@ export const MonitorIncidents: React.FC<{ monitorId: string; status: string; tok
             <li key={i.id} className="inc-brief">
               <IncidentIcon status={i.status} />
               <span>{labelOf(i.status)}, {formatMoment(i.started_at)}</span>
-              <span className="fleet-reason">{i.cause ? `${i.cause}${i.note ? `: ${i.note}` : ''}` : 'No cause recorded'}</span>
+              <span className="fleet-reason"><strong>{causeOf(i)}</strong>{i.note || i.finding ? `: ${i.note ?? i.finding?.text}` : ''}</span>
               <span className="fleet-number">{i.ended_at ? formatDuration(lengthOf(i)) : 'Open'}</span>
             </li>
           ))}

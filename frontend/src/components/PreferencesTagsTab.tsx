@@ -8,6 +8,7 @@ import { normalizeTags, normalizeTag, tagEquals, tagIncludes } from '../utils/ta
 import { AppearanceSettings, saveSettings, InstanceSettings } from '../lib/settings';
 
 interface PreferencesTagsTabProps {
+  canEdit: boolean;
   monitors: any[];
   allTags: string[];
   onRenameTag?: (oldTag: string, newTag: string) => void;
@@ -21,6 +22,7 @@ interface PreferencesTagsTabProps {
 }
 
 export default function PreferencesTagsTab({
+  canEdit,
   monitors = [],
   allTags = [],
   onRenameTag,
@@ -162,11 +164,11 @@ export default function PreferencesTagsTab({
           <Icon icon={Tag} size={16} /> Tags
         </strong>
         <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)' }}>
-          Select a colour for each tag. Auto selects a colour for you.
+          {canEdit ? 'Select a colour for each tag. Auto selects a colour for you.' : 'Only an administrator can change tags here.'}
         </p>
       </div>
 
-      {/* Add Tag Row */}
+      {canEdit ? (
       <div style={{ background: 'var(--panel)', padding: '12px 16px', borderRadius: '12px', border: '1px solid var(--border)', display: 'flex', gap: '8px', alignItems: 'center' }}>
         <label htmlFor="tag-new-name" className="sr-only">Add new tag</label>
         <input
@@ -215,6 +217,7 @@ export default function PreferencesTagsTab({
           <Icon icon={Plus} size={16} weight="bold" /> Add Tag
         </button>
       </div>
+      ) : null}
 
       {/* Tag List */}
       <div style={{ background: 'var(--panel)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
@@ -325,13 +328,12 @@ export default function PreferencesTagsTab({
                         </span>
                       </div>
 
-                      {/* Middle: Colour Preset Radiogroup with 24px Swatches & Custom Picker */}
+                      {canEdit ? <>
                       <div
                         role="radiogroup"
                         aria-label={`Colour for ${tagItem.name}`}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
                       >
-                        {/* Auto Option Button */}
                         <button
                           type="button"
                           role="radio"
@@ -354,7 +356,6 @@ export default function PreferencesTagsTab({
                           Auto
                         </button>
 
-                        {/* 6 Round Presets */}
                         {TAG_COLOR_PRESETS.map((preset) => {
                           const isSelected = assignedColor === preset;
                           const swatchColor = TAG_COLORS[preset].dark.text;
@@ -393,7 +394,6 @@ export default function PreferencesTagsTab({
                           );
                         })}
 
-                        {/* Custom Colour Picker Swatch */}
                         <label
                           title={isCustomColor ? `Custom colour (${assignedColor})` : 'Choose custom colour'}
                           aria-label={`Custom colour for ${tagItem.name}`}
@@ -439,7 +439,6 @@ export default function PreferencesTagsTab({
                         </label>
                       </div>
 
-                      {/* Right: Actions */}
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <button
                           type="button"
@@ -485,6 +484,7 @@ export default function PreferencesTagsTab({
                           <Icon icon={Trash} size={16} />
                         </button>
                       </div>
+                      </> : null}
                     </>
                   )}
                 </div>

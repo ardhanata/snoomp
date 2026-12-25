@@ -9,6 +9,9 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+#: Tenants and buckets. The name becomes part of an address, so it must not have / ? # or start with a dot.
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
 
 def generate_hcp_auth_header(username: str, password: str) -> str:
     """
@@ -167,6 +170,8 @@ async def query_hcp_tenant_mapi(
     - Complete namespace inventory with per-namespace quota, used bytes, and object counts
     """
     auth_header = generate_hcp_auth_header(username, password)
+    if not NAME.fullmatch(tenant_name):
+        raise LookupError(f"'{tenant_name}' is not a name of an HCP tenant")
     base_url = f"https://{host}:{port}/mapi/tenants/{tenant_name}"
     headers = {
         "Authorization": auth_header,

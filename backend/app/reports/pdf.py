@@ -724,6 +724,15 @@ def _cell(text: str, size: float = 8, colour=INK, bold: bool = False, markup: bo
     return Paragraph(text if markup else escape(text), _style("c", size, size + 3.5, colour, FONT_B if bold else FONT))
 
 
+def _cause(problem: Dict[str, Any]) -> str:
+    """The recorded cause, else what Snoomp found."""
+    finding = problem.get("finding") or {}
+    if problem.get("cause"):
+        return problem["cause"]
+    likely = f"Probably {finding['cause'].lower()}. " if finding.get("cause") else ""
+    return (likely + finding.get("text", "")) or "—"
+
+
 def _fmt_storage(val_gb: Optional[float], is_size: bool = False) -> str:
     """Format storage capacity or usage in GB/MB/TB for PDF report tables."""
     if val_gb is None:
@@ -824,13 +833,12 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
                 _cell(end.strftime("%d %b %Y, %H:%M:%S") if end else "Ongoing", colour=INK if end else RED,
                       bold=not end),
                 _cell(fmt_duration(dur) if dur is not None else "—", bold=True),
-                _cell(o.get("cause") or "—"),
-                _cell(o.get("error") or "—", 7.5, MUTED),
+                _cell(_cause(o), 7.5, MUTED),
             ])
         story += [_table(
-            ["Started", "Recovered", "Duration", "Cause", "Reported error"],
+            ["Started", "Recovered", "Duration", "Cause"],
             rows,
-            [CONTENT_W * 0.20, CONTENT_W * 0.20, CONTENT_W * 0.12, CONTENT_W * 0.16, CONTENT_W * 0.32],
+            [CONTENT_W * 0.19, CONTENT_W * 0.19, CONTENT_W * 0.10, CONTENT_W * 0.52],
             {2: "RIGHT"},
         )]
 
@@ -1249,10 +1257,10 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
                 _cell(f"{escape((inc.get('from_status') or '?').upper())} → "
                       f"<font color='#{col.hexval()[2:]}'>{escape((inc.get('to_status') or '?').upper())}</font>", 7.5, markup=True),
                 _cell(ts.strftime("%d %b %Y, %H:%M:%S") if ts else "—", 7.5, MUTED),
-                _cell(inc.get("cause") or "—", 7.5, MUTED),
+                _cell(_cause(inc) if to_s != "up" else "—", 7.5, MUTED),
             ])
         story += [_table(["Monitor", "Transition", "When", "Cause"], rows,
-                         [CONTENT_W * 0.34, CONTENT_W * 0.24, CONTENT_W * 0.24, CONTENT_W * 0.18])]
+                         [CONTENT_W * 0.22, CONTENT_W * 0.17, CONTENT_W * 0.17, CONTENT_W * 0.44])]
 
     return _render(story, "Fleet Report", "System Health")
 
@@ -1355,8 +1363,8 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
             _cell(o["name"], bold=True),
             _cell(_parse(o["started_at"]).strftime("%d %b %Y, %H:%M"), 7.5, MUTED),
             _cell(fmt_duration(o["minutes"] * 60) + (" (open)" if o["open"] else "")),
-            _cell(o.get("cause") or "Not recorded", 7.5, MUTED),
-        ] for o in longest], [CONTENT_W * 0.38, CONTENT_W * 0.24, CONTENT_W * 0.18, CONTENT_W * 0.20])])]
+            _cell(_cause(o), 7.5, MUTED),
+        ] for o in longest], [CONTENT_W * 0.24, CONTENT_W * 0.17, CONTENT_W * 0.15, CONTENT_W * 0.44])])]
     story += [Spacer(1, 8), Paragraph("Planned maintenance does not count in these figures.", S_SMALL)]
 
     return _render(story, "Executive Summary", "Service Availability")

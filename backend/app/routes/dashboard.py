@@ -16,7 +16,7 @@ from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
-from app.services import availability_report, executive, hcp_sync, history, incidents, maintenance, watchdog
+from app.services import availability_report, executive, findings, hcp_sync, history, incidents, maintenance, watchdog
 from app.services.dashboard import latest_resources, recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
@@ -267,6 +267,10 @@ def get_target_utilization_report_endpoint(target_id: str, hours: int = 168, db:
     return get_target_utilization_report(target_id=target_id, hours=hours, db=db)
 
 
+#: Earlier problems with a finding on the Cockpit; the Incidents page has it for all.
+_EXPLAINED = 50
+
+
 @router.get("/fleet", dependencies=[Depends(require_viewer)])
 def get_fleet(hours: int = 24, db: Session = Depends(get_db)):
     """Availability, response times, problems and resource use of every monitor, for the Cockpit."""
@@ -275,13 +279,16 @@ def get_fleet(hours: int = 24, db: Session = Depends(get_db)):
     def load() -> Dict[str, Any]:
         now = datetime.datetime.utcnow()
         start, seconds, count = history.period_start(hours, now)
+        problems = history.problems(db, start)
+        open_now = [p for p in problems if not p["ended_at"]]
+        findings.add_to(db, [*open_now, *[p for p in problems if p["ended_at"]][:_EXPLAINED]])
         return {
             "hours": hours,
             "start": start.isoformat() + "Z",
             "bucket_seconds": seconds,
             "bucket_count": count,
             "monitors": history.buckets(db, start, seconds, count, from_heartbeats=hours == 24),
-            "problems": history.problems(db, start),
+            "problems": problems,
             "resources": latest_resources(db),
             "hcp": hcp_sync.overview(db, now),
         }
@@ -393,6 +400,7 @@ def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dic
         "response_time_ms": 0.0,
         "error": error,
         "details": details,
+        "metrics": details or None,
         "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
     }
     publish_update(update_payload)

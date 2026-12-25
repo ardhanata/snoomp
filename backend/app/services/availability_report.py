@@ -7,16 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.models.heartbeat import Heartbeat
 from app.models.heartbeat_hour import HeartbeatHour
-from app.services import history, maintenance
+from app.services import findings, history, maintenance
 
 #: Outages with their details in the report. The count has all of them.
 LISTED = 100
 #: An outage that began long before the period can end in it.
 _LOOK_BACK = history.KEEP
-
-
-def _moment(text: Optional[str]) -> Optional[datetime.datetime]:
-    return datetime.datetime.fromisoformat(text.rstrip("Z")) if text else None
 
 
 def _iso(moment: Optional[datetime.datetime]) -> Optional[str]:
@@ -31,15 +27,6 @@ def _slow_response(db: Session, target_id: str, start: datetime.datetime, window
         query = query.filter(not_(maintenance.condition(windows, Heartbeat.target_id, Heartbeat.checked_at)))
     count = query.count()
     return query.order_by(Heartbeat.response_time_ms).offset(min(count - 1, int(count * 0.95))).limit(1).scalar() if count else None
-
-
-def _error(db: Session, target_id: str, began: datetime.datetime, ended: Optional[datetime.datetime]) -> Optional[str]:
-    query = db.query(Heartbeat.error).filter(
-        Heartbeat.target_id == target_id, Heartbeat.checked_at >= began - datetime.timedelta(seconds=1),
-        Heartbeat.status == "down", Heartbeat.error.isnot(None))
-    if ended:
-        query = query.filter(Heartbeat.checked_at < ended)
-    return query.order_by(Heartbeat.checked_at).limit(1).scalar()
 
 
 def build(db: Session, target_id: str, hours: int, now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
@@ -68,7 +55,7 @@ def build(db: Session, target_id: str, hours: int, now: Optional[datetime.dateti
 
     outages: List[Dict[str, Any]] = []
     for p in history.problems(db, start - _LOOK_BACK, [target_id]):
-        began, ended = _moment(p["started_at"]), _moment(p["ended_at"])
+        began, ended = findings.moment(p["started_at"]), findings.moment(p["ended_at"])
         if p["status"] == "down" and (ended is None or ended > start):
             outages.append({"began": began, "ended": ended, "cause": p["cause"]})
     lengths = [(o["ended"] - o["began"]).total_seconds() for o in outages if o["ended"]]
@@ -99,6 +86,7 @@ def build(db: Session, target_id: str, hours: int, now: Optional[datetime.dateti
         } for i in range(count)],
         "outages": [{
             "started": _iso(o["began"]), "ended": _iso(o["ended"]), "cause": o["cause"],
-            "error": _error(db, target_id, o["began"], o["ended"]),
-        } for o in outages[:LISTED]],
+            "finding": finding,
+        } for o, finding in zip(outages[:LISTED], findings.explain(db, [
+            {"target_id": target_id, "status": "down", "started_at": o["began"], "ended_at": o["ended"]} for o in outages[:LISTED]]))],
     }

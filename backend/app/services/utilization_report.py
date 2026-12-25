@@ -162,6 +162,7 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
     db_conns: List[Tuple[float, datetime.datetime]] = []
     db_cache_hits: List[Tuple[float, datetime.datetime]] = []
     db_ops: List[Tuple[float, datetime.datetime]] = []
+    counted: Optional[Tuple[float, datetime.datetime]] = None
     total_n = 0
 
     # Read in parts: 90 days are 130,000 samples, and their details do not fit in memory at once.
@@ -181,14 +182,15 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
                     bucket[key].append(value)
             continue
         details = row[4] if isinstance(row[4], dict) else {}
-        for series, keys in (
-            (db_conns, ("active_connections", "connected_clients", "current_connections")),
-            (db_cache_hits, ("cache_hit_ratio", "buffer_cache_hit_ratio")),
-            (db_ops, ("queries_per_sec", "ops_per_sec", "qps")),
-        ):
-            value = next((details[k] for k in keys if isinstance(details.get(k), (int, float))), None)
-            if value is not None:
-                series.append((float(value), at))
+        for series, key in ((db_conns, "connections_current"), (db_cache_hits, "cache_hit_ratio"), (db_ops, "ops_per_sec")):
+            if isinstance(details.get(key), (int, float)):
+                series.append((float(details[key]), at))
+        counter = details.get("ops_total")
+        if isinstance(counter, (int, float)):
+            # MongoDB counts from its start; a lower number means that it was restarted.
+            if counted and counter >= counted[0] and at > counted[1]:
+                db_ops.append(((counter - counted[0]) / (at - counted[1]).total_seconds(), at))
+            counted = (counter, at)
 
     cpu_stats, mem_stats, disk_stats = (_metric_stats(samples[k]) for k in names)
     latest_details = newest.details_json if isinstance(newest.details_json, dict) else {}
@@ -257,8 +259,6 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
             "connections": _metric_stats(db_conns),
             "cache_hit_ratio": _metric_stats(db_cache_hits),
             "ops_per_sec": _metric_stats(db_ops),
-            "total_size_mb": latest_details.get("total_db_size_mb") or latest_details.get("db_size_mb"),
-            "keyspace_keys": latest_details.get("keyspace_keys"),
         }
 
     share = lambda n: round(n / total_n * 100, 2) if total_n else 0.0  # noqa: E731

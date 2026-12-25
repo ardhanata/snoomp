@@ -7,6 +7,7 @@ import { linePath } from './FleetDashboard';
 import type { HcpEndpoint } from './FleetDashboard';
 import { percent } from '../utils/percent';
 import { plural } from '../utils/plural';
+import { causeOf, Finding } from '../lib/findings';
 import { systemOf } from '../utils/tags';
 import { asUtc, formatDate, formatDuration, formatMoment } from '../utils/time';
 import { setUrlParams, useUrlParam } from '../utils/urlState';
@@ -19,7 +20,7 @@ interface Figures {
   warn: (number | null)[];
   ms: (number | null)[];
 }
-interface Outage { target_id: string; name: string; system: string; started_at: string; open: boolean; minutes: number; cause: string | null }
+interface Outage { target_id: string; name: string; system: string; started_at: string; open: boolean; minutes: number; cause: string | null; finding: Finding | null }
 interface Summary {
   period: string;
   label: string;
@@ -276,7 +277,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token
                 return (
                   <li key={`${o.target_id}${o.started_at}`}>
                     <button type="button" className="exec-row" disabled={!monitor} onClick={() => onOpenMonitor(monitor)}>
-                      <span className="fleet-name">{o.name}<small>{o.system ? `${o.system}, ` : ''}{formatMoment(o.started_at)}, {o.cause ?? 'no cause recorded'}</small></span>
+                      <span className="fleet-name">{o.name}<small>{o.system ? `${o.system}, ` : ''}{formatMoment(o.started_at)}</small><small className="exec-cause"><strong>{causeOf(o)}</strong>{!o.cause && o.finding ? `: ${o.finding.text}` : ''}</small></span>
                       <span className="fleet-number">{o.open ? <Tag tone="critical">Down now</Tag> : null}{minutes(o.minutes)}</span>
                     </button>
                   </li>

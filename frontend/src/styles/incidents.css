@@ -73,3 +73,6 @@
   .inc-brief { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 12px; }
   .inc-brief .fleet-reason { grid-column: 2 / -1; grid-row: 2; }
 }
+
+.inc-finding { margin: 0 0 16px; padding: 12px 16px; background: var(--accent-dim); border-radius: var(--radius-sm); font-size: 14px; }
+.inc-finding strong { display: block; font-size: 12px; color: var(--accent-text); }

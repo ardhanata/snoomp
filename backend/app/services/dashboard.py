@@ -8,7 +8,7 @@ from app.models.heartbeat import Heartbeat
 from app.models.metrics import SystemMetrics
 from app.services import maintenance
 
-_METRIC_TYPES = frozenset({"snmp", "ssh", "db", "mongodb", "redis", "http"})
+_METRIC_TYPES = frozenset({"snmp", "ssh", "push", "db", "mongodb", "redis", "http"})
 
 # Monitors per statement in _latest_rows.
 _CHUNK = 100

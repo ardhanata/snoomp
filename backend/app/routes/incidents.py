@@ -13,7 +13,7 @@ from app.database import get_db
 from app.models.incident import CAUSES, Incident
 from app.models.target import Target, system_of
 from app.models.user import User
-from app.services import history, maintenance
+from app.services import findings, history, maintenance
 
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
@@ -58,6 +58,8 @@ def list_incidents(
         .offset(max(0, offset)).limit(_PAGE).all()
     )
     planned = maintenance.windows(db, min((i.started_at for i, _ in rows), default=now))
+    found = findings.explain(db, [
+        {"target_id": i.target_id, "status": i.to_status, "started_at": i.started_at, "ended_at": i.resolved_at} for i, _ in rows])
     return {
         "total": total, "open": still_open, "unexplained": unexplained, "matching": matching, "page": _PAGE,
         "items": [{
@@ -67,9 +69,9 @@ def list_incidents(
             "started_at": i.started_at.isoformat() + "Z",
             "ended_at": i.resolved_at.isoformat() + "Z" if i.resolved_at else None,
             "planned": maintenance.covers(planned, i.target_id, i.started_at),
-            "cause": i.cause, "note": i.note, "owner": i.owner,
+            "cause": i.cause, "note": i.note, "owner": i.owner, "finding": finding,
             "updated_by": i.updated_by, "updated_at": i.updated_at.isoformat() + "Z" if i.updated_at else None,
-        } for i, t in rows],
+        } for (i, t), finding in zip(rows, found)],
     }
 
 

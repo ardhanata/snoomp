@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 #: One missed check is often the network. `retries` more must fail before the alert.
 MAX_RETRIES = 99
+#: Checks with a longer time between them are not in a row; for slow monitors, three intervals.
+_BREAK = datetime.timedelta(minutes=15)
 _SEVERITY = {"up": 0, "warning": 1, "degraded": 1, "critical": 2, "down": 3, "off": 3}
 
 
@@ -47,6 +49,20 @@ def end_open(db: Session, target_id: str, moment: Optional[datetime.datetime] = 
         incident.resolved_at = max(moment, incident.started_at)
 
 
+def _in_a_row(beats, interval: int, floor: Optional[datetime.datetime]) -> list:
+    """
+    The newest checks without a break. After a pause, maintenance or a stop of Snoomp the count starts
+    again, or an old failure would confirm a new one and move the start of the incident back.
+    """
+    longest = max(datetime.timedelta(seconds=3 * interval), _BREAK)
+    row = []
+    for beat in beats:
+        if (floor and beat.checked_at < floor) or (row and row[-1].checked_at - beat.checked_at > longest):
+            break
+        row.append(beat)
+    return row
+
+
 def record_transition(db: Session, target: Target, status: str, retries: int) -> Optional[Transition]:
     """
     Open or close the incident for the check that was just recorded. Returns what to alert, or None.
@@ -68,6 +84,7 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
         .limit(retries + 1)
         .all()
     )
+    beats = _in_a_row(beats, target.check_interval or 60, max((w.ends_at for w in windows if w.ends_at <= now), default=None))
     last = (
         db.query(Incident.to_status, Incident.resolved_at).filter(Incident.target_id == target.id)
         .order_by(Incident.id.desc()).first()

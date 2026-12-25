@@ -8,6 +8,7 @@ the document and the screen cannot disagree.
 """
 
 import datetime
+import logging
 import re
 from typing import Any, Dict, List, Optional
 
@@ -20,6 +21,7 @@ from app.models.hcp import HcpTenant
 from app.models.incident import Incident
 from app.models.status_page import StatusPage
 from app.models.target import Target
+from app.redaction import describe_error
 from app.reports import (
     build_executive_report,
     build_fleet_report,
@@ -29,10 +31,12 @@ from app.reports import (
     build_utilization_report,
 )
 from app.routes.dashboard import get_sla_trend, get_target_report
-from app.services import executive, hcp_sync, history, maintenance
+from app.services import executive, findings, hcp_sync, history, maintenance
 from app.services.dashboard import compile_initial_data
 from app.services.hcp_service import query_hcp_cluster_mapi, query_hcp_tenant_mapi
 from app.services.utilization_report import get_target_utilization_report
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
@@ -155,6 +159,7 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
     )
     planned = maintenance.windows(db, since)
     incident_rows = [{
+        "target_id": i.target_id, "status": i.to_status, "ended_at": i.resolved_at.isoformat() + "Z" if i.resolved_at else None,
         "target_name": names[i.target_id],
         "from_status": i.from_status,
         "to_status": i.to_status,
@@ -162,6 +167,7 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
         "started_at": i.started_at.isoformat() + "Z" if i.started_at else None,
     } for i in incidents if not maintenance.covers(planned, i.target_id, i.started_at)]
 
+    findings.add_to(db, incident_rows)
     pdf = build_fleet_report(
         monitors, incident_rows, _sla_target(db), scope, period=_PERIOD_NAMES[hours],
         hcp=hcp_sync.overview(db) if wanted is None else [])
@@ -256,6 +262,8 @@ async def hcp_tenant_report_pdf(
             tenant_data = hcp.metrics_cache
         elif hcp.is_cluster:
             cached_tenants = hcp.metrics_cache.get("tenants", [])
+            if cached_tenants and not any((t.get("name") or "").lower() == target_tenant.lower() for t in cached_tenants):
+                raise HTTPException(status_code=404, detail="This cluster has no such tenant.")
             match = next((t for t in cached_tenants if (t.get("name") or "").lower() == target_tenant.lower()), None)
             if match:
                 matched_namespaces = [
@@ -280,8 +288,10 @@ async def hcp_tenant_report_pdf(
                 timeout_sec=8.0,
             )
         except Exception as e:
+            logger.warning("Report of HCP tenant %r failed: %s", target_tenant, describe_error(e))
             if not tenant_data:
-                raise HTTPException(status_code=502, detail=f"Failed querying HCP tenant '{target_tenant}': {e}")
+                known = isinstance(e, (PermissionError, LookupError))
+                raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this tenant.")
 
     pdf = build_hcp_tenant_report(hcp, target_tenant, tenant_data)
     return _pdf(pdf, _filename("hcp-tenant", target_tenant))

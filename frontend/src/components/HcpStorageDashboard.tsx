@@ -104,12 +104,14 @@ const UsageCell = ({ used, limit, percent, noLimit, color }: {
 );
 
 interface HcpStorageDashboardProps {
+  canEdit: boolean;
   token: string | null;
   apiUrl: string;
   onToast?: (msg: string, tone?: 'success' | 'error') => void;
 }
 
 export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
+  canEdit,
   token,
   apiUrl,
   onToast,
@@ -388,7 +390,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               {activeTenant.last_sync_at ? `${isStale ? 'Old data, updated' : 'Updated'} ${formatAge(syncAge)}` : 'Not synced yet'}
             </span>
           )}
-          <button
+          {canEdit ? <button
             type="button"
             className="secondary"
             onClick={() => handleManualSync()}
@@ -398,9 +400,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           >
             <ArrowsClockwise size={16} className={refreshing ? 'spin' : ''} aria-hidden="true" />
             <span>{refreshing ? 'Syncing...' : 'Sync now'}</span>
-          </button>
+          </button> : null}
 
-          <button
+          {canEdit ? <button
             type="button"
             className="primary"
             onClick={() => {
@@ -412,7 +414,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           >
             <Plus size={16} aria-hidden="true" />
             <span>Add HCP endpoint</span>
-          </button>
+          </button> : null}
         </div>
       </div>
 
@@ -439,9 +441,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               No HCP endpoints
             </h2>
             <p style={{ fontSize: '14px', color: 'var(--text-muted)', margin: '0 0 24px' }}>
-              Add an HCP endpoint to monitor its storage and quotas.
+              {canEdit ? 'Add an HCP endpoint to monitor its storage and quotas.' : 'An editor or an administrator can add one.'}
             </p>
-            <button
+            {canEdit ? <button
               type="button"
               className="primary"
               onClick={() => {
@@ -453,7 +455,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             >
               <Plus size={16} aria-hidden="true" />
               <span>Add HCP endpoint</span>
-            </button>
+            </button> : null}
           </div>
         </div>
       ) : (
@@ -539,7 +541,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   <FileText size={16} aria-hidden="true" />
                   <span>Export PDF</span>
                 </button>
-                <button
+                {canEdit ? <button
                   type="button"
                   className="secondary"
                   onClick={() => {
@@ -550,8 +552,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 >
                   <PencilSimple size={16} aria-hidden="true" />
                   <span>Edit</span>
-                </button>
-                <button
+                </button> : null}
+                {canEdit ? <button
                   type="button"
                   className="secondary"
                   onClick={handleDeleteTenant}
@@ -559,7 +561,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                 >
                   <Trash size={16} aria-hidden="true" />
                   <span>Remove</span>
-                </button>
+                </button> : null}
               </div>
             )}
           </div>
@@ -604,7 +606,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
           {dashboardMode === 'stream' && activeTenant ? (
             <React.Suspense fallback={<p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Loading…</p>}>
-              <HcpDataStreamDashboard key={activeTenant.id} token={token} apiUrl={apiUrl} selectedHcpId={activeTenant.id} isCluster={isCluster} />
+              <HcpDataStreamDashboard canEdit={canEdit} key={activeTenant.id} token={token} apiUrl={apiUrl} selectedHcpId={activeTenant.id} isCluster={isCluster} />
             </React.Suspense>
           ) : (
             <>
@@ -1194,7 +1196,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                       <FileText size={12} aria-hidden="true" />
                                       <span>Report</span>
                                     </button>
-                                    <button
+                                    {canEdit ? <button
                                       type="button"
                                       className="secondary"
                                       onClick={() => {
@@ -1207,7 +1209,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         });
                                         setModalOpen(true);
                                       }}
-                                      title={`Add a monitor for ${t.name}`}
+                                      title={`Add an HCP endpoint for ${t.name}`}
                                       style={{
                                         padding: '4px 12px',
                                         fontSize: '12px',
@@ -1215,8 +1217,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         borderColor: 'rgba(var(--accent-rgb), 0.3)'
                                       }}
                                     >
-                                      + Monitor
-                                    </button>
+                                      Add endpoint
+                                    </button> : null}
                                   </div>
                                 </td>
                               </tr>

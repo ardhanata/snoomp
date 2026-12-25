@@ -8,6 +8,7 @@ from app.auth.security import require_editor, require_viewer
 from app.database import get_db
 from app.models.hcp import HcpTenant
 from app.services import hcp_log_service
+from app.services.hcp_service import NAME
 from app.services.hcp_stream_service import (
     fetch_hcp_node_statistics,
     fetch_hcp_services_statistics,
@@ -87,6 +88,8 @@ async def trigger_hcp_probes_now(
     db: Session = Depends(get_db),
 ):
     if tenant_name and namespace_name:
+        if not (NAME.fullmatch(tenant_name) and NAME.fullmatch(namespace_name)):
+            raise HTTPException(status_code=422, detail="This is not a name of a tenant or bucket.")
         return {"single_probe": await run_synthetic_namespace_probe(hcp, tenant_name, namespace_name, db)}
     return await run_all_synthetic_probes(hcp, db)
 

@@ -15,6 +15,7 @@ import { ageOf, formatMoment } from '../utils/time';
 import { setUrlParams, useUrlParam } from '../utils/urlState';
 
 interface HcpDataStreamDashboardProps {
+  canEdit: boolean;
   token: string | null;
   apiUrl: string;
   /** Give the component this id as its key too, so no data of another endpoint stays on screen. */
@@ -216,7 +217,7 @@ const SORT_VALUE: Record<SortField, (s: any) => number> = {
   errors: s => s.share_5xx_percent + s.share_4xx_percent,
 };
 
-const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucket: string) => void }) => {
+const Traffic = ({ data, onProbe }: { data: any; onProbe?: (tenant: string, bucket: string) => void }) => {
   const [search, setSearch] = useState('');
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [sort, setSort] = useState<SortField>('requests');
@@ -261,7 +262,7 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucke
               <th style={{ ...TH, width: '200px' }}>Status codes (2xx, 4xx, 5xx)</th>
               <th style={TH}>Response time (p50, p95)</th>
               <th style={TH}>Sent</th>
-              <th style={{ ...TH, textAlign: 'right' }}>Actions</th>
+              {onProbe ? <th style={{ ...TH, textAlign: 'right' }}>Actions</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -278,11 +279,11 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe: (tenant: string, bucke
                 <td style={TD}><StatusMix of={s} /></td>
                 <td style={TD}>{s.p50_latency_ms} ms, {s.p95_latency_ms} ms</td>
                 <td style={TD}>{s.mb_out.toLocaleString()} MB</td>
-                <td style={{ ...TD, textAlign: 'right' }}>
+                {onProbe ? <td style={{ ...TD, textAlign: 'right' }}>
                   {s.namespace_name.startsWith('(') ? null : (
                     <button type="button" className="secondary" onClick={() => onProbe(s.tenant_name, s.namespace_name)} style={{ fontSize: '12px', padding: '4px 8px' }}>Probe</button>
                   )}
-                </td>
+                </td> : null}
               </tr>
             ))}
           </tbody>
@@ -433,7 +434,7 @@ const Investigation = ({ data }: { data: any }) => (
 );
 
 /** Reading the logs runs on the server, so it goes on when this page is closed. */
-const LogIngest = ({ base, token, daily, onDone }: { base: string; token: string | null; daily: boolean; onDone: () => void }) => {
+const LogIngest = ({ canEdit, base, token, daily, onDone }: { canEdit: boolean; base: string; token: string | null; daily: boolean; onDone: () => void }) => {
   const [job, setJob] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const active = Boolean(job && INGEST_ACTIVE.includes(job.status));
@@ -476,10 +477,10 @@ const LogIngest = ({ base, token, daily, onDone }: { base: string; token: string
         <h2 style={TITLE}>Access logs</h2>
         <p role="status" style={{ ...NOTE, color: error || job?.status === 'failed' ? 'var(--color-warning)' : 'var(--text-muted)' }}>{text}{daily && !active && !error ? ' Snoomp reads the logs each day at 02:00 WIB.' : ''}</p>
       </div>
-      <button type="button" className="secondary" onClick={start} disabled={active}>
+      {canEdit ? <button type="button" className="secondary" onClick={start} disabled={active}>
         <CloudArrowDown size={16} aria-hidden="true" />
         <span>{active ? 'Reading logs…' : 'Read access logs'}</span>
-      </button>
+      </button> : null}
     </section>
   );
 };
@@ -491,7 +492,7 @@ const TABS: [Tab, string, React.ElementType, string][] = [
   ['investigation', 'Probes & access logs', Pulse, 'investigation'],
 ];
 
-export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ token, apiUrl, selectedHcpId, isCluster }) => {
+export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ canEdit, token, apiUrl, selectedHcpId, isCluster }) => {
   const wanted = useUrlParam('hcpTab', 'overview');
   const [tab, , , path] = TABS.find(t => t[0] === wanted) ?? TABS[0];
   const setTab = (id: Tab) => setUrlParams({ hcpTab: id === 'overview' ? null : id });
@@ -556,20 +557,20 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
       {message ? <div role="status" style={{ ...PANEL, padding: '8px 16px', fontSize: '14px' }}>{message}</div> : null}
 
       {tab === 'overview' ? <View get={view}>{data => <Overview data={data} />}</View> : null}
-      {tab === 'traffic' ? <View get={view}>{data => <Traffic data={data} onProbe={probeOne} />}</View> : null}
+      {tab === 'traffic' ? <View get={view}>{data => <Traffic data={data} onProbe={canEdit ? probeOne : undefined} />}</View> : null}
       {tab === 'nodes' ? (
         <>
           <div style={ROW}>
             <p style={NOTE}>The data updates each minute.</p>
-            <button type="button" className="secondary" onClick={readNodes} disabled={busy !== null}>{busy === 'nodes' ? 'Reading nodes…' : 'Read nodes now'}</button>
+            {canEdit ? <button type="button" className="secondary" onClick={readNodes} disabled={busy !== null}>{busy === 'nodes' ? 'Reading nodes…' : 'Read nodes now'}</button> : null}
           </div>
           <View get={view}>{data => <Nodes data={data} />}</View>
         </>
       ) : null}
       {tab === 'investigation' ? (
         <>
-          <ProbeSection base={base} token={token} busy={busy !== null} running={busy === 'probes'} onProbe={probeAll} />
-          <LogIngest daily={isCluster} base={base} token={token} onDone={refresh} />
+          <ProbeSection base={base} token={token} busy={busy !== null} running={busy === 'probes'} onProbe={canEdit ? probeAll : undefined} />
+          <LogIngest canEdit={canEdit} daily={isCluster} base={base} token={token} onDone={refresh} />
           <View get={view}>{data => <Investigation data={data} />}</View>
         </>
       ) : null}
@@ -577,7 +578,7 @@ export const HcpDataStreamDashboard: React.FC<HcpDataStreamDashboardProps> = ({ 
   );
 };
 
-const ProbeSection = ({ base, token, busy, running, onProbe }: { base: string; token: string | null; busy: boolean; running: boolean; onProbe: () => Promise<void> }) => {
+const ProbeSection = ({ base, token, busy, running, onProbe }: { base: string; token: string | null; busy: boolean; running: boolean; onProbe?: () => Promise<void> }) => {
   const probes = useHcpData(`${base}/probes`, token);
   return (
     <section style={PANEL}>
@@ -586,7 +587,7 @@ const ProbeSection = ({ base, token, busy, running, onProbe }: { base: string; t
           <h2 style={TITLE}>HCP response</h2>
           <p style={NOTE}>Snoomp sends a test request to each bucket every 5 minutes.</p>
         </div>
-        <button type="button" className="secondary" disabled={busy} onClick={() => onProbe().then(probes.refresh)}>{running ? 'Probing…' : 'Probe all now'}</button>
+        {onProbe ? <button type="button" className="secondary" disabled={busy} onClick={() => onProbe().then(probes.refresh)}>{running ? 'Probing…' : 'Probe all now'}</button> : null}
       </div>
       <View get={probes}>{data => <Probes data={data} />}</View>
     </section>

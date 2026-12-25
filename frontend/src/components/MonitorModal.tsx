@@ -21,6 +21,7 @@ interface MonitorModalProps {
   editingMonitor?: any;
   token: string | null;
   existingTags: string[];
+  canManageChannels: boolean;
   onToast?: (msg: string) => void;
 }
 
@@ -39,6 +40,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   editingMonitor,
   token,
   existingTags,
+  canManageChannels,
   onToast
 }) => {
   const [name, setName] = useState('');
@@ -1148,7 +1150,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   Notifications
                 </span>
               </div>
-              <button
+              {canManageChannels ? <button
                 type="button"
                 className="secondary"
                 onClick={() => {
@@ -1164,8 +1166,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   cursor: 'pointer'
                 }}
               >
-                <Plus size={16} /> Setup Notification
-              </button>
+                <Plus size={16} /> Add channel
+              </button> : null}
             </div>
 
             {availableNotifications.length === 0 ? (
@@ -1177,7 +1179,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 borderRadius: '8px',
                 border: '1px dashed var(--border)'
               }}>
-                No channels. Click "Setup Notification" to add one.
+                {canManageChannels ? 'No channels.' : 'No channels. An administrator can add one.'}
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1232,7 +1234,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         )}
                       </label>
 
-                      <button
+                      {canManageChannels ? <button
                         type="button"
                         onClick={() => {
                           setSelectedNotification(n);
@@ -1251,7 +1253,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         }}
                       >
                         Edit
-                      </button>
+                      </button> : null}
                     </div>
                   );
                 })}

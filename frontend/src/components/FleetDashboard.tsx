@@ -3,6 +3,7 @@ import { CaretDown, CaretRight, CheckCircle, FileText, Warning, XCircle } from '
 import '../styles/fleet.css';
 import { HistoryStrip, StripLegend } from './HistoryStrip';
 import type { History } from './HistoryStrip';
+import { causeOf, Finding } from '../lib/findings';
 import { percent } from '../utils/percent';
 import { plural } from '../utils/plural';
 import { isSiteTag, normalizeTags, systemOf } from '../utils/tags';
@@ -14,7 +15,7 @@ interface MonitorHistory extends History {
   checks: number;
   failed: number;
 }
-interface Problem { target_id: string; status: string; cause: string | null; started_at: string; ended_at: string | null }
+interface Problem { target_id: string; status: string; cause: string | null; finding?: Finding | null; started_at: string; ended_at: string | null }
 interface Reading { value: number; warn: number | null; crit: number | null }
 type Resource = 'disk' | 'mem' | 'cpu';
 export interface HcpEndpoint { id: string; name: string; problems: { state: 'critical' | 'warning'; name: string; text: string }[] }
@@ -150,14 +151,14 @@ const Now = ({ byState, total, hcpProblems, facts }: { byState: Record<State, an
   );
 };
 
-const Attention = ({ byState, since, hcp, onSelect, onOpenHcp }: {
-  byState: Record<State, any[]>; since: Record<string, string>; hcp: HcpEndpoint[]; onSelect: (m: any) => void; onOpenHcp: (id: string) => void;
+const Attention = ({ byState, since, findings, hcp, onSelect, onOpenHcp }: {
+  byState: Record<State, any[]>; since: Record<string, string>; findings: Record<string, Finding>; hcp: HcpEndpoint[]; onSelect: (m: any) => void; onOpenHcp: (id: string) => void;
 }) => {
   const [all, setAll] = useState(false);
   const items = [
     ...STATE_ORDER.slice(0, 4).flatMap(state => byState[state].map(m => ({
       key: m.id, state, name: m.name, place: m.host, open: () => onSelect(m),
-      reason: state === 'slow' ? `Response time ${ms(m.response_time_ms)}` : m.error || 'No details',
+      reason: state === 'slow' ? `Response time ${ms(m.response_time_ms)}` : findings[m.id]?.text ?? m.error ?? 'No details',
       lasted: state !== 'slow' && since[m.id] ? formatDuration(Date.now() - new Date(asUtc(since[m.id])).getTime()) : '',
     }))),
     ...hcp.flatMap(endpoint => endpoint.problems.map(p => ({
@@ -504,7 +505,7 @@ const Earlier = ({ problems, monitors, onSelect, onOpenIncidents }: { problems: 
                 <button type="button" className="fleet-problem is-past" onClick={() => onSelect(m)}>
                   <StateIcon state={state} />
                   <span className="fleet-name" title={m.name}>{m.name}</span>
-                  <span className="fleet-reason">{STATE_LABEL[state]}, {formatMoment(p.started_at)}{p.cause ? `, ${p.cause}` : ''}</span>
+                  <span className="fleet-reason">{STATE_LABEL[state]}, {formatMoment(p.started_at)}{p.cause || p.finding ? `. ${causeOf(p)}${!p.cause && p.finding ? `: ${p.finding.text}` : ''}` : ''}</span>
                   <span className="fleet-number">{formatDuration(new Date(p.ended_at as string).getTime() - new Date(p.started_at).getTime())}</span>
                 </button>
               </li>
@@ -529,6 +530,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
     for (const m of monitors) result[stateOf(m)].push(m);
     return result;
   }, [monitors]);
+  const findings = useMemo(() => Object.fromEntries((fleet?.problems ?? []).filter(p => !p.ended_at && p.finding).map(p => [p.target_id, p.finding as Finding])), [fleet]);
   const since = useMemo(() => Object.fromEntries((fleet?.problems ?? []).filter(p => !p.ended_at).map(p => [p.target_id, p.started_at])), [fleet]);
   const active = useMemo(() => monitors.filter(m => m.enabled), [monitors]);
 
@@ -557,7 +559,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
         </div>
         <States byState={byState} />
       </header>
-      <Attention byState={byState} since={since} hcp={hcp} onSelect={onSelect} onOpenHcp={onOpenHcp} />
+      <Attention findings={findings} byState={byState} since={since} hcp={hcp} onSelect={onSelect} onOpenHcp={onOpenHcp} />
       {error ? <p className="fleet-error" role="alert">{fleet ? 'This history is old. The update did not complete' : 'The history did not load'} ({error}). Snoomp tries again each minute.</p> : null}
       {shared ? (
         <>

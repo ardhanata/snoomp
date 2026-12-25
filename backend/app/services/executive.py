@@ -6,7 +6,7 @@ from typing import Any, Dict, List, NamedTuple, Optional
 from sqlalchemy.orm import Session
 
 from app.models.target import Target, system_of
-from app.services import hcp_sync, history
+from app.services import findings, hcp_sync, history
 from app.services.settings_store import get_section
 
 logger = logging.getLogger(__name__)
@@ -92,14 +92,16 @@ def _outages(db: Session, period: Period, names: Dict[str, str], systems: Dict[s
         ended = moment(p["ended_at"]) if p["ended_at"] else None
         found.append({
             "target_id": p["target_id"], "name": names[p["target_id"]], "system": systems[p["target_id"]],
-            "started_at": p["started_at"], "cause": p["cause"], "open": ended is None,
+            "started_at": p["started_at"], "ended_at": p["ended_at"], "cause": p["cause"], "open": ended is None,
             "minutes": round(((ended or period.now) - began).total_seconds() / 60, 1),
         })
     closed = [o["minutes"] for o in found if not o["open"]]
+    longest = sorted(found, key=lambda o: -o["minutes"])[:LONGEST]
+    findings.add_to(db, longest)
     return {
         "count": len(found), "per_slot": starts,
         "mean_minutes": round(sum(closed) / len(closed), 1) if closed else None,
-        "longest": sorted(found, key=lambda o: -o["minutes"])[:LONGEST],
+        "longest": longest,
     }
 
 

@@ -68,9 +68,9 @@ def test_90_days_come_from_the_hours_and_agree_with_the_executive_summary(db, pd
     assert report["uptime_pct"] == round(history.availability(history.period(db, 2160, NOW)), 4)
     assert executive.summary(db, "90d", NOW)["all"]["availability"] == round(report["uptime_pct"], 3)
     assert report["total_downtime_sec"] == 12 * 3600 and report["mttr_min"] == 720 and report["failures"] == 1
-    assert report["outages"][0]["cause"] == "Network" and report["outages"][0]["error"] == "Connection refused"
+    assert report["outages"][0]["cause"] == "Network" and "refused the connection" in report["outages"][0]["finding"]["text"]
     text = pdf_text(build_monitor_report, db.get(Target, "a"), report)
-    assert "last 90 days" in text and "Network" in text and "Connection refused" in text
+    assert "last 90 days" in text and "Network" in text
 
 
 def test_a_monitor_without_checks_is_not_available_100_percent(db, pdf_text):  # noqa: F811
@@ -149,12 +149,27 @@ def test_a_full_disk_is_one_finding(db):  # noqa: F811
 
 def test_connections_of_a_database_are_not_a_percentage(db, pdf_text):  # noqa: F811
     t = target(db, type="db")
-    samples(db, [950, 990], mem_percent=400, disk_percent=100, details_json={"active_connections": 400, "cache_hit_ratio": 99.9})
+    samples(db, [950, 990], mem_percent=400, disk_percent=100, details_json={"connections_current": 400, "cache_hit_ratio": 99.9})
     report = get_target_utilization_report("a", 24, db)
     assert report["cpu"] is None and report["saturation"]["total_spikes"] == 0 and report["verdict_level"] == "database"
     assert report["database"]["connections"]["max"] == 400
     text = pdf_text(build_utilization_report, t, report)
     assert "990" not in text and "CRITICAL" not in text
+
+
+def test_the_figures_that_the_database_checks_send(db):  # noqa: F811
+    """Uses the names of the checkers themselves, so that a new name cannot leave the report empty."""
+    target(db, type="mongodb")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    for minute, operations in ((3, 1000), (2, 1600), (1, 60), (0, 660)):       # restarted before the third
+        db.add(SystemMetrics(target_id="a", checked_at=now - datetime.timedelta(minutes=minute),
+                             details_json={"connections_current": 7, "ops_total": operations}))
+    db.commit()
+    figures = get_target_utilization_report("a", 24, db)["database"]
+    assert figures["connections"]["avg"] == 7
+    assert figures["ops_per_sec"]["samples"] == 2 and figures["ops_per_sec"]["max"] == 10
+    for name in ("db_check", "mongodb", "redis_check"):
+        assert '"connections_current"' in open(f"app/checkers/{name}.py").read()
 
 
 def test_partitions_without_a_used_size(db):  # noqa: F811

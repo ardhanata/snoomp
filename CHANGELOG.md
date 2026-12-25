@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **Names of HCP tenants and buckets** are examined before Snoomp uses them. A viewer could send a request with the HCP account to another address of the HCP management API.
 - **An account change needs the current password.** An open screen is no longer enough to change the password or the reset address.
 - **Open pages close** within a minute when the account is disabled, its role changes or its sign-in expires. Before, they continued to receive data. A token of a deleted user no longer works for a new user with the same name.
 - **Credentials of monitored systems are encrypted in the database** (AES-256-GCM): passwords, private keys, communities, connection strings, HTTP headers, HCP passwords and webhooks. The master key is a file outside the database and the backups. A value that is copied to another monitor does not open. See "Encryption of credentials" in the README for the first deployment, a rollback and the change of keys.
@@ -15,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Password reset links** are stored as a hash.
 
 ### Added
+- **Snoomp names the probable cause of a problem** and gives the evidence: the error in plain words, the other checks of the same server, the monitors that failed at the same time, and the CPU, memory and disk just before. It shows on the Cockpit, the Incidents page, the Executive summary, monitor pages and PDF reports. In the window to set a cause it is filled in, and a person confirms or corrects it.
 - **90 days** in the Executive summary and its PDF.
 - **Users** (Preferences, Users): administrators add people, change roles, stop access and set a temporary password, which the person must replace at the next sign-in. At least one administrator always stays.
 - **Change log** (Preferences, Change log): who changed what, when and from which address, with the old and new values, and all sign-ins. Secrets are named but never shown. It has a search, filters and a CSV download, and keeps entries for one year.
@@ -26,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP monitors:** the request timeout is a field in the form.
 
 ### Fixed
+- **The page of a monitor follows each change.** After Pause or Edit it kept the old state, so a second edit could write old values back.
+- **An old failure no longer confirms a new one.** After a pause, maintenance or a stop of Snoomp, the count of failed checks starts again. An incident could begin days too early.
+- **Utilization reports of databases** had no connections, and MongoDB had no operations.
+- **Push monitors** show their CPU, memory and disk on their own page.
+- **Buttons that the server refuses** are not shown: viewers do not see the actions of HCP, and only administrators see Backup & Restore, the changes of tags and the setup of notification channels.
 - **HTTP monitors show the certificate** with its name, issuer and end date, also when an `http` address redirects to `https`. The daily warning before a certificate expires now includes these monitors.
 - **The time of each step** comes from the request itself. A second connection was measured before, so the server got the time of the connection too and the steps did not add up to the total. Response times are some 20 ms lower, because they no longer contain the preparation inside Snoomp. Steps that were not measured are no longer estimated.
 - **The Incidents page stopped with an error** when another period was selected.

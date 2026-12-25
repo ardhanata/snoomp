@@ -446,7 +446,13 @@ function App() {
 
   // ── Dashboard ──
   const [monitors, setMonitors] = useState<any[]>([]);
-  const [selectedMonitor, setSelectedMonitor] = useState<any>(null);
+  const [selection, setSelectedMonitor] = useState<any>(null);
+  // Read from the list, so that the page of a monitor follows each change of it.
+  const selectedMonitor = useMemo(() => {
+    if (!selection || !monitors.length) return selection;
+    const current = monitors.find(m => m.id === selection.id);
+    return current ? withMaintenance(current) : null;
+  }, [selection, monitors]);
   const selectedMonitorRef = useRef<any>(null);
   useEffect(() => {
     selectedMonitorRef.current = selectedMonitor;
@@ -721,11 +727,6 @@ function App() {
           checks: b.checks,
           uptimePct: b.uptime_pct,
           avgLatency: b.avg_latency,
-        })),
-        downtimeLogs: (d.outages ?? []).map((o: any) => ({
-          started: new Date(o.started),
-          ended: o.ended ? new Date(o.ended) : null,
-          error: o.error,
         })),
       });
     } catch {
@@ -1076,28 +1077,6 @@ function App() {
           return changed ? next : prev;
         });
 
-        setSelectedMonitor((prev: any) => {
-          if (!prev) return prev;
-          const ups = batch.get(prev.id);
-          if (!ups || ups.length === 0) return prev;
-          const last = ups[ups.length - 1];
-          if (
-            prev.status === last.status &&
-            prev.response_time_ms === last.response_time_ms &&
-            prev.error === last.error &&
-            prev.metrics === last.metrics
-          ) {
-            return prev;
-          }
-          return {
-            ...prev,
-            status: last.status ?? prev.status,
-            response_time_ms: last.response_time_ms ?? prev.response_time_ms,
-            error: last.error ?? prev.error,
-            metrics: last.metrics ?? prev.metrics,
-          };
-        });
-
         // Live-update heartbeats and metricsHistory for active monitor without manual page refresh
         const currentSel = selectedMonitorRef.current;
         if (currentSel?.id) {
@@ -1310,7 +1289,7 @@ function App() {
       const method = editingMonitor ? 'PUT' : 'POST';
       const url = editingMonitor ? `${API_URL}/api/targets/${encodeURIComponent(editingMonitor.id)}` : `${API_URL}/api/targets`;
       const res = await fetch(url, { method, headers: h, body: JSON.stringify(data) });
-      if (res.ok) { setIsModalOpen(false); setEditingMonitor(null); fetchStats(); }
+      if (res.ok) { setIsModalOpen(false); setEditingMonitor(null); fetchMonitorsDirectly(); fetchStats(); }
       else { await handleApiResponseError(res, 'The monitor is not saved.'); }
     } catch { showToast('The monitor is not saved.', 'error'); }
   };
@@ -1320,9 +1299,9 @@ function App() {
       const h = { 'Content-Type': 'application/json', ...authHeaders() };
       const p = { name: m.name, type: m.type, host: m.host, port: m.port, path: m.path, check_interval: m.check_interval, enabled: !m.enabled, tags: m.tags, config_json: m.config_json };
       const res = await fetch(`${API_URL}/api/targets/${encodeURIComponent(m.id)}`, { method: 'PUT', headers: h, body: JSON.stringify(p) });
-      if (res.ok) fetchStats();
-      else if (res.status === 401) handleLogout();
-    } catch { }
+      if (res.ok) { fetchMonitorsDirectly(); fetchStats(); }
+      else await handleApiResponseError(res, 'The monitor is not saved.');
+    } catch { showToast('The monitor is not saved.', 'error'); }
   };
 
   const onPagesText = (ids: string[]) => {
@@ -2866,7 +2845,7 @@ function App() {
 
             ) : view === 'hcp' ? (
               <React.Suspense fallback={<ChartSkeleton height={360} />}>
-                <HcpStorageDashboard token={token} apiUrl={API_URL} onToast={showToast} />
+                <HcpStorageDashboard canEdit={role === 'admin' || role === 'editor'} token={token} apiUrl={API_URL} onToast={showToast} />
               </React.Suspense>
             ) : sm ? (
               <div className="anim-fade-in">
@@ -3784,6 +3763,7 @@ curl -X POST -H "Content-Type: application/json" \\
           isOpen={isModalOpen}
           onClose={() => { setIsModalOpen(false); setEditingMonitor(null); }}
           onSave={handleSaveMonitor}
+          canManageChannels={role === 'admin'}
           editingMonitor={editingMonitor}
           globalThresholds={instanceSettings.thresholds}
           defaults={instanceSettings.defaults}

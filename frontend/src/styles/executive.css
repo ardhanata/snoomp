@@ -65,3 +65,5 @@ button.exec-card:hover { background: var(--panel2); border-color: var(--border-h
   .exec-count { padding-left: 0; border-left: 0; }
   .exec-result { margin-left: 0; }
 }
+
+.fleet-name small.exec-cause { white-space: normal; overflow: visible; overflow-wrap: anywhere; }

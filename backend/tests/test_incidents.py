@@ -6,6 +6,7 @@ import pytest
 import worker.tasks as tasks
 from app.models.heartbeat import Heartbeat
 from app.models.incident import Incident
+from app.models.maintenance import Maintenance, MaintenanceTarget
 from app.models.target import Target
 from app.services import incidents
 from tests.test_push_monitors import _check, _latest, _push, _target, db  # noqa: F401 — fixture
@@ -68,3 +69,45 @@ def test_push_and_worker_use_it(db):  # noqa: F811
     assert not _check(db, silent).called
     assert _check(db, silent).call_args[0][1:3] == ("up", "down")
     assert tasks.incidents is incidents
+
+
+def fail_after(db, gap, **window):  # noqa: F811
+    """Two failures, `gap` without checks, then one more. Returns the target and the time of the last one."""
+    now = datetime.datetime.utcnow()
+    target = Target(id="t", name="t", type="ping", host="h", tags=[], check_interval=60)
+    db.add(target)
+    if window:
+        m = Maintenance(reason="Patch", starts_at=now - window["start"], ends_at=now - window["end"], created_by="x")
+        db.add(m)
+        db.flush()
+        db.add(MaintenanceTarget(maintenance_id=m.id, target_id="t"))
+    for age in (gap + datetime.timedelta(minutes=1), gap, datetime.timedelta(0)):
+        db.add(Heartbeat(target_id="t", status=D, checked_at=now - age))
+    db.commit()
+    return target, now
+
+
+def test_a_failure_before_a_pause_does_not_confirm_one_after_it(db):  # noqa: F811
+    target, _ = fail_after(db, datetime.timedelta(days=3))
+    assert incidents.record_transition(db, target, D, 2) is None
+    assert db.query(Incident).count() == 0
+
+
+def test_a_short_maintenance_starts_the_count_again(db):  # noqa: F811
+    minutes = lambda n: datetime.timedelta(minutes=n)  # noqa: E731
+    target, now = fail_after(db, minutes(10), start=minutes(9), end=minutes(1))
+    assert incidents.record_transition(db, target, D, 1) is None
+    db.add(Heartbeat(target_id="t", status=D, checked_at=now + minutes(1)))
+    db.commit()
+    assert incidents.record_transition(db, target, D, 1)
+    db.commit()
+    assert db.query(Incident).one().started_at == now
+
+
+def test_slow_monitors_still_count(db):  # noqa: F811
+    target = Target(id="t", name="t", type="ping", host="h", tags=[], check_interval=3600)
+    db.add(target)
+    now = datetime.datetime.utcnow()
+    db.add_all(Heartbeat(target_id="t", status=D, checked_at=now - datetime.timedelta(hours=h)) for h in (2, 1, 0))
+    db.commit()
+    assert incidents.record_transition(db, target, D, 2)
