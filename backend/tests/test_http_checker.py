@@ -59,7 +59,16 @@ async def test_the_steps_add_up_to_the_response_time():
     timing = result.details["timing"]
     assert result.status == "up" and "certificate" not in result.details and timing["tls_ms"] == 0
     assert sum(timing[k] for k in ("dns_ms", "tcp_ms", "tls_ms", "ttfb_ms", "transfer_ms")) == pytest.approx(result.response_time_ms, abs=0.5)
-    assert timing["bottleneck"] == "Server" and timing["ttfb_ms"] >= 150
+    assert timing["ttfb_ms"] >= 150
+
+
+def test_the_slowest_step_is_the_bottleneck():
+    # Fixed times: a pause of the test process can make any real step the slowest.
+    steps = http._Steps()
+    steps.dns, steps.tcp, steps.tls = 5.0, 10.0, 20.0
+    slow_server, slow_download = http._timing(steps, 200.0, 210.0), http._timing(steps, 40.0, 100.0)
+    assert (slow_server["bottleneck"], slow_server["ttfb_ms"], slow_server["bottleneck_pct"]) == ("Server", 165.0, 78.6)
+    assert (slow_download["bottleneck"], slow_download["transfer_ms"]) == ("Download", 60.0)
 
 
 @pytest.mark.asyncio
