@@ -1,5 +1,5 @@
 import { AxeBuilder } from '@axe-core/playwright';
-import { test as base, expect, request, type APIRequestContext, type Page } from '@playwright/test';
+import { test as base, expect, request, type APIRequestContext, type Page, type Request } from '@playwright/test';
 
 export const ADMIN = { username: 'admin', password: process.env.UI_TEST_PASSWORD ?? '' };
 export const VIEWER = { username: 'ui-viewer', password: 'Ui-viewer-2' };
@@ -39,6 +39,24 @@ export async function monitorId(api: APIRequestContext, name: string): Promise<s
   return found.id;
 }
 
+/** Requests to Snoomp that have no answer yet. */
+const waiting = new WeakMap<Page, Set<Request>>();
+
+function watchRequests(page: Page): void {
+  const open = new Set<Request>();
+  waiting.set(page, open);
+  page.on('request', r => { if (r.url().includes('/api/')) open.add(r); });
+  page.on('requestfinished', r => open.delete(r));
+  page.on('requestfailed', r => open.delete(r));
+}
+
+/** Playwright's "networkidle" is true for good after the first time, also when a click starts a new request. */
+async function settle(page: Page): Promise<void> {
+  await page.waitForLoadState('networkidle');
+  let quiet = 0;
+  await expect.poll(() => { quiet = waiting.get(page)?.size ? 0 : quiet + 1; return quiet; }, { intervals: [100] }).toBeGreaterThan(3);
+}
+
 /** Each test fails on an error in the page or a server error, also when the page still looks correct. */
 export const test = base.extend<{ admin: APIRequestContext; noErrors: void }>({
   admin: async ({ baseURL }, use) => {
@@ -47,6 +65,7 @@ export const test = base.extend<{ admin: APIRequestContext; noErrors: void }>({
     await api.dispose();
   },
   noErrors: [async ({ page }, use) => {
+    watchRequests(page);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(String(error)));
     page.on('console', message => {
@@ -69,7 +88,8 @@ export async function open(page: Page, path: string, ready: string): Promise<voi
 
 /** No accessibility faults, and nothing wider than the screen. */
 export async function examine(page: Page): Promise<void> {
-  await page.waitForLoadState('networkidle').catch(() => undefined);
+  // A button that becomes active during the check is seen with the faint colour of a disabled one.
+  await settle(page);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).slice(0, 3).join(' | ')}`)).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

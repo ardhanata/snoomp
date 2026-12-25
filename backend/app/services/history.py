@@ -5,7 +5,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from sqlalchemy import Integer, and_, case, cast, delete, func, insert, literal, not_, select
+from sqlalchemy import Integer, and_, case, cast, delete, func, insert, literal, not_, select, text
 from sqlalchemy.orm import Session
 
 from app.models.heartbeat import Heartbeat
@@ -84,11 +84,18 @@ def update_hours(db: Session, now: Optional[datetime.datetime] = None) -> int:
     return written
 
 
+#: Advisory lock key serializing hourly rollup writes across PostgreSQL workers.
+_COUNT_HOURS_LOCK_ID = 7_369_100_001
+
+
 def _count_hours(db: Session, start: datetime.datetime, now: datetime.datetime) -> int:
     start = start.replace(minute=0, second=0, microsecond=0)
+    is_postgres = getattr(db.get_bind().dialect, "name", None) == "postgresql"
     written = 0
     while start <= now:
         end = start + datetime.timedelta(days=1)
+        if is_postgres:
+            db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _COUNT_HOURS_LOCK_ID})
         bucket = _bucket(db, Heartbeat.checked_at, start, 3600).label("bucket")
         rows = db.execute(
             select(Heartbeat.target_id, bucket, *_heartbeat_columns(maintenance.windows(db, start, end)))
@@ -254,26 +261,46 @@ def problems(
 
 # -- cache -----------------------------------------------------------------------------------
 _cache: Dict[Any, Tuple[float, Any]] = {}
-_locks: Dict[Any, threading.Lock] = {}
+_locks: Dict[Any, Tuple[threading.Lock, int]] = {}
 _guard = threading.Lock()
+_generation = 0
 
 
 def clear_cache() -> None:
     """After a change that the pages must show at once."""
+    global _generation
     with _guard:
+        _generation += 1
         _cache.clear()
 
 
 def cached(key: Any, seconds: float, load: Callable[[], Any]) -> Any:
     """Many open pages ask for the same history; one of them reads it and the others wait."""
     with _guard:
-        for old in [k for k, (until, _) in list(_cache.items()) if until < time.monotonic()]:
+        now = time.monotonic()
+        for old in [k for k, (until, _) in list(_cache.items()) if until < now]:
             _cache.pop(old, None)
-        lock = _locks.setdefault(key, threading.Lock())
-    with lock:
-        hit = _cache.get(key)
-        if hit and hit[0] >= time.monotonic():
-            return hit[1]
-        value = load()
-        _cache[key] = (time.monotonic() + seconds, value)
-        return value
+        for old_key, (_, waiters) in list(_locks.items()):
+            if old_key != key and old_key not in _cache and waiters == 0:
+                _locks.pop(old_key, None)
+        lock, waiters = _locks.get(key) or (threading.Lock(), 0)
+        _locks[key] = (lock, waiters + 1)
+    try:
+        with lock:
+            with _guard:
+                hit = _cache.get(key)
+                if hit and hit[0] >= time.monotonic():
+                    return hit[1]
+                gen = _generation
+            value = load()
+            with _guard:
+                if _generation == gen:
+                    _cache[key] = (time.monotonic() + seconds, value)
+            return value
+    finally:
+        with _guard:
+            cur_lock, waiters = _locks.get(key, (lock, 1))
+            if waiters <= 1 and key not in _cache and cur_lock is lock:
+                _locks.pop(key, None)
+            elif cur_lock is lock:
+                _locks[key] = (lock, waiters - 1)

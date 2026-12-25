@@ -603,8 +603,7 @@ class _Doc(BaseDocTemplate):
         canv.line(MARGIN_X, MARGIN_BOT - 5 * mm, PAGE_W - MARGIN_X, MARGIN_BOT - 5 * mm)
         canv.setFont(FONT, 7)
         canv.setFillColor(MUTED)
-        canv.drawString(MARGIN_X, MARGIN_BOT - 9 * mm,
-                        "Snoomp Enterprise · Health & Resource Monitor")
+        canv.drawString(MARGIN_X, MARGIN_BOT - 9 * mm, "Snoomp")
         canv.drawRightString(PAGE_W - MARGIN_X, MARGIN_BOT - 9 * mm,
                              f"Page {doc.page} of {getattr(doc, '_total_pages', doc.page)}")
         canv.restoreState()
@@ -681,11 +680,11 @@ def _kpis(items: List[tuple]) -> Table:
     cells = []
     for label, value, sub, col in items:
         cells.append([
-            Paragraph(label.upper(), _style("k", 6.6, 9, MUTED, FONT_B, tracking=0.7)),
+            Paragraph(escape(str(label).upper()), _style("k", 6.6, 9, MUTED, FONT_B, tracking=0.7)),
             Spacer(1, 3),
-            Paragraph(value, _style("v", 15, 17, col or INK, FONT_B)),
+            Paragraph(escape(str(value)), _style("v", 15, 17, col or INK, FONT_B)),
             Spacer(1, 1.5),
-            Paragraph(sub or "", S_SMALL),
+            Paragraph(escape(str(sub or "")), S_SMALL),
         ])
     w = CONTENT_W / len(cells)
     t = Table([cells], colWidths=[w] * len(cells))
@@ -775,7 +774,7 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
 
     if uptime is None:
         story += [Paragraph(
-            "No checks that count in this period: Snoomp did not check this monitor, or it was in planned maintenance.", S_BODY)]
+            "No qualifying checks in this period: Snoomp did not check this monitor, or it was in planned maintenance.", S_BODY)]
         return _render(story, "Availability Report", getattr(target, "name", "Monitor"))
     since = _parse(report.get("data_since"))
     if since:
@@ -804,7 +803,7 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
             Spacer(1, 4),
             Paragraph(
                 "Each stripe is one interval, coloured by its availability. "
-                "Pale stripes have no checks that count: no data, or planned maintenance."
+                "Pale stripes have no qualifying checks: no data, or planned maintenance."
                 + (f" {report['maintenance_checks']} checks in planned maintenance do not count."
                    if report.get("maintenance_checks") else ""),
                 S_SMALL),
@@ -896,7 +895,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
     if not has_metrics:
         story += [
             Spacer(1, 10),
-            Paragraph("No system resource telemetry has been recorded for this monitor.", S_BODY),
+            Paragraph("Snoomp has not recorded any system resource telemetry for this monitor.", S_BODY),
             Spacer(1, 4),
             Paragraph(
                 escape(
@@ -1280,12 +1279,27 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
     buckets = (sla_trend or {}).get("buckets") or []
     observed = [b for b in buckets if b.get("uptime_pct") is not None]
     period_avg = sum(b["uptime_pct"] for b in observed) / len(observed) if observed else None
-    mttr = ((sla_trend or {}).get("mttr") or {}).get("minutes")
+    if outages is not None:
+        mttr = outages.get("mean_minutes")
+        resolved = outages.get("resolved_count")
+        total_outages = outages.get("count", 0)
+        if resolved is None:
+            longest_list = outages.get("longest") or []
+            if total_outages == len(longest_list):
+                resolved = sum(1 for o in longest_list if not o.get("open"))
+        if resolved is not None:
+            mttr_sub = f"{resolved} resolved" if resolved else "No resolved outages"
+        else:
+            mttr_sub = f"{total_outages} outages"
+    else:
+        trend_mttr = (sla_trend or {}).get("mttr") or {}
+        mttr = trend_mttr.get("minutes")
+        mttr_sub = f"{trend_mttr.get('sample_size', 0)} incidents"
 
     story: List = []
     story += _masthead(
         "Executive Summary", "Service Availability",
-        f"{len(mons)} monitored endpoints across {len(domains)} systems",
+        f"{len(mons)} monitors across {len(domains)} systems",
         [
             f"{(sla_trend or {}).get('covered_months', 0)} of {(sla_trend or {}).get('months', 6)} months recorded",
             f"Generated {_now():%d %b %Y, %H:%M} WIB",
@@ -1300,10 +1314,10 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
          f"{len(observed)} months with data" if observed else "No recorded history",
          None if period_avg is None else (GREEN if period_avg >= sla_target else AMBER)),
         ("Mean time to recovery", f"{fmt_num(mttr)} min" if mttr is not None else "—",
-         f"{((sla_trend or {}).get('mttr') or {}).get('sample_size', 0)} incidents", None),
+         mttr_sub, None),
         ("Impaired now", fmt_num(down + warn), f"{down} down · {warn} above a limit",
          RED if down else (AMBER if warn else None)),
-        ("Systems", fmt_num(len(domains)), f"{len(mons)} endpoints", None),
+        ("Systems", fmt_num(len(domains)), f"{len(mons)} monitors", None),
     ]), Spacer(1, 14)]
 
     story += _section("Fleet composition")

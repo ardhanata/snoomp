@@ -1,11 +1,5 @@
-/**
- * Client for /api/settings.
- *
- * These are instance-wide, not per-browser: two operators looking at the same
- * fleet must see the same SLA colouring. localStorage is still used, but only
- * as a first-paint cache so badges do not flicker while the request is in
- * flight — the server response always wins.
- */
+// Instance-wide /api/settings client. localStorage caches for first paint only;
+// server responses always win.
 
 export const REDACTED = '••••••••';
 
@@ -16,8 +10,7 @@ export interface SlaSettings {
 }
 
 export interface ThresholdSettings {
-  /* Index signature so the whole block can be handed to components that read
-     thresholds by key (the per-monitor override form does exactly that). */
+  // Index signature supports dynamic key lookup in threshold override forms.
   [key: string]: number | null;
   cpu_warn: number | null;
   cpu_crit: number | null;
@@ -80,13 +73,7 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
 
 const CACHE_KEY = 'snoomp_settings_cache_v1';
 
-/**
- * Parse a number from a text input without assuming the user's decimal mark.
- *
- * `parseFloat('99,9')` returns 99 — it stops at the comma. Users on a comma-
- * decimal locale were silently storing a different value from the one on
- * screen, which is how an SLA target of 99.9 became 99.
- */
+// Accepts dot or comma decimals so comma-decimal locales are not truncated.
 export function parseDecimal(raw: string): number | null {
   const normalised = (raw ?? '').trim().replace(',', '.');
   if (normalised === '') return null;
@@ -132,9 +119,7 @@ async function request<T>(apiUrl: string, token: string | null, path: string, in
     },
   });
   if (!res.ok) {
-    // FastAPI puts the useful message in `detail`; surface it rather than a
-    // bare status code, because these are almost always validation failures
-    // the user can act on.
+    // Surface FastAPI's validation message in detail rather than a bare status code.
     let detail = `Request failed (${res.status})`;
     try {
       const body = await res.json();
@@ -152,7 +137,7 @@ export async function fetchSettings(apiUrl: string, token: string | null): Promi
   return data;
 }
 
-/** Partial update — send only the sections that changed. */
+/** Partial update: send only changed sections. */
 export async function saveSettings(
   apiUrl: string,
   token: string | null,

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.database import get_db
 from app.auth.security import require_admin, require_viewer
 from app.models.notification import Notification
@@ -14,6 +15,7 @@ from app.services.notification_service import (
     validate_apprise_uris,
     get_apprise_service_catalog,
 )
+from app.websockets import publish_update
 
 logger = logging.getLogger(__name__)
 
@@ -92,18 +94,25 @@ def create_notification(
     db.flush()
 
     # Apply new notification channel to all existing targets if requested
+    modified = []
     if payload.apply_existing:
         targets = db.query(Target).all()
-        for t in targets:
-            cfg = dict(t.config_json or {})
-            notif_ids = list(cfg.get("notification_ids") or [])
-            if notif.id not in notif_ids:
-                notif_ids.append(notif.id)
-                cfg["notification_ids"] = notif_ids
-                t.config_json = cfg
+        to_update = [t for t in targets if notif.id not in (t.config_json or {}).get("notification_ids", [])]
+        if to_update:
+            with audit.summary(db, "changed", "Notification channel", notif.name, object_id=notif.id) as changes:
+                for t in to_update:
+                    cfg = dict(t.config_json or {})
+                    notif_ids = list(cfg.get("notification_ids") or [])
+                    notif_ids.append(notif.id)
+                    cfg["notification_ids"] = notif_ids
+                    t.config_json = cfg
+                    modified.append(t.name)
+                changes.append(audit.fact("Applied to", modified))
 
     db.commit()
     db.refresh(notif)
+    if modified:
+        publish_update({"type": "reload"})
     logger.info("Notification channel '%s' (%s) created by %s", notif.name, notif.type, _user.username)
     return notif.to_dict()
 
@@ -136,18 +145,25 @@ def update_notification(
     if payload.config is not None:
         notif.config_json = _merge_config(notif.config_json, payload.config)
 
+    modified = []
     if payload.apply_existing:
         targets = db.query(Target).all()
-        for t in targets:
-            cfg = dict(t.config_json or {})
-            notif_ids = list(cfg.get("notification_ids") or [])
-            if notif.id not in notif_ids:
-                notif_ids.append(notif.id)
-                cfg["notification_ids"] = notif_ids
-                t.config_json = cfg
+        to_update = [t for t in targets if notif.id not in (t.config_json or {}).get("notification_ids", [])]
+        if to_update:
+            with audit.summary(db, "changed", "Notification channel", notif.name, object_id=notif.id) as changes:
+                for t in to_update:
+                    cfg = dict(t.config_json or {})
+                    notif_ids = list(cfg.get("notification_ids") or [])
+                    notif_ids.append(notif.id)
+                    cfg["notification_ids"] = notif_ids
+                    t.config_json = cfg
+                    modified.append(t.name)
+                changes.append(audit.fact("Applied to", modified))
 
     db.commit()
     db.refresh(notif)
+    if modified:
+        publish_update({"type": "reload"})
     logger.info("Notification channel '%s' updated by %s", notif.name, _user.username)
     return notif.to_dict()
 
@@ -164,16 +180,22 @@ def delete_notification(
         raise HTTPException(status_code=404, detail="Notification channel not found")
 
     # Clean up reference from all targets
+    modified = []
     targets = db.query(Target).all()
-    for t in targets:
-        cfg = dict(t.config_json or {})
-        notif_ids = cfg.get("notification_ids")
-        if notif_ids and notification_id in notif_ids:
-            cfg["notification_ids"] = [nid for nid in notif_ids if nid != notification_id]
-            t.config_json = cfg
+    to_update = [t for t in targets if notification_id in ((t.config_json or {}).get("notification_ids") or [])]
+    if to_update:
+        with audit.summary(db, "changed", "Notification channel", notif.name, object_id=notif.id) as changes:
+            for t in to_update:
+                cfg = dict(t.config_json or {})
+                cfg["notification_ids"] = [nid for nid in cfg.get("notification_ids", []) if nid != notification_id]
+                t.config_json = cfg
+                modified.append(t.name)
+            changes.append(audit.fact("Removed from", modified))
 
     db.delete(notif)
     db.commit()
+    if modified:
+        publish_update({"type": "reload"})
     logger.info("Notification channel '%s' deleted by %s", notif.name, _user.username)
     return None
 

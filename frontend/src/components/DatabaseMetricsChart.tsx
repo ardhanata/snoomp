@@ -5,21 +5,8 @@ import {
   XAxis, YAxis, Tooltip, CartesianGrid,
 } from 'recharts';
 
-/**
- * Engine-specific charts for database monitors.
- *
- * These used to render through the generic CPU / Memory / Disk chart, which
- * required the checkers to squeeze unrelated values into those three fields:
- *
- *     Postgres   disk_percent := cache hit ratio    mem_percent := connections
- *     MongoDB    disk_percent := op counter scaled  mem_percent := connections
- *     Redis      disk_percent := ops/sec scaled     mem_percent := clients
- *
- * The result was a "Disk" line that was really a cache hit ratio, and a
- * "Memory %" axis showing a connection count. Every engine already reports its
- * real values under honest names in `details_json`; this component reads those
- * directly, so nothing is renamed or rescaled on the way to the screen.
- */
+// Reads engine-specific metrics directly from details_json so nothing is renamed
+// or rescaled into generic CPU/Memory/Disk fields.
 
 export type DbEngine = 'db' | 'mongodb' | 'redis';
 
@@ -44,10 +31,7 @@ const C1 = 'var(--chart-1)';
 const C2 = 'var(--chart-2)';
 const C3 = 'var(--chart-3)';
 
-/**
- * What each engine actually exposes. Kept in sync with the `details` dicts in
- * app/checkers/{db_check,mongodb,redis_check}.py.
- */
+// Keep keys in sync with details dicts in app/checkers/{db_check,mongodb,redis_check}.py.
 const PANELS: Record<DbEngine, Panel[]> = {
   db: [
     {
@@ -60,8 +44,7 @@ const PANELS: Record<DbEngine, Panel[]> = {
     {
       title: 'Total Database Size',
       series: [
-        // The checker calls this mem_resident_mb, but the query behind it is
-        // sum(pg_database_size(...)) — it is on-disk size, not resident memory.
+        // mem_resident_mb holds sum(pg_database_size(...)): on-disk size, not resident memory.
         { key: 'mem_resident_mb', label: 'Database size', unit: ' MB', color: C3 },
       ],
     },
@@ -142,13 +125,11 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 'var(--space-4)' }}>
       {panels.map(panel => {
-        // A panel is only worth drawing if at least one of its series has data;
-        // an older Redis or Mongo may not report every field.
+        // Skip panels with no data; older Redis or Mongo versions omit some fields.
         const present = panel.series.filter(s => data.some(row => row[s.key] !== null));
         if (present.length === 0) return null;
 
-        // Mixed units on one axis would be misleading, so a panel gets a fixed
-        // 0–100 axis only when every series in it is a ratio.
+        // Use a fixed 0-100 axis only when every series in the panel is a ratio.
         const allRatios = present.every(s => s.domain);
 
         return (

@@ -8,23 +8,19 @@ def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
     client = None
     limit_ms = int(timeout * 1000)
     try:
-        # Establish connection with serverSelectionTimeoutMS
         client = MongoClient(
             connection_string,
             serverSelectionTimeoutMS=limit_ms,
             connectTimeoutMS=limit_ms,
             socketTimeoutMS=limit_ms,
         )
-        # The ismaster command is cheap and checks server connectivity
+        # ismaster is cheap and checks connectivity.
         status_info = client.admin.command("ismaster")
         elapsed = (time.monotonic() - start) * 1000
         
-        # Get server status details
         server_status = client.admin.command("serverStatus")
         
-        # Extract metrics
         opcounters = server_status.get("opcounters", {})
-        # Sum main operation counts to estimate throughput
         total_ops = (
             opcounters.get("insert", 0) +
             opcounters.get("query", 0) +
@@ -49,10 +45,10 @@ def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
             "connections_available": connections.get("available", 0),
             "mem_resident_mb": mem.get("resident", 0),
             "mem_virtual_mb": mem.get("virtual", 0),
-            # Map database metrics standard CPU/RAM percents
-            "cpu_percent": 0.0, # Simulated
-            "mem_percent": float(max(0, connections.get("current", 0))), # map active connections to mem_percent
-            "disk_percent": float(max(0.0, min(100.0, (total_ops % 1000) / 10.0))) # map ops scale to disk_percent
+            # Legacy generic metric mapping for history storage.
+            "cpu_percent": 0.0,
+            "mem_percent": float(max(0, connections.get("current", 0))),
+            "disk_percent": float(max(0.0, min(100.0, (total_ops % 1000) / 10.0)))
         }
         
         return CheckerResult(

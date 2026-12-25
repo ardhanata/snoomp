@@ -1,13 +1,7 @@
-/* ========================================================
-   SNOOMP — Premium Monitoring Dashboard
-   Every distance and element size is a multiple of 4px. Text keeps
-   its own scale: 12, 14, 16, 20, 28, 44px
-   ======================================================== */
+/* Distances and sizes use multiples of 4px; text scale is 12, 14, 16, 20, 28, 44px. */
 
-/* Design Tokens (Snoomp Redesign - Approved Tokens) */
 :root,
 [data-theme="dark"] {
-  /* Core Palette (Dark Theme - Default) */
   --bg:           #08101d;
   --panel:        #101a2b;
   --panel2:       #17233a;
@@ -29,7 +23,6 @@
   --c2:           #b79cff;
   --c3:           #4fd1c5;
 
-  /* Logo gradient */
   --logo-cyan:    #00d4ff;
   --logo-sky:     #0aa9f7;
   --logo-mid:     #05b4fa;
@@ -42,13 +35,12 @@
   --warn-rgb:     224, 169, 58;
   --overlay-rgb:  255, 255, 255;
 
-  /* Reactive Status Strip Tokens */
   --strip-idle:   #17233a;
   --strip-fill:   #0aa9f7;
   --strip-up:     #4ac26b;
   --strip-down:   #ff6b63;
 
-  /* Backward Compatibility Mappings */
+  /* Legacy aliases */
   --bg-void:        var(--bg);
   --bg-primary:     var(--bg);
   --bg-secondary:   var(--panel);
@@ -89,7 +81,6 @@
   --border-hover: #3a4c70;
   --border-focus: var(--accent);
 
-  /* Typography */
   --font-sans:   'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-header: var(--font-sans);
   --font-mono:   'Noto Sans Mono', monospace;
@@ -101,7 +92,6 @@
   --text-lg: 28px;
   --text-hero: 44px;
 
-  /* Radii */
   --radius-xs: 2px;
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -109,7 +99,6 @@
   --radius-xl: 16px;
   --radius-full: 50%;
 
-  /* Spacing Scale (4, 8, 12, 16, 24, 32px) */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -118,7 +107,6 @@
   --space-6: 32px;
   --sidebar-gutter: var(--space-3);
 
-  /* Transitions */
   --t-fast:   150ms cubic-bezier(0.4, 0, 0.2, 1);
   --t-normal: 250ms cubic-bezier(0.4, 0, 0.2, 1);
   --t-slow:   400ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -136,7 +124,6 @@
   --shadow-glow: none;
   --shadow-card-hover: none;
 
-  /* Layer Scale */
   --z-raised:  1;
   --z-sticky:  10;
   --z-navbar:  100;
@@ -145,7 +132,6 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  /* Core Palette (Light Theme) */
   --bg:           #f4f6fa;
   --panel:        #ffffff;
   --panel2:       #eaf0fa;
@@ -179,13 +165,12 @@
   --warn-rgb:     138, 87, 0;
   --overlay-rgb:  8, 16, 29;
 
-  /* Reactive Status Strip Tokens */
   --strip-idle:   #d5dce8;
   --strip-fill:   #2563eb;
   --strip-up:     #1f9d4c;
   --strip-down:   #d92d20;
 
-  /* Backward Compatibility Mappings */
+  /* Legacy aliases */
   --bg-void:        var(--bg);
   --bg-primary:     var(--bg);
   --bg-secondary:   var(--panel);
@@ -257,7 +242,6 @@ code, pre, .font-mono, .uptime-value, .hw-spec-value, .metric-value, .latency-pi
 h1, h2, h3, h4 { text-wrap: balance; }
 p { text-wrap: pretty; }
 
-/* Reset */
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;
@@ -307,7 +291,6 @@ a, button, input, select {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Scrollbar */
 ::-webkit-scrollbar       { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 100px; }
@@ -315,9 +298,7 @@ a, button, input, select {
 /* Firefox — ::-webkit-* is ignored there, so the thumb needs its own colour. */
 html { scrollbar-color: var(--scrollbar-thumb) transparent; }
 
-/* Input / Select / Textarea */
-/* `width: 100%` deliberately excludes checkboxes and radios — it used to hit
-/* Use comma list inside :not() to avoid runaway specificity (0,1,1 vs 0,3,1) */
+/* Comma list in :not() keeps specificity low (0,1,1 vs 0,3,1) and excludes checkboxes/radios. */
 input:not([type="checkbox"], [type="radio"], [type="file"]),
 select, textarea {
   background: var(--bg-elevated);
@@ -335,9 +316,7 @@ input[type="checkbox"], input[type="radio"] {
   accent-color: var(--accent);
   cursor: pointer;
 }
-/* Same convention as buttons (:focus-visible + outline + offset).
-   `outline` is used rather than a box-shadow ring because a ring drawn with
-   box-shadow is silently overwritten by any inline boxShadow on the element. */
+/* Use outline instead of box-shadow so inline boxShadow cannot overwrite the focus ring. */
 input:focus-visible, select:focus-visible, textarea:focus-visible {
   border-color: var(--accent);
   outline: 2px solid var(--accent);
@@ -381,7 +360,6 @@ select option { background: var(--bg-elevated); color: var(--text-primary); }
 /* The page is a flex item: without these its widest table would push it past the screen. */
 .hcp-dashboard { width: 100%; min-width: 0; }
 
-/* Buttons */
 button.btn-primary, button.primary, button[type="submit"] {
   background: var(--accent);
   border: none;
@@ -487,7 +465,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   pointer-events: none;
 }
 
-/* Hover & Active Interactions */
 .icon-btn:hover:not(:disabled) {
   background: var(--ib-bg-hover, var(--surface-hover));
   border-color: var(--ib-border-hover, var(--border-hover));
@@ -513,7 +490,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   box-shadow: none !important;
 }
 
-/* Sizes */
 .icon-btn--sm {
   width: 28px;
   height: 28px;
@@ -532,8 +508,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   border-radius: var(--radius-sm);
 }
 
-/* Semantic Two-Tone Color Variants */
-/* Accent (Blue) — Immediate check, edit, active tabs */
 .icon-btn--accent {
   --ib-color: var(--accent-text);
   --ib-color-hover: var(--accent);
@@ -544,7 +518,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-glow: var(--accent-glow);
 }
 
-/* Success (Emerald) — Copied, verified, running/power on */
 .icon-btn--success {
   --ib-color: var(--color-up);
   --ib-color-hover: var(--color-up);
@@ -555,7 +528,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-glow: var(--color-up-glow);
 }
 
-/* Danger (Ruby Red) — Delete, cancel, close */
 .icon-btn--danger {
   --ib-color: var(--color-down);
   --ib-color-hover: var(--color-down);
@@ -566,7 +538,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-glow: var(--color-down-glow);
 }
 
-/* Warning (Amber) — Metric utilization reports, alerts */
 .icon-btn--warning {
   --ib-color: var(--color-warning);
   --ib-color-hover: var(--color-warning);
@@ -577,7 +548,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-glow: var(--color-warning-glow);
 }
 
-/* Purple (Violet) — Availability reports, telemetry */
 .icon-btn--purple {
   --ib-color: var(--chart-1);
   --ib-color-hover: var(--chart-1);
@@ -588,7 +558,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-glow: rgba(139, 92, 246, 0.25);
 }
 
-/* Cyan (Teal) — Share, external link, copy */
 .icon-btn--cyan {
   --ib-color: var(--chart-2);
   --ib-color-hover: var(--chart-2);
@@ -599,7 +568,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-glow: rgba(6, 182, 212, 0.25);
 }
 
-/* Neutral (Steel/Slate) — Close, secondary menu, neutral actions */
 .icon-btn--neutral {
   --ib-color: var(--text-secondary);
   --ib-color-hover: var(--text-primary);
@@ -616,7 +584,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   color: var(--ib-color, var(--accent));
 }
 
-/* Light Mode Fine-Tuning */
 [data-theme="light"] .icon-btn--accent {
   --ib-bg: rgba(var(--accent-rgb), 0.08);
   --ib-bg-hover: rgba(var(--accent-rgb), 0.15);
@@ -666,9 +633,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   --ib-border-hover: rgba(0, 0, 0, 0.24);
 }
 
-/* App Layout */
-
-/* Sidebar */
 .sidebar {
   width: var(--sidebar-width);
   padding-top: 16px;
@@ -690,9 +654,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
    desktop, and `visibility` (not just opacity) so it can never eat clicks. */
 .sidebar-scrim { display: none; pointer-events: none; }
 
-/* Sidebar as Off-Canvas Drawer:
-   Below this width a 280px fixed column would take ~75% of the viewport, so
-   the sidebar leaves the flow entirely and the main panel goes full width. */
+/* Below 900px a 280px fixed column moves off-canvas so main content fills the viewport. */
 @media (max-width: 900px) {
   .sidebar-drawer-toggle {
     display: inline-flex;
@@ -725,8 +687,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
     height: auto;
     z-index: var(--z-popover);
     width: min(320px, 85vw);
-    /* Off-canvas by default. transform (not `left`) so the slide runs on the
-       compositor; the global reduced-motion block flattens the duration. */
+    /* transform runs on the compositor; reduced-motion flattens the duration. */
     transform: translateX(-100%);
     transition: transform var(--t-normal);
     box-shadow: var(--shadow-lg);
@@ -749,10 +710,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   }
   .sidebar-scrim.is-open { opacity: 1; visibility: visible; pointer-events: auto; }
 
-  /* Reclaim the horizontal space the sidebar used to occupy. */
   .main-content { width: 100%; }
 
-  /* Detail header stacks rather than squeezing the action row. */
   .monitor-detail-header {
     flex-direction: column;
     align-items: stretch;
@@ -768,12 +727,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
     min-height: 36px;
   }
 
-  /* Wide fixed grids collapse to a single column. */
   .metrics-grid,
   .stats-summary-grid { grid-template-columns: repeat(2, 1fr); }
 }
 
-/* KPI summary strip */
 .stats-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -825,7 +782,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
 .stat-val.warn { color: var(--color-warning); }
 .stat-val.total{ color: var(--accent-text); }
 
-/* Search */
 .sidebar-search {
   padding: var(--space-2) var(--sidebar-gutter) 0;
 }
@@ -852,7 +808,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   pointer-events: none;
 }
 
-/* Monitor list */
 .sidebar-list {
   flex: 1;
   overflow-y: auto;
@@ -863,7 +818,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
 }
 
-/* Pulsing status dot */
 .status-dot {
   width: 8px;
   height: 8px;
@@ -871,12 +825,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   flex-shrink: 0;
   position: relative;
 }
-/* The ripple is reserved for states that need attention.
- *
- * It used to run `infinite` on every dot regardless of status — with 52
- * monitors in the sidebar that is 52 permanent animations, and a pulse that
- * every row shares communicates nothing. Only down/critical/warning pulse now;
- * healthy dots are static. */
+/* Pulse only states needing attention; healthy dots stay static to avoid 50+ animations. */
 .status-dot::after {
   content: '';
   position: absolute;
@@ -918,7 +867,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   flex: 1;
 }
 
-/* Main Content */
 .main-content {
   flex: 1;
   background: var(--bg);
@@ -930,7 +878,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Detail Header */
 .monitor-detail-header {
   padding: 20px 28px;
   border-bottom: 1px solid var(--border);
@@ -1071,7 +1018,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   margin-top: 4px;
 }
 
-/* Tag badges */
 .tag-container { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
 .tag-badge {
   font-size: 12px;
@@ -1084,7 +1030,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   letter-spacing: 0.3px;
 }
 
-/* Detail Sections */
 .detail-section {
   padding: 20px 28px;
   border-bottom: 1px solid var(--border);
@@ -1100,7 +1045,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   align-items: center;
 }
 
-/* Heartbeat Timeline (60 Checks Full Width Strip) */
 .heartbeat-timeline {
   display: flex;
   gap: 4px;
@@ -1130,7 +1074,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   color: var(--muted);
 }
 
-/* Metrics Grid — Radial gauges */
 .metrics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
@@ -1156,7 +1099,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   transform: translateY(-2px);
 }
 
-/* Colored top accent line — only on status variants */
 .metric-card.status-warning::before,
 .metric-card.status-critical::before,
 .metric-card.status-good::before {
@@ -1178,7 +1120,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   margin-bottom: 12px;
 }
 
-/* Radial gauge */
 .radial-container {
   position: relative;
   width: 100px;
@@ -1223,7 +1164,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   letter-spacing: 0.2px;
 }
 
-/* Hardware spec strip */
 .hw-spec-strip {
   display: flex;
   gap: 0;
@@ -1253,7 +1193,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   color: var(--text-primary);
 }
 
-/* Uptime card */
 .uptime-card {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1285,7 +1224,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   text-align: center;
 }
 
-/* Latency indicator */
 .latency-pill {
   font-size: 12px;
   font-family: var(--font-mono);
@@ -1296,7 +1234,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   color: var(--text-secondary);
 }
 
-/* Chart section */
 .chart-section {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -1322,7 +1259,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   flex-shrink: 0;
 }
 
-/* Empty state */
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -1356,7 +1292,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   max-width: 280px;
 }
 
-/* Error alert */
 .error-alert {
   border: 1px solid rgba(var(--down-rgb), 0.25);
   background: rgba(var(--down-rgb), 0.05);
@@ -1371,9 +1306,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   color: var(--color-down);
   margin-bottom: 8px;
 }
-/* Backend error strings are unbounded — clamp to 4 lines, full text stays
-   available via the element title. `overflow-wrap: anywhere` breaks long URLs
-   without shredding ordinary words the way `word-break: break-all` does. */
+/* Clamp unbounded backend error strings; overflow-wrap breaks URLs without splitting words. */
 .error-alert-msg {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -1385,7 +1318,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   overflow: hidden;
 }
 
-/* Push docs card */
 .push-info-card {
   border: 1px solid rgba(var(--accent-rgb), 0.2);
   background: rgba(var(--accent-rgb), 0.04);
@@ -1416,7 +1348,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   overflow-x: auto;
 }
 
-/* Modal */
 dialog.modal-content {
   margin: auto;
   overscroll-behavior: contain;
@@ -1479,7 +1410,6 @@ dialog::backdrop {
   border-top: 1px solid var(--border);
 }
 
-/* Animations */
 /* opacity/transform only — animating box-shadow repaints every frame. */
 @keyframes pulse-up {
   0%, 100% { opacity: 1; }
@@ -1511,9 +1441,6 @@ dialog::backdrop {
 .anim-fade-in > *:nth-child(n+7) { animation-delay: 300ms; }
 
 
-/* ========================================================
-   Sign-in Screen (Redesign: Calm, Left-Aligned, Reactive Strip)
-   ======================================================== */
 .signin-screen {
   min-height: 100dvh;
   display: flex;
@@ -1718,7 +1645,6 @@ dialog::backdrop {
   margin-top: 4px;
 }
 
-/* 60-Block Reactive Strip */
 .signin-strip {
   display: flex;
   gap: 4px;
@@ -1807,9 +1733,6 @@ dialog::backdrop {
   }
 }
 
-/* ========================================================
-   Redesigned Top Bar Navigation & Sidebar Status Filter Grid
-   ======================================================== */
 .top-nav-link {
   display: inline-flex;
   align-items: center;
@@ -1882,7 +1805,6 @@ dialog::backdrop {
   color: var(--muted);
 }
 
-/* Redesigned System Metrics Grid (Resources & Volumes Side-by-Side) */
 .system-metrics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
@@ -1982,7 +1904,6 @@ dialog::backdrop {
   color: var(--muted);
 }
 
-/* Volumes Table */
 .volumes-table {
   width: 100%;
   border-collapse: collapse;
@@ -2008,7 +1929,6 @@ dialog::backdrop {
   border-bottom: none;
 }
 
-/* Resource History */
 .resource-history-panel {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -2077,7 +1997,6 @@ dialog::backdrop {
   font-weight: 600;
 }
 
-/* Top Navbar */
 /* Stays in view while the page scrolls underneath, so the background is opaque. */
 .top-navbar {
   position: sticky;
@@ -2170,15 +2089,12 @@ dialog::backdrop {
 }
 .nav-avatar:hover { border-color: var(--accent); transform: translateY(-1px); }
 
-/* Layout wrapper below navbar */
 .app-layout {
   display: flex;
   flex: 1;
   width: 100%;
 }
 
-/* Sidebar Monitor Rows */
-/* Canonical rule — previously split across two blocks in this file. */
 .monitor-row {
   display: flex;
   flex-direction: column;
@@ -2213,7 +2129,6 @@ dialog::backdrop {
   margin: 0 4px 0 0;
 }
 
-/* Uptime % badge — square, not pill */
 .uptime-badge {
   font-size: 12px; font-weight: 700;
   font-family: var(--font-mono);
@@ -2238,7 +2153,6 @@ dialog::backdrop {
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* Mini heartbeat bars — per-check status at a glance */
 .mini-hb-row {
   display: flex;
   gap: 4px;
@@ -2260,17 +2174,13 @@ dialog::backdrop {
 .mini-hb-bar.unknown { background: var(--color-off);     height: 25%;  opacity: 0.4; }
 .monitor-row:hover .mini-hb-bar { opacity: 1; }
 
-/* Sidebar primary action */
 .sidebar-primary-action { padding: var(--space-3) var(--sidebar-gutter) 0; }
 
-/* Scoped with `>` deliberately: this used to be a bare `.sidebar-primary-action button`,
-   which also matched the secondary control that sat beside it and forced it to
-   width:100%. Two flex children both demanding the full row collapsed to ~50/50
-   and wrapped the primary label onto three lines. */
+/* Direct child selector avoids stretching secondary controls placed beside it. */
 .sidebar-primary-action > button {
   width: 100%;
   justify-content: center;
-  /* Dark mode: #051f0f on #3fb950 gives 13.8:1 AAA contrast (fixes P0.1) */
+  /* #051f0f on #3fb950 gives 13.8:1 AAA contrast. */
   background: var(--color-up);
   color: #051f0f;
   border: none; border-radius: var(--radius-md);
@@ -2278,7 +2188,7 @@ dialog::backdrop {
   white-space: nowrap;
 }
 [data-theme="light"] .sidebar-primary-action > button {
-  /* Light mode: #ffffff on #046a4e gives 6.68:1 AA contrast (fixes P0.1) */
+  /* #ffffff on #046a4e gives 6.68:1 AA contrast. */
   background: #046a4e;
   color: #ffffff;
 }
@@ -2342,14 +2252,10 @@ dialog::backdrop {
   border-color: var(--accent);
 }
 
-/* Filter chips row */
-
-/* Filter section wrapper — owns the shared gutter for its label + chip row. */
 .sidebar-section {
   padding: var(--space-3) var(--sidebar-gutter) 0;
 }
 
-/* "Filters" disclosure header */
 .sidebar-disclosure {
   display: flex;
   align-items: center;
@@ -2425,9 +2331,7 @@ dialog::backdrop {
   margin-bottom: var(--space-2);
 }
 
-/* No horizontal padding: `.sidebar-section` owns the gutter. This rule used to
-   add 11px of its own on top of the wrapper's 12px, indenting the chips 23px
-   from the sidebar edge while their heading sat at 12px. */
+/* .sidebar-section owns horizontal padding so chips align with the heading. */
 .sidebar-filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -2462,7 +2366,6 @@ dialog::backdrop {
   outline-offset: 1px;
 }
 
-/* Status Pages View */
 .status-pages-view {
   flex: 1; padding: 28px;
   background: var(--bg-primary);
@@ -2498,8 +2401,7 @@ dialog::backdrop {
   display: inline-flex; align-items: center; gap: 4px;
   width: fit-content;
 }
-/* Description is free text from the status-page form — clamp so one long
-   entry cannot stretch the card past its neighbours. */
+/* Clamp free-text description so long entries do not stretch cards. */
 .sp-card-desc {
   font-size: 12px;
   color: var(--text-secondary);
@@ -2522,7 +2424,6 @@ dialog::backdrop {
   letter-spacing: 0.4px;
 }
 
-/* Status Page Form */
 .sp-form-monitors {
   max-height: 220px; overflow-y: auto;
   border: 1px solid var(--border);
@@ -2547,13 +2448,11 @@ dialog::backdrop {
   font-size: 14px; color: var(--text-primary);
 }
 
-/* Public URL copy button */
 .sp-url-row {
   display: flex; gap: 8px; align-items: center;
 }
 .sp-url-row input { flex: 1; font-family: var(--font-mono); font-size: 12px; }
 
-/* Collapsible monitor groups by tag styles */
 .sidebar-group-header {
   display: flex;
   align-items: center;
@@ -2598,7 +2497,6 @@ dialog::backdrop {
   color: var(--text-secondary);
 }
 
-/* Sidebar grouping toggle row */
 .sidebar-toggle-row {
   display: flex;
   align-items: center;
@@ -2612,15 +2510,9 @@ dialog::backdrop {
   font-weight: 500;
   color: var(--text-muted);
 }
-/* Print Stylesheet for PDF Export */
 @media print {
-  /* Re-point the theme tokens at ink colours.
-     `body { color: #000 }` alone is not enough: it only changes the INHERITED
-     colour, and ~14 rules in this file set `color: var(--text-primary)`
-     directly on the element. A direct rule always beats inheritance, so in dark
-     theme those elements kept #f4f5fb and printed white-on-white. Overriding
-     the variables fixes every one of them at once — and keeps working as new
-     rules are added. */
+  /* Override theme tokens directly so rules using var(--text-primary) print dark ink
+     instead of inheriting #000 and staying white-on-white in dark mode. */
   :root,
   [data-theme="dark"],
   [data-theme="light"] {
@@ -2639,13 +2531,8 @@ dialog::backdrop {
 
   body::after { display: none !important; }
 
-  /* The page canvas takes its colour from <html>, and <html> carries an INLINE
-     background set by the anti-FOUC script in index.html. That inline value
-     paints the whole sheet — not just the content box — so in dark theme it
-     prints as a black frame around the report.
-     `background` shorthand alone is not enough here: list the longhands too so
-     nothing (image, colour) survives, and clear the inline value outright in
-     the beforeprint handler (see usePrintSurface in App.tsx). */
+  /* Override inline background from index.html anti-FOUC script; list longhands
+     alongside clearing it in usePrintSurface (App.tsx) to prevent a black print frame. */
   html, body {
     background: #fff !important;
     background-color: #fff !important;
@@ -2690,16 +2577,8 @@ dialog::backdrop {
     page-break-inside: avoid;
   }
 
-  /* On screen these panels are fixed-height scrollers. On paper there is no
-     scrolling, so a clipped container prints its first few rows and silently
-     drops the rest — "Infrastructure Overview" printed as an empty box and the
-     incident log stopped after two entries, both with a scrollbar rendered
-     into the PDF.
-
-     Applied to every descendant rather than a list of known selectors: the
-     heights are set inline in JSX (`style={{ maxHeight: 200, overflowY:
-     'auto' }}`), so there is no class to target, and any new panel would
-     reintroduce the problem. */
+  /* Expand fixed-height inline scrollers (JSX maxHeight/overflowY) so print output
+     does not truncate rows or render scrollbars. */
   .main-content,
   .main-content *,
   .print-report-container,
@@ -2710,18 +2589,14 @@ dialog::backdrop {
     overflow-y: visible !important;
   }
 
-  /* Custom scrollbars are painted into the output even once the container no
-     longer scrolls. */
+  /* Hide custom scrollbars even after scrolling is disabled. */
   ::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
   * { scrollbar-width: none !important; }
 
   /* Long lists should break across sheets rather than be cut at the fold. */
   .monitor-row { break-inside: avoid; }
-  /* `width: 100%` here was the cause of Chrome shrinking sheets to ~56%.
-     In print the containing block is not the page box, so 100% resolved
-     against a viewport-derived width (~508mm) and Chrome scaled the whole
-     sheet down to make it fit. `auto` lets the block fill the page box
-     exactly, so the report prints at its intended size. */
+  /* width: auto fills the print page box; 100% resolves against a wide viewport
+     block and causes Chrome to shrink sheets. */
   .print-report-container {
     position: static !important;
     left: auto !important;
@@ -2732,8 +2607,7 @@ dialog::backdrop {
     padding: 0 !important;
   }
 
-  /* Backgrounds, chart fills and status pills are data, not decoration —
-     without this Chrome drops every fill and the report prints as outlines. */
+  /* Preserve data fills, charts, and status pills when printing. */
   .print-report-container,
   .print-report-container * {
     -webkit-print-color-adjust: exact !important;
@@ -2748,19 +2622,14 @@ dialog::backdrop {
   .print-report-container h2 { page-break-after: avoid; }
 }
 
-/* Page geometry for the availability report. Declaring the margin here rather
-   than padding the container means the browser reserves it on every sheet, not
-   just the first — and it survives the container's `padding: 0` print reset. */
-/* `size: auto` adapts to whatever paper the user picks. Pinning A4 while the
-   print dialog is set to Letter makes Chrome scale the sheet to reconcile the
-   two, which is the other half of the shrinking problem. */
+/* @page margins repeat on every printed sheet; size: auto prevents scaling when
+   the dialog paper differs from a pinned size. */
 @page {
   size: auto;
   margin: 14mm 13mm;
 }
 
-/* Kept out of the flow on screen: the report mounts ~500ms before print() is
-   called, and without this it visibly flashes in below the dashboard. */
+/* Keep off-screen while mounted before print() to avoid flashing below the dashboard. */
 .print-report-container {
   position: absolute;
   left: -10000px;
@@ -2768,29 +2637,21 @@ dialog::backdrop {
   width: 184mm;
 }
 
-/* Additional Refinements */
-
-
-/* Status page header refinement */
 .status-pages-header h1 {
   letter-spacing: -0.5px;
 }
 
-/* Reduced motion preference */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    /* Required: the stagger rules below set delays up to 300ms with
-       `animation-fill-mode: both`, so without this the content sits at
-       opacity 0 for that long even though the animation itself is disabled. */
+    /* Clear stagger delays (animation-fill-mode: both) so elements do not stay at opacity 0. */
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
 }
 
-/* Report Modal & Tab Switcher */
 .report-tab-switcher {
   display: flex;
   background: var(--surface-raised);

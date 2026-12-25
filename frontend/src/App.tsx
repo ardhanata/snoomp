@@ -50,6 +50,7 @@ const FULL_WIDTH: View[] = ['executive', 'incidents', 'preferences'];
 
 /** /status and /status/<name> need no account. */
 const isStatusPath = () => /^\/status(\/|$)/.test(window.location.pathname);
+const isResetPasswordPath = () => window.location.pathname === '/reset-password';
 
 function useTheme() {
   const [theme, setTheme] = useState(() => localStorage.getItem('snoomp_theme') || 'dark');
@@ -93,7 +94,7 @@ function App() {
     <>
       <ConfirmDialog />
       {toast ? <Toast key={toast.id} toast={toast} onClose={() => setToast(null)} /> : null}
-      {account.token
+      {account.token && !isResetPasswordPath()
         ? <Workspace session={{ ...account, signOut, toast: showToast }} look={look} onToken={token => signIn(token, account.role)} />
         : <SignIn theme={look.theme} onTheme={look.setTheme} onSignedIn={signIn} />}
     </>
@@ -140,7 +141,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
 
   const details = useMonitorDetails(selectedMonitor, session, data.onChecks);
   const filters = useMonitorFilters(monitors);
-  const { filteredMonitors, searchTerm, selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter, groupBy, setSelectedGroupTag } = filters;
+  const { filteredMonitors, searchTerm, selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter, groupBy, setSelectedGroupTag, clearAllFilters, syncFromUrl } = filters;
   const [databaseTab, setDatabaseTab] = useState<DatabaseTab>((firstParams.get('dbTab') as DatabaseTab) || 'slow_queries');
 
   const [statusPages, setStatusPages] = useState<StatusPageData[]>([]);
@@ -252,6 +253,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
       for (const [key, value] of Object.entries(values)) {
         if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
       }
+      if (view !== 'dashboard' || selectedMonitorId) url.searchParams.delete('period');
       if (view !== 'executive') url.searchParams.delete('execPeriod');
       if (view !== 'preferences') url.searchParams.delete('section');
       if (view !== 'incidents') INCIDENT_PARAMS.forEach(key => url.searchParams.delete(key));
@@ -271,10 +273,12 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
       shownPlace.current = `${nextView}/${monitor?.id ?? ''}`;
       setView(nextView);
       setSelectedMonitor(monitor);
+      syncFromUrl(params);
+      setDatabaseTab((params.get('dbTab') as DatabaseTab) || 'slow_queries');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [syncFromUrl]);
 
   // -- links between the pages ----------------------------------------------------------------
   const openView = useCallback((next: View) => { setSelectedMonitor(null); setView(next); }, []);
@@ -283,7 +287,11 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
     setDrawerOpen(false);
     setView('dashboard');
   }, []);
-  const openSystem = useCallback((tag: string) => { setSelectedGroupTag(tag); openView('dashboard'); }, [openView, setSelectedGroupTag]);
+  const openSystem = useCallback((tag: string) => {
+    clearAllFilters();
+    setSelectedGroupTag(tag);
+    openView('dashboard');
+  }, [clearAllFilters, openView, setSelectedGroupTag]);
   /** Same as following a link: Back returns to the page before. */
   const follow = useCallback((address: string) => {
     window.history.pushState({}, '', address);
@@ -347,11 +355,11 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 20px', background: 'var(--panel)', borderBottom: '2px solid var(--color-down)', color: 'var(--text)', fontSize: '14px' }}>
           <Warning size={20} weight="fill" style={{ color: 'var(--color-down)', flexShrink: 0 }} aria-hidden="true" />
           <span>
-            <strong>The checks are stopped.</strong>{' '}
+            <strong>Monitor checks stopped.</strong>{' '}
             {data.stats.monitoring.last_check
               ? `Last check: ${formatDateTime(data.stats.monitoring.last_check)}.`
               : 'There is no check in the database.'}{' '}
-            The data on this page is old. Snoomp does not send alerts. Restart the worker on the server.
+            Data on this page is outdated. Snoomp is not sending alerts. Restart the worker on the server.
           </span>
         </div>
       )}
@@ -393,6 +401,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
           canManageChannels={role === 'admin'} editingMonitor={formMonitor ?? null} globalThresholds={instanceSettings.thresholds}
           defaults={instanceSettings.defaults} token={token} existingTags={filters.allTags} onToast={showToast} />
         <UpdateModal isOpen={showUpdate} onClose={() => setShowUpdate(false)} apiUrl={API_URL} token={token} currentAppVersion={version.current}
+          canEdit={role === 'admin'}
           onUpdateDetected={info => setVersion(old => ({ ...old, hasUpdate: info.has_update, latest: info.latest_version || old.latest }))} />
         {reportMonitor ? (
           <MonitorReport key={reportMonitor.id} monitor={reportMonitor} session={session} onClose={() => setReportMonitor(null)}

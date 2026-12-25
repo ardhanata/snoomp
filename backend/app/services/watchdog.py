@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models.heartbeat import Heartbeat
 from app.models.target import Target
+from app.redaction import describe_error
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ def send(
         )]):
             delivered += 1
     except Exception as exc:  # noqa: BLE001
-        logger.error("Watchdog alert via Discord failed: %s", exc)
+        logger.error("Watchdog alert via Discord failed: %s", describe_error(exc))
     return delivered
 
 
@@ -107,8 +108,8 @@ class Watchdog:
         delivered = send(
             db, "down", "🔴 Snoomp has stopped checking",
             f"No monitor check is being recorded. Last check: {last}.\n"
-            "Statuses on the dashboard are out of date and outages are not reported.\n"
-            "Look at the worker: docker compose ps; docker compose logs --tail 50 worker",
+            "Dashboard statuses are out of date and outages are not reported.\n"
+            "Check the worker service.",
         )
         if delivered:
             self.alerted_at = now

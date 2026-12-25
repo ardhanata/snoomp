@@ -19,11 +19,9 @@ def check_dns(
     try:
         resolver = dns.resolver.Resolver()
         if dns_server:
-            # Set target DNS server IP
             resolver.nameservers = [dns_server]
         resolver.lifetime = timeout
         
-        # Query record
         answers = resolver.resolve(hostname, resolve_type)
         elapsed = (time.monotonic() - start) * 1000
         

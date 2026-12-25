@@ -6,7 +6,7 @@ from app.checkers.base import CheckerResult
 
 def _ping_subprocess(host: str, count: int = 3, timeout_sec: int = 2) -> CheckerResult:
     """Fallback ping using system ping command."""
-    # F12: Validate host to prevent argument injection
+    # Validate host to prevent argument injection.
     if not re.match(r'^[a-zA-Z0-9._:-]+$', host) or host.startswith('-'):
         return CheckerResult(status="down", response_time_ms=0.0, error=f"Invalid host: {host}")
 
@@ -22,7 +22,6 @@ def _ping_subprocess(host: str, count: int = 3, timeout_sec: int = 2) -> Checker
         elapsed = (time.monotonic() - start) * 1000
         
         if res.returncode == 0:
-            # Parse avg rtt from output
             avg_rtt = elapsed / count
             match = re.search(r'(?:Average = |/)([\d\.]+)(?:ms)?', res.stdout)
             if match:
@@ -65,8 +64,7 @@ def check_icmp(host: str, count: int = 3, timeout: int = 2) -> CheckerResult:
             details={"packet_loss": result.packet_loss, "method": "icmplib"}
         )
     except SocketPermissionError:
-        # Fallback to subprocess ping which runs as the system user (inheriting permissions)
+        # Subprocess ping inherits system user permissions.
         return _ping_subprocess(host, count, timeout)
     except Exception:
-        # Final fallback
         return _ping_subprocess(host, count, timeout)

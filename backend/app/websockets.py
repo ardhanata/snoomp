@@ -75,6 +75,8 @@ def publish_update(payload: dict, channel: str = "snoomp_updates") -> None:
                         asyncio.create_task(manager.broadcast({"type": "initial_state", "data": refreshed}))
                     finally:
                         db.close()
+                elif payload.get("type") == "hcp_reload":
+                    asyncio.create_task(manager.broadcast(payload))
                 else:
                     asyncio.create_task(manager.broadcast({"type": "target_update", "data": payload}))
         except Exception:
@@ -113,6 +115,8 @@ async def _listen_once(on_subscribed) -> None:
                 continue
             if isinstance(data, dict) and data.get("type") == "reload":
                 await _broadcast_state()
+            elif isinstance(data, dict) and data.get("type") == "hcp_reload":
+                await manager.broadcast(data)
             else:
                 await manager.broadcast({"type": "target_update", "data": data})
     finally:

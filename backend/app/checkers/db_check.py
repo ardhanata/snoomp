@@ -3,14 +3,13 @@ import re
 import psycopg2
 from app.checkers.base import CheckerResult
 
-# F4: Allowlist — only single, read-only SELECT statements
+# Allowlist: only single, read-only SELECT statements.
 _DANGEROUS_SQL = re.compile(
     r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL)\b",
     re.IGNORECASE,
 )
 
 def _validate_query(query: str) -> str:
-    """Reject anything that isn't a single read-only SELECT."""
     q = query.strip().rstrip(";").strip()
     if not q.upper().startswith("SELECT"):
         raise ValueError(f"Verification query must be a SELECT statement, got: {q[:40]}")
@@ -20,8 +19,7 @@ def _validate_query(query: str) -> str:
         raise ValueError("Query contains a disallowed SQL keyword")
     return q
 
-# Seconds for all the server-wide statistics together. Sizing a large server is slower than
-# the check itself, and a missing statistic does not mean the database is down.
+# Budget for all server-wide stats combined; a missing stat does not mark the DB down.
 STATS_BUDGET = 8
 
 # Notice a server that vanished after connecting; statement_timeout only runs on its side.
@@ -50,15 +48,11 @@ def _stat(conn, sql: str, deadline: float):
 
 
 def check_postgres(connection_string: str, query: str = "SELECT 1", timeout: int = 3) -> CheckerResult:
-    """Verifies connection to a PostgreSQL database and runs a verification query."""
     start = time.monotonic()
     conn = None
     try:
         query = _validate_query(query)
 
-        # Establish connection with timeout
-        # psycopg2 takes connect_timeout in seconds as part of connection string or parameter
-        # Let's clean/append connect_timeout to the connection string
         conn_str = connection_string
         if "connect_timeout" not in conn_str:
             separator = " " if " " in conn_str else "&" if "?" in conn_str else "?"

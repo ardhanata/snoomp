@@ -186,6 +186,21 @@ def test_values_can_be_tried_before_they_are_saved(db, api, seen):  # noqa: F811
     assert db.query(Credential).count() == 1 and db.get(Credential, made["id"]).username == "monitor"
 
 
+def test_credential_test_decrypts_monitor_config(db, api, seen):  # noqa: F811
+    m = monitor(config_json={
+        "username": "root",
+        "password": "own",
+        "headers": {"Authorization": "Bearer secret-header"},
+        "notifications": [{"id": "n1", "apprise_uri": "tgram://tok/123"}],
+    })
+    target_id = api("POST", "/targets", **m).json()["id"]
+    stored = db.get(Target, target_id)
+    assert vault.PREFIX in json.dumps(stored.config_json)
+    reply = api("POST", "/credentials/test", **BODY, target_id=target_id)
+    assert reply.status_code == 200
+    assert reply.json() == {"ok": True, "error": None}
+
+
 def load(api, content, mode):
     file = {"file": ("b.json", io.BytesIO(json.dumps(content).encode()), "application/json")}
     return api.admin.post(f"/api/backup/import?mode={mode}", files=file).json()

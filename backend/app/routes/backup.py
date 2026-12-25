@@ -16,7 +16,7 @@ from app.auth.security import require_admin
 from app.models.credential import Credential
 from app.models.hcp import HcpTenant
 from app.models.target import Target
-from app.redaction import REDACTED, redact_target_config, restore_target_config, reuses_secret_on_new_endpoint
+from app.redaction import REDACTED, describe_error, redact_target_config, restore_target_config, reuses_secret_on_new_endpoint
 from app.models.notification import Notification
 from app.models.status_page import StatusPage
 from app.models.setting import Setting
@@ -75,7 +75,7 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
 
     backup_payload = {
         "version": "1.0",
-        "generator": "Snoomp Enterprise Observability",
+        "generator": "Snoomp",
         "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "data": {
             "targets": [
@@ -173,7 +173,8 @@ async def import_backup(
         raw_bytes = await file.read()
         payload = json.loads(raw_bytes.decode("utf-8"))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid JSON file format: {str(e)}")
+        logger.warning("Rejected invalid backup JSON upload: %s", describe_error(e))
+        raise HTTPException(status_code=400, detail="Invalid JSON file format.")
 
     data = payload.get("data")
     if not isinstance(data, dict):
@@ -405,5 +406,5 @@ async def import_backup(
 
     except Exception as e:
         db.rollback()
-        logger.error("Failed importing backup: %s", e)
-        raise HTTPException(status_code=500, detail=f"Database transaction failed during restore: {str(e)}")
+        logger.error("Failed importing backup: %s", describe_error(e))
+        raise HTTPException(status_code=500, detail="Could not restore the backup. Check the server logs.")

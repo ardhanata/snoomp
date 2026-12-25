@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { isSiteTag, normalizeTags, tagEquals, tagIncludes } from '../utils/tags';
 
 export const STATUS_FILTERS = ['up', 'down', 'warn'] as const;
@@ -64,19 +64,28 @@ export function useMonitorFilters(monitors: any[]) {
 
   const activeFilterCount = [selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter].filter(Boolean).length;
 
-  const clearAllFilters = () => {
+  const clearAllFilters = useCallback(() => {
     setSearchTerm('');
     setSelectedGroupTag(null);
     setSelectedEnvTag(null);
     setSelectedSiteTag(null);
     setStatusFilter(null);
-  };
+  }, []);
+
+  const syncFromUrl = useCallback((params: URLSearchParams) => {
+    setSearchTerm(params.get('q') || '');
+    setSelectedGroupTag(params.get('group'));
+    setSelectedEnvTag(params.get('env'));
+    setSelectedSiteTag(params.get('site'));
+    setStatusFilter(STATUS_FILTERS.find(s => s === params.get('status')) ?? null);
+    setGroupBy((params.get('groupBy') as GroupBy) || (localStorage.getItem('snoomp_group_by') as GroupBy) || 'none');
+  }, []);
 
   return {
     searchTerm, setSearchTerm, selectedGroupTag, setSelectedGroupTag, selectedEnvTag, setSelectedEnvTag,
     selectedSiteTag, setSelectedSiteTag, statusFilter, setStatusFilter, groupBy, setGroupBy,
     allTags, groupTags, envTags, filteredMonitors, sidebarCounts,
-    activeFilterCount, isListFiltered: Boolean(searchTerm || activeFilterCount), clearAllFilters,
+    activeFilterCount, isListFiltered: Boolean(searchTerm || activeFilterCount), clearAllFilters, syncFromUrl,
   };
 }
 

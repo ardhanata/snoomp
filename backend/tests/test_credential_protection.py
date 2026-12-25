@@ -17,7 +17,7 @@ from app.models.hcp import HcpTenant
 from app.models.notification import Notification
 from app.models.target import Target
 from app.models.user import User
-from app.redaction import REDACTED, TokenLogFilter
+from app.redaction import REDACTED, TokenLogFilter, describe_error, restore_target_config
 from app.routes import auth
 from app.services.hcp_stream_service import derive_namespace_endpoint
 
@@ -92,6 +92,40 @@ def test_access_log_masks_tokens():
                                ("1.2.3.4", "GET", "/api/ws?token=abc.def&x=1", 200), None)
     TokenLogFilter().filter(record)
     assert record.getMessage() == '1.2.3.4 - "GET /api/ws?token=***&x=1" 200'
+
+    msg_record = logging.LogRecord("uvicorn.access", 20, "", 0, 'GET /reset?token=secret123', None, None)
+    TokenLogFilter().filter(msg_record)
+    assert "secret123" not in msg_record.getMessage()
+
+    dict_record = logging.LogRecord("uvicorn.access", 20, "", 0, 'GET %(path)s', ({"path": "/ws?token=xyz999&a=1"},), None)
+    TokenLogFilter().filter(dict_record)
+    assert "xyz999" not in dict_record.getMessage()
+    assert "token=***" in dict_record.getMessage()
+
+
+def test_restore_target_config_matches_notifications_by_id():
+    old = {"notifications": [
+        {"id": "a", "apprise_uri": "tgram://A/1"},
+        {"id": "b", "apprise_uri": "tgram://B/2"},
+    ]}
+    # Reordered and first deleted: "b" must still receive B's URI, never A's.
+    new = {"notifications": [{"id": "b", "apprise_uri": REDACTED}]}
+    assert restore_target_config(new, old)["notifications"] == [{"id": "b", "apprise_uri": "tgram://B/2"}]
+
+    # Legacy without IDs: length mismatch must NOT copy secrets by wrong index.
+    old_legacy = {"notifications": [{"apprise_uri": "tgram://A/1"}, {"apprise_uri": "tgram://B/2"}]}
+    new_legacy = {"notifications": [{"apprise_uri": REDACTED}]}
+    assert restore_target_config(new_legacy, old_legacy)["notifications"] == []
+
+
+def test_describe_error_strips_request_urls():
+    import httpx
+
+    req = httpx.Request("POST", "https://discord.com/api/webhooks/1/SECRET")
+    err = httpx.ConnectError("Failed for https://discord.com/api/webhooks/1/SECRET", request=req)
+    assert "SECRET" not in describe_error(err)
+    assert "SECRET" not in describe_error(httpx.InvalidURL("https://discord.com/api/webhooks/1/SECRET"))
+    assert "SECRET" not in describe_error(httpx.UnsupportedProtocol("tgram://SECRET/1"))
 
 
 # -- sessions ------------------------------------------------------------------

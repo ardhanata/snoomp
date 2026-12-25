@@ -7,12 +7,15 @@ dialog. Metrics are computed here from the same helpers the dashboard uses, so
 the document and the screen cannot disagree.
 """
 
+import asyncio
 import datetime
 import logging
 import re
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import not_
 from sqlalchemy.orm import Session
 
 from app.auth.security import require_viewer
@@ -152,12 +155,11 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
 
     names = {m["id"]: m["name"] for m in monitors}
     since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
-    incidents = (
-        db.query(Incident)
-        .filter(Incident.target_id.in_(names), Incident.started_at >= since)
-        .order_by(Incident.started_at.desc(), Incident.id.desc()).limit(25).all()
-    )
     planned = maintenance.windows(db, since)
+    incident_query = db.query(Incident).filter(Incident.target_id.in_(names), Incident.started_at >= since)
+    if planned:
+        incident_query = incident_query.filter(not_(maintenance.condition(planned, Incident.target_id, Incident.started_at)))
+    incidents = incident_query.order_by(Incident.started_at.desc(), Incident.id.desc()).limit(25).all()
     incident_rows = [{
         "target_id": i.target_id, "status": i.to_status, "ended_at": i.resolved_at.isoformat() + "Z" if i.resolved_at else None,
         "target_name": names[i.target_id],
@@ -165,7 +167,7 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
         "to_status": i.to_status,
         "cause": i.cause,
         "started_at": i.started_at.isoformat() + "Z" if i.started_at else None,
-    } for i in incidents if not maintenance.covers(planned, i.target_id, i.started_at)]
+    } for i in incidents]
 
     findings.add_to(db, incident_rows)
     pdf = build_fleet_report(
@@ -232,10 +234,13 @@ async def hcp_cluster_report_pdf(hcp_id: str, db: Session = Depends(get_db)):
                     "namespaces": single_data.get("namespaces", []),
                 }
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Failed querying HCP cluster data: {e}")
+            logger.warning("Report of HCP cluster %r failed: %s", hcp.name or hcp.host, describe_error(e))
+            known = isinstance(e, (PermissionError, LookupError))
+            raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this cluster.")
 
-    pdf = build_hcp_cluster_report(hcp, cluster_data)
-    return _pdf(pdf, _filename("hcp-cluster", hcp.name or hcp.host))
+    hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
+    pdf = await asyncio.to_thread(build_hcp_cluster_report, hcp_meta, cluster_data)
+    return _pdf(pdf, _filename("hcp-cluster", hcp_meta.name or hcp_meta.host))
 
 
 @router.get("/hcp/{hcp_id}/tenant.pdf", dependencies=[Depends(require_viewer)])
@@ -254,7 +259,7 @@ async def hcp_tenant_report_pdf(
         if not hcp.is_cluster:
             target_tenant = hcp.tenant_name
         else:
-            raise HTTPException(status_code=400, detail="tenant_name parameter is required for cluster endpoints")
+            raise HTTPException(status_code=400, detail="Choose a tenant for this cluster report.")
 
     tenant_data = None
     if hcp.metrics_cache:
@@ -293,5 +298,6 @@ async def hcp_tenant_report_pdf(
                 known = isinstance(e, (PermissionError, LookupError))
                 raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this tenant.")
 
-    pdf = build_hcp_tenant_report(hcp, target_tenant, tenant_data)
+    hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
+    pdf = await asyncio.to_thread(build_hcp_tenant_report, hcp_meta, target_tenant, tenant_data)
     return _pdf(pdf, _filename("hcp-tenant", target_tenant))

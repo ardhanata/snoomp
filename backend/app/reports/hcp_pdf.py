@@ -1,10 +1,4 @@
-"""
-Hitachi Content Platform (HCP) PDF report generation.
-
-Server-generated, print-native A4 documents for HCP object storage observability.
-Strictly adheres to the anti-slop standard: ink-on-white, zero em dashes,
-luminance-separated status indicators, tabular numerals, and data-dense infographic cards.
-"""
+"""Hitachi Content Platform (HCP) A4 PDF report generation."""
 
 from __future__ import annotations
 
@@ -104,13 +98,11 @@ class CapacityHeroGauge(Flowable):
         c = self.canv
         stat_col = _status_color(self.status)
 
-        # 1. Outer Card Box
         c.setStrokeColor(RULE)
         c.setLineWidth(0.6)
         c.setFillColor(SURFACE)
         c.roundRect(0, 0, self.width, self.height, 4, stroke=1, fill=1)
 
-        # 2. Top Kicker and Verdict Badge
         c.setFont(FONT_B, 7.0)
         c.setFillColor(MUTED)
         c.drawString(12, self.height - 14, "CAPACITY ALLOCATION & QUOTA SATURATION")
@@ -129,7 +121,6 @@ class CapacityHeroGauge(Flowable):
         c.setFont(FONT_B, 7.5)
         c.drawCentredString(badge_x + (badge_w / 2.0), badge_y + 3.0, verdict_text)
 
-        # 3. Main Metrics Headline
         c.setFont(FONT_B, 18)
         c.setFillColor(INK)
         c.drawString(12, self.height - 35, self.used_str)
@@ -140,7 +131,6 @@ class CapacityHeroGauge(Flowable):
         sub_desc = f"physical used of {self.hard_str} hard quota" if self.hard_str.lower() != "unlimited" else "physical used (dynamic multi-tenant capacity)"
         c.drawString(12 + used_w + 6, self.height - 33, sub_desc)
 
-        # Large Percentage on Right
         pct_label = f"{self.used_pct:.1f}%"
         c.setFont(FONT_B, 18)
         c.setFillColor(stat_col)
@@ -150,23 +140,20 @@ class CapacityHeroGauge(Flowable):
         c.setFillColor(MUTED)
         c.drawRightString(self.width - 12, self.height - 43, "Saturation")
 
-        # 4. Horizontal Gauge Bar
         bar_x = 12.0
         bar_y = 26.0
         bar_w = self.width - 24.0
         bar_h = 9.0
 
-        # Track
         c.setFillColor(TRACK)
         c.roundRect(bar_x, bar_y, bar_w, bar_h, 2.0, stroke=0, fill=1)
 
-        # Fill
         fill_w = (self.used_pct / 100.0) * bar_w
         if fill_w > 0:
             c.setFillColor(BLUE_DARK if self.status == "ok" else stat_col)
             c.roundRect(bar_x, bar_y, fill_w, bar_h, 2.0, stroke=0, fill=1)
 
-        # Soft Quota Needle (85% marker)
+        # 85% soft quota marker
         needle_x = bar_x + (0.85 * bar_w)
         c.setStrokeColor(AMBER)
         c.setLineWidth(1.0)
@@ -176,7 +163,6 @@ class CapacityHeroGauge(Flowable):
         c.setFillColor(AMBER)
         c.drawString(needle_x - 18, bar_y + bar_h + 4.5, "85% Soft Quota")
 
-        # 5. Key Metrics Footline
         c.setStrokeColor(RULE)
         c.setLineWidth(0.4)
         c.line(12, 17, self.width - 12, 17)
@@ -223,12 +209,10 @@ class FleetHealthDistribution(Flowable):
     def draw(self) -> None:
         c = self.canv
 
-        # Title
         c.setFont(FONT_B, 7.2)
         c.setFillColor(MUTED)
         c.drawString(0, self.height - 8, self.label)
 
-        # Proportional segmented bar
         bar_y = self.height - 20
         bar_h = 7.0
 
@@ -251,7 +235,6 @@ class FleetHealthDistribution(Flowable):
         c.setLineWidth(0.6)
         c.rect(0, bar_y, self.width, bar_h, stroke=1, fill=0)
 
-        # Legend items
         leg_y = 6.0
         h_pct = (self.healthy / self.total) * 100.0
         w_pct = (self.warning / self.total) * 100.0
@@ -293,7 +276,6 @@ class TopConsumersInfographic(Flowable):
     def draw(self) -> None:
         c = self.canv
 
-        # Section Header
         c.setFont(FONT_B, 7.2)
         c.setFillColor(MUTED)
         c.drawString(0, self.height - 8, self.label)
@@ -322,7 +304,6 @@ class TopConsumersInfographic(Flowable):
             stat = item.get("status", "ok")
             stat_col = _status_color(stat)
 
-            # Rank and Name
             c.setFont(FONT_B, 7.2)
             c.setFillColor(MUTED)
             c.drawString(0, y + 1.5, rank_str)
@@ -332,7 +313,6 @@ class TopConsumersInfographic(Flowable):
             truncated_name = name[:24] + "..." if len(name) > 26 else name
             c.drawString(16, y + 1.5, truncated_name)
 
-            # Proportional Bar
             c.setFillColor(colors.HexColor("#f1f5f9"))
             c.roundRect(bar_start_x, y, bar_avail_w, 6.0, 1.5, stroke=0, fill=1)
 
@@ -341,7 +321,6 @@ class TopConsumersInfographic(Flowable):
                 c.setFillColor(BLUE if stat == "ok" else stat_col)
                 c.roundRect(bar_start_x, y, max(3.0, fill_w), 6.0, 1.5, stroke=0, fill=1)
 
-            # Metrics and Badge
             metric_x = bar_start_x + bar_avail_w + 10.0
             c.setFont(FONT_B, 7.5)
             c.setFillColor(INK)
@@ -381,17 +360,14 @@ class InlineUsageCell(Flowable):
         bar_h = 5.0
         y = (self.height - bar_h) / 2.0
 
-        # Track
         c.setFillColor(TRACK)
         c.roundRect(0, y, bar_w, bar_h, 1.5, stroke=0, fill=1)
 
-        # Fill
         fill_w = (self.pct / 100.0) * bar_w
         if fill_w > 0:
             c.setFillColor(self.col)
             c.roundRect(0, y, max(3.0, fill_w), bar_h, 1.5, stroke=0, fill=1)
 
-        # Text
         c.setFont(FONT_B, 7.5)
         c.setFillColor(self.col)
         text_str = _percent(self.pct)
@@ -434,7 +410,6 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         right=right_meta,
     )
 
-    # 1. Executive Capacity Utilization Hero Card
     used_fmt = cluster.get("storage_used_formatted") or cluster.get("total_storage_used_formatted", "0 B")
     hard_fmt = cluster.get("hard_quota_formatted", "Unlimited")
     free_fmt = cluster.get("storage_free_formatted", "Dynamic Allocation")
@@ -457,7 +432,6 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         Spacer(1, 12),
     ]
 
-    # 2. Fleet Quota Health Breakdown Bar
     t_summary = cluster_data.get("tenants_summary", {})
     warn_count = t_summary.get("warning_count", cluster.get("warning_count", 0))
     crit_count = t_summary.get("critical_count", cluster.get("critical_count", 0))
@@ -474,7 +448,6 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         Spacer(1, 10),
     ]
 
-    # 3. Top Storage Consumers Infographic
     sorted_by_usage = sorted(tenants, key=lambda t: t.get("storage_used_bytes", 0), reverse=True)
     top_consumers_data = []
     for t in sorted_by_usage[:5]:
@@ -495,7 +468,6 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         Spacer(1, 12),
     ]
 
-    # 4. Quota Threshold Watchlist (>85% Soft Quota)
     breaches = [
         ns for ns in namespaces
         if (ns.get("used_percent") or 0) >= (ns.get("soft_quota_pct") or 85.0)
@@ -540,7 +512,6 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
             Spacer(1, 14),
         ]
 
-    # 5. All Monitored Tenants Directory Table with Inline Visual Bars
     story += _section(
         label="All Monitored Tenants",
         note=f"{len(tenants)} total tenants",
@@ -613,7 +584,6 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         right=right_meta,
     )
 
-    # 1. Tenant Quota Envelope Hero Card
     hard_fmt = tenant_info.get("hard_quota_formatted", "Unlimited")
     used_fmt = tenant_info.get("storage_used_formatted", "0 B")
     free_fmt = tenant_info.get("storage_free_formatted", "Unlimited")
@@ -636,7 +606,6 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         Spacer(1, 12),
     ]
 
-    # 2. Namespace Health Breakdown Bar
     ns_warn = sum(1 for ns in namespaces if (ns.get("status") or "").lower() in ("warning", "warn"))
     ns_crit = sum(1 for ns in namespaces if (ns.get("status") or "").lower() in ("critical", "down"))
     ns_ok = max(0, len(namespaces) - (ns_warn + ns_crit))
@@ -652,7 +621,6 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         Spacer(1, 10),
     ]
 
-    # 3. Top S3 Buckets / Namespaces Infographic
     sorted_by_usage = sorted(namespaces, key=lambda n: n.get("storage_used_bytes", 0), reverse=True)
     top_buckets_data = []
     for ns in sorted_by_usage[:5]:
@@ -673,7 +641,6 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         Spacer(1, 12),
     ]
 
-    # 4. Provisioned Namespaces & S3 Buckets Table
     story += _section(
         label="Provisioned Namespaces & S3 Buckets",
         note=f"{len(namespaces)} total namespaces" if namespaces else "No namespaces found",

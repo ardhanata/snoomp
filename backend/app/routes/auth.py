@@ -90,11 +90,29 @@ def _get_client_ip(request: Request) -> str:
     # Forwarding headers only count when they come from a trusted proxy (see app/net.py).
     return _client_ip(request)
 
+_MAX_TRACKED_KEYS = 10_000
+
+
+def _prune_store(store: dict[str, list[float]], window: float, now: float) -> None:
+    stale = [k for k, ts in store.items() if not ts or now - ts[-1] >= window]
+    for k in stale:
+        store.pop(k, None)
+    if len(store) > _MAX_TRACKED_KEYS:
+        excess = len(store) - _MAX_TRACKED_KEYS
+        for k in list(store)[:excess]:
+            store.pop(k, None)
+
+
 def _check_rate_limit(ip: str):
     now = _time.monotonic()
-    attempts = _login_attempts[ip]
-    _login_attempts[ip] = [t for t in attempts if now - t < _LOGIN_WINDOW]
-    if len(_login_attempts[ip]) >= _LOGIN_MAX:
+    if len(_login_attempts) >= _MAX_TRACKED_KEYS:
+        _prune_store(_login_attempts, _LOGIN_WINDOW, now)
+    attempts = [t for t in _login_attempts.get(ip, ()) if now - t < _LOGIN_WINDOW]
+    if attempts:
+        _login_attempts[ip] = attempts
+    else:
+        _login_attempts.pop(ip, None)
+    if len(attempts) >= _LOGIN_MAX:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts, please try again later",
@@ -102,7 +120,9 @@ def _check_rate_limit(ip: str):
 
 def _record_failed_attempt(ip: str):
     now = _time.monotonic()
-    _login_attempts[ip].append(now)
+    if len(_login_attempts) >= _MAX_TRACKED_KEYS:
+        _prune_store(_login_attempts, _LOGIN_WINDOW, now)
+    _login_attempts.setdefault(ip, []).append(now)
 
 def _clear_rate_limit(ip: str):
     _login_attempts.pop(ip, None)
@@ -112,27 +132,39 @@ def _user_key(username: str) -> str:
 
 def _check_user_limit(username: str):
     now = _time.monotonic()
+    if len(_user_failures) >= _MAX_TRACKED_KEYS:
+        _prune_store(_user_failures, _USER_WINDOW, now)
     key = _user_key(username)
-    _user_failures[key] = [t for t in _user_failures[key] if now - t < _USER_WINDOW]
-    if len(_user_failures[key]) >= _USER_MAX:
+    attempts = [t for t in _user_failures.get(key, ()) if now - t < _USER_WINDOW]
+    if attempts:
+        _user_failures[key] = attempts
+    else:
+        _user_failures.pop(key, None)
+    if len(attempts) >= _USER_MAX:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts, please try again later",
         )
 
 def _record_user_failure(username: str):
-    _user_failures[_user_key(username)].append(_time.monotonic())
+    now = _time.monotonic()
+    if len(_user_failures) >= _MAX_TRACKED_KEYS:
+        _prune_store(_user_failures, _USER_WINDOW, now)
+    _user_failures.setdefault(_user_key(username), []).append(now)
 
 def _check_forgot_rate_limit(ip: str):
     now = _time.monotonic()
-    attempts = _forgot_attempts[ip]
-    _forgot_attempts[ip] = [t for t in attempts if now - t < _FORGOT_WINDOW]
-    if len(_forgot_attempts[ip]) >= _FORGOT_MAX:
+    if len(_forgot_attempts) >= _MAX_TRACKED_KEYS:
+        _prune_store(_forgot_attempts, _FORGOT_WINDOW, now)
+    attempts = [t for t in _forgot_attempts.get(ip, ()) if now - t < _FORGOT_WINDOW]
+    if len(attempts) >= _FORGOT_MAX:
+        _forgot_attempts[ip] = attempts
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many password reset requests. Please try again later.",
         )
-    _forgot_attempts[ip].append(now)
+    attempts.append(now)
+    _forgot_attempts[ip] = attempts
 
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
@@ -284,6 +316,7 @@ def update_current_user(user_in: UserUpdate, current_user: User = Depends(get_cu
 
     db.commit()
     db.refresh(current_user)
+    _user_failures.pop(_user_key(current_user.username), None)
     result = AccountUpdateResponse.model_validate(current_user)
     if user_in.password:
         result.access_token = create_access_token(data=token_claims(current_user))
@@ -335,13 +368,13 @@ def _token_hash(token: str) -> str:
 def verify_reset_token(token: str, db: Session = Depends(get_db)):
     clean_token = token.strip()
     if not clean_token:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The reset link is invalid or has already been used. Request a new one to continue.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The reset link is not valid. Request a new link.")
 
     user = db.query(User).filter(User.reset_token == _token_hash(clean_token)).first()
-    if not user or not user.reset_token_expires or user.reset_token_expires < datetime.datetime.utcnow():
+    if not user or not user.is_active or not user.reset_token_expires or user.reset_token_expires < datetime.datetime.utcnow():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The reset link is invalid or has already been used. Request a new one to continue."
+            detail="The reset link is not valid. Request a new link."
         )
     return {"valid": True, "username": user.username}
 
@@ -352,11 +385,11 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
 
     clean_token = body.token.strip()
     user = db.query(User).filter(User.reset_token == _token_hash(clean_token)).first()
-    if not user or not user.reset_token_expires or user.reset_token_expires < datetime.datetime.utcnow():
+    if not user or not user.is_active or not user.reset_token_expires or user.reset_token_expires < datetime.datetime.utcnow():
         _record_failed_attempt(client_ip)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="The reset link is invalid or has already been used. Request a new one to continue."
+            detail="The reset link is not valid. Request a new link."
         )
 
     audit.set_actor(db, user.username, client_ip)
@@ -367,6 +400,7 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
     db.commit()
 
     _clear_rate_limit(client_ip)
+    _user_failures.pop(_user_key(user.username), None)
     return {"message": "Password updated successfully. Sign in with your new password."}
 
 @router.get("/users", response_model=List[UserResponse], dependencies=[Depends(require_admin)])

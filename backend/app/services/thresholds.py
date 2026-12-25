@@ -1,14 +1,6 @@
 """
-Effective alarm thresholds for a monitor, and the status they imply.
-
-Resolution order, most specific first:
-
-    target.config_json["thresholds"]  →  global settings  →  DEFAULTS
-
-Evaluation runs in the worker once the checker has returned, rather than inside
-each checker. That keeps every checker signature untouched, gives latency
-ceilings a home (checkers do not see their own response time), and means there
-is exactly one place where a resource reading becomes a status.
+Effective alarm thresholds: target.config_json["thresholds"] -> global settings -> DEFAULTS.
+Evaluated in the worker after checks return so latency ceilings apply uniformly.
 """
 
 import logging
@@ -19,19 +11,8 @@ logger = logging.getLogger(__name__)
 #: Ordered worst-first. Used to decide whether an escalation is real.
 _SEVERITY = ["up", "warning", "degraded", "critical", "down", "off"]
 
-#: Monitor types whose cpu/mem/disk readings are genuine resource percentages.
-#:
-#: Everything else must be excluded, because the database checkers reuse those
-#: same field names for unrelated quantities so the existing resource chart has
-#: something to plot:
-#:
-#:     db_check.py      disk_percent := cache hit ratio   (100% is ideal)
-#:     mongodb.py       disk_percent := op counter scaled
-#:     redis_check.py   disk_percent := ops/sec scaled
-#:     worker/tasks.py  cpu_percent  := queries/sec,  mem_percent := connections
-#:
-#: Treating those as utilisation inverts their meaning — a perfectly healthy
-#: Postgres with a 100% buffer cache hit ratio reads as "disk at 100%".
+#: Types whose cpu/mem/disk readings are genuine percentages. DB checkers reuse
+#: those keys for unrelated quantities (cache hit ratio, op counts, connections).
 RESOURCE_METRIC_TYPES = frozenset({"snmp", "ssh", "push"})
 
 _KEYS = (
@@ -64,8 +45,7 @@ def resolve(target_cfg: dict | None, global_thresholds: dict | None) -> dict[str
 
     overrides = ((target_cfg or {}).get("thresholds")) or {}
     for k in _KEYS:
-        # Only a genuinely supplied value overrides; an empty string in the
-        # form means "inherit", not "zero".
+        # Empty form strings mean "inherit", not zero.
         if k in overrides:
             v = _num(overrides[k])
             if v is not None:
@@ -89,15 +69,10 @@ def evaluate(
     target_type: str | None = None,
 ) -> tuple[str, str | None]:
     """
-    Escalate `status` if any reading breaches its ceiling.
-
-    Resource ceilings only apply to types in RESOURCE_METRIC_TYPES; latency
-    applies to everything, since response time means the same thing for every
-    monitor. Never de-escalates: a monitor that is down stays down regardless
-    of what its last known CPU reading was.
+    Escalate status on threshold breaches. Resource ceilings apply only to
+    RESOURCE_METRIC_TYPES; latency applies to all types. Never de-escalates.
     """
-    # Connectivity failures outrank resource pressure — and their `details`
-    # are stale or empty anyway.
+    # Connectivity failures outrank resource pressure; details may be stale or empty.
     if status in ("down", "off"):
         return status, None
 
@@ -105,17 +80,8 @@ def evaluate(
     breaches: list[str] = []
     is_resource_type = (target_type or "").lower() in RESOURCE_METRIC_TYPES
 
-    # For host types the resource verdict is recomputed from "up" rather than
-    # escalated from what the checker decided.
-    #
-    # evaluate_resource_status() runs inside the SNMP and SSH checkers against
-    # hardcoded 80/95 fallbacks, because a checker has no database session and
-    # cannot know this monitor's configuration. Escalating from its answer
-    # would make those fallbacks a floor: a host at 85% CPU whose monitor is
-    # configured to tolerate 90% would arrive here already marked "warning",
-    # and since escalation never relaxes a status, the override would be
-    # silently ignored. Recomputing makes the resolved thresholds
-    # authoritative in both directions.
+    # Recompute host types from "up" so checker fallback limits (80/95) never act
+    # as a floor that blocks looser per-monitor overrides.
     result = "up" if is_resource_type else status
 
     def check(label: str, value: Any, warn_key: str, crit_key: str, unit: str) -> None:
@@ -151,7 +117,6 @@ def evaluate(
             breaches.append(f"Latency {v_lat:.1f}ms ≥ {warn_lat:g}ms")
             latency_breached = True
 
-    # A slow answer: name the step that took the time.
     timing = details.get("timing") if isinstance(details, dict) else None
     if latency_breached and isinstance(timing, dict) and "bottleneck" in timing:
         c_ms = timing.get("connect_ms")
@@ -172,7 +137,6 @@ def evaluate(
 
 def apply(target, status: str, response_time_ms: float | None, details: dict | None,
           global_thresholds: dict | None = None) -> tuple[str, str | None]:
-    """Convenience wrapper: resolve this target's thresholds, then evaluate."""
     try:
         th = resolve(target.config_json or {}, global_thresholds)
         return evaluate(status, response_time_ms, details, th,

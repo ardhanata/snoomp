@@ -123,7 +123,7 @@ const UsersTab: React.FC<Props> = ({ apiUrl, token, self, onToast }) => {
   useEffect(() => { load(); }, [load]);
 
   const remove = async (user: User) => {
-    if (!(await confirmAction({ title: `Delete ${user.username}?`, body: 'The entries in the change log stay. To stop the access for a time, edit the user and clear "Can sign in".', action: 'Delete user' }))) return;
+    if (!(await confirmAction({ title: `Delete ${user.username}?`, body: 'Change log entries remain. To block sign-in temporarily, edit the user and clear "Can sign in".', action: 'Delete user' }))) return;
     try { await request(access, 'DELETE', `/auth/users/${user.id}`); onToast('User deleted'); } catch (err: any) { onToast(err.message, 'error'); }
     load();
   };

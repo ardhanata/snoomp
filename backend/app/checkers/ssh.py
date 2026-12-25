@@ -59,7 +59,6 @@ def calculate_proc_stat_cpu_percent(
     now = time.time()
     prev_sample = None
 
-    # Read previous sample from Redis or memory cache
     if redis_conn:
         try:
             raw = redis_conn.get(f"ssh_cpustat:{target_key}")
@@ -81,7 +80,6 @@ def calculate_proc_stat_cpu_percent(
         except Exception:
             prev_sample = _memory_cpustat_cache.get(target_key)
 
-    # Save current sample to cache
     curr_sample = {"ts": now, "total": curr_total, "idle": curr_idle}
     if redis_conn:
         try:
@@ -100,7 +98,6 @@ def calculate_proc_stat_cpu_percent(
         except Exception:
             _memory_cpustat_cache[target_key] = curr_sample
 
-    # Compute delta CPU utilization if previous sample exists and is valid
     if prev_sample:
         prev_ts = prev_sample.get("ts", 0)
         prev_total = prev_sample.get("total", 0)
@@ -110,7 +107,7 @@ def calculate_proc_stat_cpu_percent(
         delta_total = curr_total - prev_total
         delta_idle = curr_idle - prev_idle
 
-        # Valid delta window: elapsed between 1s and ttl+30s, positive delta_total, non-negative delta_idle
+        # Accept delta only within ttl + 60s with non-negative idle change.
         if 1.0 <= elapsed <= (ttl + 60) and delta_total > 0 and delta_idle >= 0:
             cpu_pct = 100.0 * (1.0 - (delta_idle / delta_total))
             return max(0.0, min(100.0, round(cpu_pct, 2)))
@@ -165,13 +162,12 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     if not lines:
         return metrics
 
-    # Parse uptime (matches uptime -p e.g. 'up ...' or standard uptime with user/load average)
+    # Matches uptime -p ("up ...") or standard uptime output.
     for line in lines:
         if line.startswith("up ") or ("up" in line and ("user" in line or "load average" in line)):
             metrics["uptime"] = parse_uptime_str(line)
             break
 
-    # Parse Memory from free -m
     for line in lines:
         if line.startswith("Mem:"):
             parts = line.split()
@@ -201,7 +197,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
             metrics["mem_percent"] = max(0.0, min(100.0, round((actual_used / total) * 100, 2)))
             metrics["ram_total_gb"] = round(total / 1024, 1)
 
-    # Parse Multi-Disk metrics from df -h -P (POSIX 1-line format)
+    # -P gives POSIX single-line rows.
     parsed_disks = []
     total_disk_gb = 0.0
     total_used_gb = 0.0
@@ -243,7 +239,6 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
         metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else 0.0
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
-    # Parse CPU cores count
     try:
         metrics["cpu_cores"] = int(lines[-1])
     except (IndexError, ValueError):
@@ -251,7 +246,6 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     if metrics["cpu_cores"] <= 0:
         metrics["cpu_cores"] = 1
 
-    # Parse 1-minute Load Average & Load Percent
     load_1min = 0.0
     loadavg_line = ""
     if len(lines) >= 2:
@@ -277,7 +271,6 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     metrics["load_1min"] = round(load_1min, 2)
     metrics["load_percent"] = load_percent
 
-    # Parse /proc/stat and compute stateful delta cpu_percent matching sar/nmon
     stat_sample = parse_proc_stat(output)
     delta_cpu = None
     if stat_sample and target_id:
@@ -287,7 +280,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     if delta_cpu is not None:
         metrics["cpu_percent"] = delta_cpu
     else:
-        # Fallback to load_percent for first check ever, host reboot, or missing /proc/stat
+        # Fallback when no prior /proc/stat sample exists (first poll, reboot, or missing file).
         metrics["cpu_percent"] = load_percent
 
     return metrics
@@ -388,9 +381,7 @@ async def _check_ssh(
 ) -> CheckerResult:
     """Async check using asyncssh supporting both Linux and Windows SSH hosts."""
     start = time.monotonic()
-    # Gather core system metrics natively from standard tools
     command = "(uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"
-    # Windows PowerShell CIM metric gathering fallback command
     win_command = 'powershell -NoProfile -Command "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $os=Get-CimInstance Win32_OperatingSystem; Write-Output CPU_PCT=$cpu; Write-Output MEM_TOTAL=$([math]::Round($os.TotalVisibleMemorySize/1024,1)); Write-Output MEM_FREE=$([math]::Round($os.FreePhysicalMemory/1024,1)); Get-CimInstance Win32_LogicalDisk | ForEach-Object { if ($_.Size -gt 0) { $u=[math]::Round(($_.Size - $_.FreeSpace)/$_.Size * 100,1); $s=[math]::Round($_.Size/1GB,1); Write-Output DISK=$($_.DeviceID)~$($_.VolumeName)~$s~$u } }"'
 
     client_keys = []
@@ -414,7 +405,6 @@ async def _check_ssh(
             break
         connected = False
         try:
-            # Track connection phases (Phase 1: TCP/KEX/auth vs Phase 2: shell/forks)
             t_conn_start = time.monotonic()
             async with asyncssh.connect(
                 host,
@@ -432,7 +422,6 @@ async def _check_ssh(
                 t_conn_end = time.monotonic()
                 connect_ms = round((t_conn_end - t_conn_start) * 1000, 1)
 
-                # First try Linux command
                 t_exec_start = time.monotonic()
                 result = await conn.run(command, timeout=timeout)
                 t_exec_end = time.monotonic()
@@ -457,7 +446,6 @@ async def _check_ssh(
                         details=metrics
                     )
                 else:
-                    # Fallback to Windows PowerShell query
                     t_win_start = time.monotonic()
                     win_result = await conn.run(win_command, timeout=timeout)
                     t_win_end = time.monotonic()

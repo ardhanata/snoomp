@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Snoomp — Remote Server Deployment Helper
-# ==============================================================================
-# Deploys Snoomp from your workstation to a remote Linux server via SSH.
-#
-# Usage:
-#   ./scripts/deploy-remote.sh user@host [/target/path] [--install]
-#
-# Examples:
-#   ./scripts/deploy-remote.sh root@192.168.1.100 /opt/snoomp --install
-#   ./scripts/deploy-remote.sh ubuntu@snoomp.mycorp.internal
-# ==============================================================================
+# Deploys Snoomp from a workstation to a remote Linux server via SSH.
+# Usage: ./scripts/deploy-remote.sh user@host [/target/path] [--install]
 
 set -euo pipefail
 
@@ -65,10 +55,9 @@ cd "$ROOT_DIR"
 
 echo -e "${BOLD}${CYAN}Preparing Remote Deployment to ${SSH_TARGET}...${NC}"
 
-# 1. Test SSH connection
 echo "  • Verifying SSH connection to ${SSH_TARGET}..."
 if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "${SSH_TARGET}" "echo -n ''" 2>/dev/null; then
-  # Try without batchmode in case password prompt or key passphrase is required
+  # Retry interactively for password or passphrase prompts.
   if ! ssh -o ConnectTimeout=8 "${SSH_TARGET}" "true"; then
     echo -e "${RED}[ERROR] Cannot connect to ${SSH_TARGET} via SSH.${NC}"
     exit 1
@@ -76,7 +65,6 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "${SSH_TARGET}" "echo -n ''" 2>/de
 fi
 echo -e "  ${GREEN}[OK]${NC} SSH connection established."
 
-# 2. Package release bundle
 TMP_PKG="$(mktemp -t snoomp-deploy-XXXXXX.tar.gz)"
 cleanup() {
   rm -f "$TMP_PKG"
@@ -87,7 +75,6 @@ echo "  • Building release package..."
 "${SCRIPT_DIR}/package.sh" "$TMP_PKG" >/dev/null
 echo -e "  ${GREEN}[OK]${NC} Deployment bundle packaged ($(du -h "$TMP_PKG" | cut -f1))."
 
-# 3. Create remote directory and transfer
 echo "  • Preparing remote directory ${REMOTE_DIR}..."
 ssh "${SSH_TARGET}" "mkdir -p ${REMOTE_DIR} 2>/dev/null || sudo mkdir -p ${REMOTE_DIR} && sudo chown \$(id -u):\$(id -g) ${REMOTE_DIR}"
 
@@ -99,7 +86,6 @@ ssh "${SSH_TARGET}" "tar -xzf /tmp/snoomp-deploy.tar.gz -C ${REMOTE_DIR} --strip
 
 echo -e "  ${GREEN}[OK]${NC} Snoomp files synchronized to ${REMOTE_DIR}."
 
-# 4. Optional or requested remote install
 if [ "$DO_INSTALL" = false ] && [ "$UNATTENDED" = false ]; then
   read -r -p "Run installer on remote host now? [Y/n]: " RUN_INSTALL_RESP
   if [[ ! "$RUN_INSTALL_RESP" =~ ^[Nn]$ ]]; then

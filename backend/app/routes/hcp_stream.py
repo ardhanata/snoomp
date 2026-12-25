@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.auth.security import require_editor, require_viewer
 from app.database import get_db
 from app.models.hcp import HcpTenant
+from app.redaction import describe_error
 from app.services import hcp_log_service
 from app.services.hcp_service import NAME
 from app.services.hcp_stream_service import (
@@ -53,7 +54,8 @@ async def poll_hcp_nodes_now(hcp: HcpTenant = Depends(_get_hcp), db: Session = D
     try:
         return await fetch_hcp_node_statistics(hcp, db)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"HCP did not send the node data: {e or type(e).__name__}")
+        logger.warning("Failed polling HCP node statistics for %s: %s", hcp.id, describe_error(e))
+        raise HTTPException(status_code=502, detail="HCP did not return node statistics.")
 
 
 @router.get("/services", dependencies=[Depends(require_viewer)])
@@ -62,7 +64,8 @@ async def get_hcp_services_telemetry(hcp: HcpTenant = Depends(_get_hcp)):
     try:
         return {"services": await fetch_hcp_services_statistics(hcp)}
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Failed querying service statistics: {e}")
+        logger.warning("Failed querying HCP service statistics for %s: %s", hcp.id, describe_error(e))
+        raise HTTPException(status_code=502, detail="Could not query HCP service statistics.")
 
 
 @router.get("/tenants", dependencies=[Depends(require_viewer)])

@@ -111,3 +111,23 @@ def test_slow_monitors_still_count(db):  # noqa: F811
     db.add_all(Heartbeat(target_id="t", status=D, checked_at=now - datetime.timedelta(hours=h)) for h in (2, 1, 0))
     db.commit()
     assert incidents.record_transition(db, target, D, 2)
+
+
+def test_short_five_minute_pause_does_not_bridge_pre_pause_failures(db):  # noqa: F811
+    minutes = lambda n: datetime.timedelta(minutes=n)  # noqa: E731
+    now = datetime.datetime.utcnow()
+    target = Target(id="t", name="t", type="ping", host="h", tags=[], check_interval=60)
+    db.add(target)
+    db.add(Incident(target_id="t", from_status="up", to_status=D, started_at=now - minutes(7), resolved_at=now - minutes(5)))
+    db.add_all([
+        Heartbeat(target_id="t", status=D, checked_at=now - minutes(6)),
+        Heartbeat(target_id="t", status=D, checked_at=now - minutes(5.5)),
+        Heartbeat(target_id="t", status=D, checked_at=now),
+    ])
+    db.commit()
+    assert incidents.record_transition(db, target, D, 1) is None
+    db.add(Heartbeat(target_id="t", status=D, checked_at=now + minutes(1)))
+    db.commit()
+    assert incidents.record_transition(db, target, D, 1)
+    db.commit()
+    assert db.query(Incident).order_by(Incident.id.desc()).first().started_at == now

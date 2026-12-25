@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Snoomp — Self-Contained Deployment Release Packager
-# ==============================================================================
-# Packages the entire repository into a clean distribution archive
-# (snoomp-deploy.tar.gz) suitable for uploading to an offline or remote server.
-#
-# Usage:
-#   ./scripts/package.sh [output_path]
-# ==============================================================================
+# Packages the repository into snoomp-deploy.tar.gz for offline/remote deployment.
+# Usage: ./scripts/package.sh [output_path]
 
 set -euo pipefail
 
@@ -29,7 +22,6 @@ VERSION="$(cat VERSION 2>/dev/null || echo '1.2.0')"
 
 echo -e "${BOLD}${CYAN}Packaging Snoomp Deployment Bundle v${VERSION}...${NC}"
 
-# Define temporary build directory
 TMP_DIR="$(mktemp -d -t snoomp-pkg-XXXXXX)"
 cleanup() {
   rm -rf "$TMP_DIR"
@@ -39,7 +31,6 @@ trap cleanup EXIT
 PKG_DIR="${TMP_DIR}/snoomp"
 mkdir -p "$PKG_DIR"
 
-# Copy project structure while excluding heavy dependencies and caches
 echo "  • Copying core project files..."
 tar -cf - \
   --exclude="node_modules" \
@@ -72,7 +63,6 @@ tar -cf - \
   --exclude="*.py[cod]" \
   docker-compose.yml .env.example VERSION README.md install.sh backend frontend scripts deploy docs 2>/dev/null | (cd "$PKG_DIR" && tar -xf -)
 
-# Copy optional metadata files if present
 for f in LICENSE CONTEXT.md CHANGELOG.md; do
   [ -f "$f" ] && cp -a "$f" "$PKG_DIR/" || true
 done
@@ -80,7 +70,6 @@ done
 chmod +x "$PKG_DIR/install.sh"
 chmod +x "$PKG_DIR/scripts/"*.sh 2>/dev/null || true
 
-# Create tarball
 echo "  • Compressing release archive..."
 tar -czf "$OUTPUT_FILE" -C "$TMP_DIR" snoomp
 

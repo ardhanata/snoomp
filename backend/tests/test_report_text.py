@@ -45,3 +45,31 @@ def test_hcp_reports():
 
 def test_text_is_shown_literally():
     assert pdf._cell("a <b> & c").getPlainText() == "a <b> & c"
+
+
+def test_kpis_escape_markup():
+    table = pdf._kpis([(NASTY, NASTY, NASTY, None)])
+    assert table is not None
+
+
+def test_executive_uses_period_outages_mttr(monkeypatch):
+    import re
+    from reportlab.pdfgen.textobject import PDFTextObject
+
+    drawn = []
+    original = PDFTextObject._formatText
+    monkeypatch.setattr(PDFTextObject, "_formatText", lambda self, text: drawn.append(text) or original(self, text))
+    data = pdf.build_executive_report(
+        [],
+        {"mttr": {"minutes": 999, "sample_size": 7}},
+        99.9,
+        period="the last 7 days",
+        outages={"count": 2, "mean_minutes": 12.0, "longest": [
+            {"name": "a", "started_at": "2026-12-01T00:00:00Z", "minutes": 12, "open": False},
+            {"name": "b", "started_at": "2026-12-02T00:00:00Z", "minutes": 10, "open": True},
+        ]},
+    )
+    assert _is_pdf(data)
+    text = re.sub(r"\s+", " ", " ".join(t.decode() if isinstance(t, bytes) else t for t in drawn))
+    assert "12 min" in text and "999 min" not in text
+    assert "Snoomp Enterprise" not in text

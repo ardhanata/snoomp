@@ -16,16 +16,8 @@ class CheckerResult:
             "details": self.details,
         }
 
-# Fallback thresholds.
-#
-# These are only a floor for the checker's own first pass. The authoritative
-# evaluation happens in app/services/thresholds.py once the worker has the
-# target in hand, because only there are the fleet settings and the monitor's
-# own overrides available. A checker has no database session.
-#
-# Kept deliberately permissive: if this pass marked a host "warning" at a
-# hardcoded 80% CPU, a monitor configured to tolerate 90% would still show as
-# warning — the later evaluation can escalate a status but never relaxes one.
+# Fallback limits for the checker pass; authoritative evaluation runs in
+# app/services/thresholds.py where fleet settings and monitor overrides exist.
 CPU_WARN, CPU_CRIT = 80.0, 95.0
 MEM_WARN, MEM_CRIT = 85.0, 95.0
 DISK_WARN, DISK_CRIT = 85.0, 95.0
@@ -37,13 +29,7 @@ def evaluate_resource_status(
     disk: float,
     thresholds: dict[str, float | None] | None = None,
 ) -> tuple[str, str | None]:
-    """
-    Classify a set of resource readings.
-
-    `thresholds` overrides the module defaults when the caller has resolved
-    values for a specific monitor; the keys match app/services/thresholds.py
-    (cpu_warn, cpu_crit, mem_warn, …). A None value disables that check.
-    """
+    """Classify resource readings. Keys match app/services/thresholds.py; None disables a check."""
     t = thresholds or {}
 
     def limit(key: str, fallback: float) -> float | None:

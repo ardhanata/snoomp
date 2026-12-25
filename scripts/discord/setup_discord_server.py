@@ -40,10 +40,7 @@ except ImportError:
 API_BASE = "https://discord.com/api/v10"
 DEFAULT_CONFIG = Path(__file__).with_name("discord-blueprint.yaml")
 
-# --------------------------------------------------------------------------
-# Discord permission bit flags
-# https://discord.com/developers/docs/topics/permissions
-# --------------------------------------------------------------------------
+# Discord permission bit flags: https://discord.com/developers/docs/topics/permissions
 PERMISSIONS: dict[str, int] = {
     "CREATE_INSTANT_INVITE": 1 << 0,
     "KICK_MEMBERS": 1 << 1,
@@ -107,9 +104,6 @@ DIM = lambda s: _c("2", s)             # noqa: E731
 RED = lambda s: _c("31", s)            # noqa: E731
 
 
-# --------------------------------------------------------------------------
-# Helpers
-# --------------------------------------------------------------------------
 def perms_to_int(names: Iterable[str]) -> int:
     total = 0
     for name in names or []:
@@ -128,9 +122,6 @@ def hex_to_int(color: str | int | None) -> int:
     return int(str(color).lstrip("#"), 16)
 
 
-# --------------------------------------------------------------------------
-# API client with rate-limit handling
-# --------------------------------------------------------------------------
 class DiscordClient:
     def __init__(self, token: str, dry_run: bool = False, verbose: bool = False):
         self.dry_run = dry_run
@@ -187,9 +178,6 @@ class DiscordClient:
         return self.request(method, path, json=payload)
 
 
-# --------------------------------------------------------------------------
-# Reconciler
-# --------------------------------------------------------------------------
 @dataclass
 class Stats:
     created: int = 0
@@ -208,7 +196,6 @@ class ServerBuilder:
         self.role_ids: dict[str, str] = {}   # role name -> id
         self.everyone_id: str = guild_id     # @everyone role id == guild id
 
-    # ---------------------------------------------------------------- guild
     def apply_guild_settings(self) -> None:
         if self.args.skip_guild_settings:
             print(DIM("\n[guild] skipped (--skip-guild-settings)"))
@@ -236,7 +223,6 @@ class ServerBuilder:
         print(f"  {YELLOW('updated')}    {', '.join(payload)}")
         self.stats.updated += 1
 
-    # ---------------------------------------------------------------- roles
     def apply_roles(self) -> None:
         print(BLUE("\n[roles]"))
         existing = {r["name"]: r for r in self.api.get(f"/guilds/{self.guild_id}/roles")}
@@ -335,15 +321,10 @@ class ServerBuilder:
 
         wanted = [s["name"] for s in self.cfg.get("roles", []) if s["name"] in self.role_ids]
 
-        # Discord rejects any requested position >= the bot's own highest role
-        # (400, code 50013). It does NOT renormalize to make room, and it does NOT
-        # renumber existing roles when new ones are created — fresh roles all land at
-        # position 1, tied. So on a guild whose highest position is small, there is
-        # literally nowhere to write an ordered block until the bot's role moves up.
+        # Discord rejects positions >= bot's top role (400, code 50013) and leaves new
+        # roles tied at position 1 without renumbering.
         if bot_top <= len(wanted):
-            # Report the *effective* hierarchy rather than just failing. Discord sorts
-            # equal positions by role ID ascending (lower ID ranks higher), so a fresh
-            # apply usually already displays in blueprint order.
+            # Report effective order: Discord breaks position ties by ascending role ID.
             mine = [
                 all_roles[self.role_ids[n]] for n in wanted
                 if self.role_ids[n] in all_roles
@@ -400,7 +381,6 @@ class ServerBuilder:
         for i, name in enumerate(wanted, 1):
             print(f"  {GREEN('ordered')}    {i}. @{name}")
 
-    # ----------------------------------------------------------- overwrites
     def build_overwrites(self, spec: dict | None) -> list[dict]:
         out = []
         for role_name, rules in (spec or {}).items():
@@ -431,7 +411,6 @@ class ServerBuilder:
             )
         return norm(current) == norm(desired)
 
-    # ------------------------------------------------------------- channels
     def apply_channels(self) -> None:
         print(BLUE("\n[channels]"))
         existing = self.api.get(f"/guilds/{self.guild_id}/channels")
@@ -530,7 +509,6 @@ class ServerBuilder:
         self.stats.created += 1
         return created["id"]
 
-    # ------------------------------------------------------------ preflight
     def preflight(self) -> bool:
         """Verify token, guild membership, and role position before touching anything."""
         print(BLUE("\n[preflight]"))
@@ -577,9 +555,7 @@ class ServerBuilder:
                 (all_roles[r]["position"] for r in member.get("roles", []) if r in all_roles),
                 default=0,
             )
-            # Positions are relative, not fixed slots: creating a role shifts every
-            # role above it up by one. So the only thing that matters is whether the
-            # bot's role sits above the roles it will manage — not the raw number.
+            # Positions shift as roles are created; only order relative to managed roles matters.
             above = [
                 r["name"] for r in all_roles.values()
                 if r["position"] > bot_top and r["name"] != "@everyone"
@@ -600,7 +576,6 @@ class ServerBuilder:
 
         return True
 
-    # ---------------------------------------------------------------- entry
     def run(self) -> None:
         if not self.preflight():
             raise SystemExit(1)
@@ -610,7 +585,6 @@ class ServerBuilder:
         self.apply_channels()
 
 
-# --------------------------------------------------------------------------
 def main() -> int:
     p = argparse.ArgumentParser(description="Provision the Snoomp Discord server.")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG,

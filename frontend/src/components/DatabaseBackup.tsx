@@ -28,9 +28,9 @@ export default function DatabaseBackup({ apiUrl, token }: { apiUrl: string; toke
 
   if (!state) return null;
   const Icon = state.ok ? CheckCircle : WarningCircle;
-  const text = !state.available ? 'The daily backup is not installed on this server.'
-    : state.last_at ? `Last backup: ${formatDateTime(state.last_at)}, ${size(state.size || 0)}. Backups on the server: ${state.count}.`
-      : 'There is no backup yet.';
+  const text = !state.available ? 'Daily backup is not installed on this server.'
+    : state.last_at ? `Last backup: ${formatDateTime(state.last_at)}, ${size(state.size || 0)}. Stored backups: ${state.count}.`
+      : 'No backups yet.';
 
   return (
     <section className="backup-state" aria-labelledby="backup-state-title">
@@ -41,7 +41,7 @@ export default function DatabaseBackup({ apiUrl, token }: { apiUrl: string; toke
       </p>
       {state.error ? <p className="backup-state-note">{state.error}</p> : null}
       <p className="backup-state-note">
-        Every day at 01:00 WIB. It contains all data, with user accounts and history. Credentials are encrypted: to restore, you also need the key file of this server.
+        Runs daily at 01:00 WIB. Includes all data, user accounts, and history. Credentials are encrypted; keep this server&apos;s key file to restore.
       </p>
     </section>
   );

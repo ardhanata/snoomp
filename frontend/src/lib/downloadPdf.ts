@@ -1,14 +1,5 @@
-/**
- * Download a server-generated PDF report.
- *
- * The reports are behind auth, so a plain <a href> or window.open cannot fetch
- * them — the token lives in memory/localStorage and never travels as a cookie.
- * Fetching as a blob and clicking a synthetic link is the only way to get an
- * authenticated download *and* control the filename.
- *
- * The filename comes from the server's Content-Disposition so the document and
- * its file agree; the fallback only applies if a proxy strips the header.
- */
+// Reports require Bearer auth, so fetch as a blob instead of using <a href>.
+// Uses Content-Disposition filename when present; fallback covers header-stripping proxies.
 
 export interface DownloadResult {
   ok: boolean;
@@ -49,8 +40,7 @@ export async function downloadPdf(
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    // Revoking immediately can cancel the download in some browsers; one turn
-    // of the event loop is enough for the click to be consumed.
+    // Delay revoke so the browser finishes starting the download.
     setTimeout(() => URL.revokeObjectURL(href), 10_000);
 
     return { ok: true, filename };

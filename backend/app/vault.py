@@ -158,7 +158,10 @@ def load(db) -> Vault:
             db.add(rows[0])
         db.commit()
         rows = db.query(VaultKey).all()
-    vault = Vault(master, {r.version: r.wrapped for r in rows}, next(r.version for r in rows if r.active))
+    active_version = next((r.version for r in rows if r.active), None)
+    if active_version is None:
+        raise VaultError("No active data key exists in the database.")
+    vault = Vault(master, {r.version: r.wrapped for r in rows}, active_version)
     install(vault)
     return vault
 
@@ -193,7 +196,11 @@ def unseal(value: Any, where: str) -> Any:
     vault = current()
     version = version_of(value)
     if version is not None and not vault.has(version):
-        vault = _load_own_session()  # the data key was changed while this process ran
+        with _lock:
+            if _vault is None or not _vault.has(version):
+                vault = _load_own_session()  # the data key was changed while this process ran
+            else:
+                vault = _vault
     return vault.open(value, where)
 
 

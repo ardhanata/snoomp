@@ -12,7 +12,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from app.models.hcp import HcpTenant
-from app.services import hcp_service
+from app.redaction import describe_error
+from app.services import hcp_service, history
 
 logger = logging.getLogger(__name__)
 
@@ -72,17 +73,31 @@ def _quota_states(metrics: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, 
     return states
 
 
-def announce(db: Session, hcp: HcpTenant, changes: List[Dict[str, Any]], about: str = "quota") -> None:
+def _short_error(error: Exception) -> str:
+    if isinstance(error, (PermissionError, LookupError)):
+        return str(error) or type(error).__name__
+    described = describe_error(error).rstrip(": ").strip()
+    return described or type(error).__name__
+
+
+def announce(
+    hcp_id: str,
+    hcp_name: str,
+    hcp_host: str,
+    changes: List[Dict[str, Any]],
+    about: str = "quota",
+) -> None:
+    from app.database import SessionLocal
     from app.notifications import discord
     from app.services.links import hcp_url
     from app.services.notification_service import notify_default_channels
 
     if not changes:
         return
-    link = hcp_url(hcp.id)
+    link = hcp_url(hcp_id)
     for change in changes:
         discord.notify_status_change(
-            target_name=change["name"], host=hcp.host, target_type=f"hcp {about}",
+            target_name=change["name"], host=hcp_host, target_type=f"hcp {about}",
             prev_status=change["old"], new_status=change["new"], error=change["detail"],
             was_critical=change["was_critical"], url=link,
         )
@@ -91,7 +106,11 @@ def announce(db: Session, hcp: HcpTenant, changes: List[Dict[str, Any]], about: 
     lines = [f"{c['new'].upper()}: {c['name']}, {c['detail']}" for c in changes]
     if link:
         lines.append(f"Open in Snoomp: {link}")
-    notify_default_channels(db, worst, f"HCP {about}: {hcp.name}", "\n".join(lines))
+    notify_db = SessionLocal()
+    try:
+        notify_default_channels(notify_db, worst, f"HCP {about}: {hcp_name}", "\n".join(lines))
+    finally:
+        notify_db.close()
 
 
 def overview(db: Session, now: Optional[datetime.datetime] = None) -> List[Dict[str, Any]]:
@@ -137,6 +156,7 @@ async def sync(hcp: HcpTenant, db: Session, now: Optional[datetime.datetime] = N
     """Read one endpoint, store the result and report what changed. Returns whether HCP answered."""
     from app.websockets import publish_update
 
+    hcp_id = hcp.id
     error: Optional[Exception] = None
     metrics: Dict[str, Any] = {}
     try:
@@ -145,7 +165,10 @@ async def sync(hcp: HcpTenant, db: Session, now: Optional[datetime.datetime] = N
         error = exc
     now = now or datetime.datetime.utcnow()
     # Sync Now and the scheduled sync can overlap; the lock keeps them from sending an alert twice.
-    db.refresh(hcp, with_for_update=True)
+    locked = db.query(HcpTenant).filter_by(id=hcp_id).with_for_update().first()
+    if locked is None:
+        return False
+    hcp = locked
     previous = dict(hcp.metrics_cache or {})
     changes: List[Dict[str, Any]] = []
 
@@ -165,18 +188,24 @@ async def sync(hcp: HcpTenant, db: Session, now: Optional[datetime.datetime] = N
         hcp.last_error = None
     else:
         # last_sync_at stays: it says how old the figures on the page are.
-        logger.warning("Sync of HCP endpoint '%s' failed: %s", hcp.name, error)
+        logger.warning("Sync of HCP endpoint '%s' failed: %s: %s", hcp.name, type(error).__name__, error)
         hcp.last_status = "down"
-        hcp.last_error = str(error) or type(error).__name__
-        if hcp.last_sync_at and now - hcp.last_sync_at > STALE_AFTER and not previous.get("sync_alerted"):
+        hcp.last_error = _short_error(error)
+        since = hcp.last_sync_at or hcp.created_at
+        if since and now - since > STALE_AFTER and not previous.get("sync_alerted"):
+            detail = (
+                f"No storage data since {hcp.last_sync_at:%d %b %H:%M} UTC. Snoomp cannot monitor the quotas"
+                if hcp.last_sync_at else "No storage data yet. Snoomp cannot monitor the quotas"
+            )
             changes = [{"name": f"HCP {hcp.name} sync", "old": "up", "new": "warning", "was_critical": False,
-                        "detail": f"No storage data since {hcp.last_sync_at:%d %b %H:%M} UTC. "
-                                  "Snoomp cannot monitor the quotas"}]
+                        "detail": detail}]
             hcp.metrics_cache = {**previous, "sync_alerted": True}
 
+    hcp_name, hcp_host = hcp.name, hcp.host
     db.commit()
+    history.clear_cache()
     # Mail and chat servers can be slow; the API must keep answering.
-    await asyncio.to_thread(announce, db, hcp, changes)
+    await asyncio.to_thread(announce, hcp_id, hcp_name, hcp_host, changes)
     publish_update({"type": "hcp_reload"})
     return error is None
 

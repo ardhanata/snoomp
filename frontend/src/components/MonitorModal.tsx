@@ -125,6 +125,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     tcp: { formatText: 'name, ip/hostname, port, check_interval', headers: 'name,host,port,check_interval', sample: 'Web HTTP Port,127.0.0.1,80,60' },
     dns: { formatText: 'name, ip/hostname, resolve_type(A/AAAA/CNAME/MX/TXT), dns_server, check_interval', headers: 'name,host,resolve_type,dns_server,check_interval', sample: 'Cloudflare DNS Lookup,one.one.one.one,A,1.1.1.1,60' },
     db: { formatText: 'name, connection_string, verification_query, check_interval', headers: 'name,connection_string,query,check_interval', sample: 'App DB check,postgresql://postgres:postgres@localhost:5432/postgres,SELECT 1,60' },
+    mongodb: { formatText: 'name, connection_string, check_interval', headers: 'name,connection_string,check_interval', sample: 'App MongoDB,mongodb://user:pass@localhost:27017/mydb,60' },
+    redis: { formatText: 'name, connection_string, check_interval', headers: 'name,connection_string,check_interval', sample: 'App Redis,redis://:password@localhost:6379/0,60' },
     push: { formatText: 'name, check_interval', headers: 'name,check_interval', sample: 'Cron Backup Job,120' },
   };
 
@@ -331,10 +333,18 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           item.config_json.dns_server = cols[3]?.trim() || undefined;
           item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : Number(checkInterval);
         } else if (type === 'db') {
-          item.host = 'postgresql-db';
+          item.host = parseHostFromUri(hostVal, 'postgresql-db');
           item.config_json.connection_string = hostVal;
           item.config_json.query = cols[2]?.trim() || 'SELECT 1';
           item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : Number(checkInterval);
+        } else if (type === 'mongodb') {
+          item.host = parseHostFromUri(hostVal, 'mongodb-db');
+          item.config_json.connection_string = hostVal;
+          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
+        } else if (type === 'redis') {
+          item.host = parseHostFromUri(hostVal, 'redis-cache');
+          item.config_json.connection_string = hostVal;
+          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
         } else if (type === 'push') {
           item.host = 'passive-push';
           item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
@@ -567,7 +577,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   return (
     <Dialog guardInput isOpen={isOpen} onClose={onClose} aria-labelledby="monitor-modal-title" className="modal-content">
         <div className="modal-header">
-          <h3 id="monitor-modal-title">{editingMonitor ? 'Edit Monitor Target' : 'Create Monitor Target'}</h3>
+          <h3 id="monitor-modal-title">{editingMonitor ? 'Edit monitor' : 'Add monitor'}</h3>
           <IconButton
             icon={<X size={16} />}
             variant="neutral"
@@ -581,7 +591,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         <form onSubmit={handleSubmit}>
           <div className="form-row">
             <div className="form-group">
-              <label htmlFor="monitor-name">Target Name *</label>
+              <label htmlFor="monitor-name">Monitor name *</label>
               <input 
                 id="monitor-name"
                 type="text" 
@@ -684,7 +694,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 </div>
               ) : (
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  <span style={{ fontWeight: '600' }}>Format (no header line):</span>
+                  <span style={{ fontWeight: '600' }}>Format (header line optional):</span>
                   <code style={{ display: 'block', background: 'var(--surface-sunken)', padding: '4px 8px', borderRadius: '4px', marginTop: '4px', fontFamily: 'var(--font-mono)', color: 'var(--accent-text)' }}>
                     {getCsvFormatText()}
                   </code>
@@ -1362,11 +1372,12 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           token={token}
           notification={selectedNotification}
           onSaved={async () => {
+            const previousIds = new Set(availableNotifications.map(n => n.id).filter(Boolean));
             const fresh = await loadNotifications();
             if (!selectedNotification && fresh.length > 0) {
-              const newest = fresh[0];
-              if (newest?.id && !selectedNotificationIds.includes(newest.id)) {
-                setSelectedNotificationIds(prev => [...prev, newest.id!]);
+              const newest = fresh.find(n => n.id && !previousIds.has(n.id)) ?? fresh[fresh.length - 1];
+              if (newest?.id) {
+                setSelectedNotificationIds(prev => (prev.includes(newest.id!) ? prev : [...prev, newest.id!]));
               }
             }
           }}

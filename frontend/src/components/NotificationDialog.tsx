@@ -197,7 +197,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
       const data = await res.json();
       if (!res.ok) {
-        setTestResult({ success: false, message: data.detail || 'The test alert is not sent.' });
+        setTestResult({ success: false, message: data.detail || 'Could not send the test alert.' });
       } else {
         setTestResult({ success: true, message: data.message || 'Test alert sent.' });
       }
@@ -243,7 +243,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.detail || 'The channel is not saved.');
+        throw new Error(data.detail || 'Could not save the channel.');
       }
 
       onSaved();
@@ -277,7 +277,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
       if (!res.ok) {
         const data = await res.json();
-        throw new Error(data.detail || 'The channel is not deleted.');
+        throw new Error(data.detail || 'Could not delete the channel.');
       }
 
       if (onDeleted) onDeleted();
@@ -339,7 +339,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Bell size={20} style={{ color: 'var(--accent-text)' }} />
             <h3 id="notification-dialog-title" style={{ margin: 0, fontSize: '16px', fontWeight: 600 }}>
-              {isEditing ? `Edit Notification` : `Setup Notification`}
+              {isEditing ? 'Edit notification channel' : 'Add notification channel'}
             </h3>
           </div>
           <IconButton

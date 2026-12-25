@@ -1,7 +1,4 @@
-/**
- * Utility functions for tag normalization, comparison, and merging.
- * Ensures tag handling across Snoomp is strictly case-insensitive.
- */
+// Case-insensitive tag helpers.
 
 // Site location is a reserved tag; a monitor carries at most one.
 export const SITE_TAGS = ['dc', 'drc'] as const;
@@ -9,20 +6,11 @@ export const SITE_TAGS = ['dc', 'drc'] as const;
 export const isSiteTag = (tag: string): boolean =>
   (SITE_TAGS as readonly string[]).includes((tag || '').trim().toLowerCase());
 
-/**
- * Normalizes a single tag: trims whitespace and converts to lowercase.
- */
 export const normalizeTag = (tag: string): string => {
   return (tag || '').trim().toLowerCase();
 };
 
-/**
- * Normalizes an array or comma-separated list of tags:
- * - Trims whitespace
- * - Converts to lowercase
- * - Strips empty tags
- * - Deduplicates case-insensitively while preserving first-seen order
- */
+// Splits comma-separated items and deduplicates case-insensitively, keeping first-seen order.
 export const normalizeTags = (tags: any): string[] => {
   if (!tags) return [];
   const list = Array.isArray(tags) ? tags : [tags];
@@ -42,18 +30,12 @@ export const normalizeTags = (tags: any): string[] => {
   return out;
 };
 
-/**
- * Checks if two tags are equal case-insensitively.
- */
 export const tagEquals = (a: string | null | undefined, b: string | null | undefined): boolean => {
   if (!a && !b) return true;
   if (!a || !b) return false;
   return a.trim().toLowerCase() === b.trim().toLowerCase();
 };
 
-/**
- * Checks if a list of tags contains a target tag case-insensitively.
- */
 export const tagIncludes = (tags: (string | any)[] | undefined | null, targetTag: string): boolean => {
   if (!tags || !Array.isArray(tags)) return false;
   const target = (targetTag || '').trim().toLowerCase();
@@ -61,9 +43,6 @@ export const tagIncludes = (tags: (string | any)[] | undefined | null, targetTag
   return tags.some(t => typeof t === 'string' && t.trim().toLowerCase() === target);
 };
 
-/**
- * Merges multiple tag lists case-insensitively without duplicate entries.
- */
 export const mergeTags = (
   existingTags: (string | any)[] | undefined | null,
   newTags: (string | any)[] | undefined | null
@@ -71,9 +50,6 @@ export const mergeTags = (
   return normalizeTags([...(existingTags || []), ...(newTags || [])]);
 };
 
-/**
- * Removes tags case-insensitively from a tag list.
- */
 export const removeTags = (
   tags: (string | any)[] | undefined | null,
   tagsToRemove: (string | any)[] | undefined | null

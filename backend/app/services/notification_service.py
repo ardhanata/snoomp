@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 # Enterprise Snoomp asset branding for Apprise notifications
 APPRISE_ASSET = apprise.AppriseAsset(
     app_id="Snoomp",
-    app_desc="Snoomp Enterprise Observability",
+    app_desc="Snoomp",
     app_url="https://github.com/ardhanata/snoomp",
     default_html_color="#10b981",
 )
@@ -278,19 +278,30 @@ def send_apprise_notification(
 send_notification = send_apprise_notification
 
 
-def send_direct_discord(webhook_url: str, title: str, body: str, color: int = 0x3b82f6) -> bool:
+def send_direct_discord(
+    webhook_url: str,
+    title: str,
+    body: str,
+    color: int = 0x3b82f6,
+    username: str = "",
+    prefix_message: str = "",
+) -> bool:
     """Send rich Discord webhook message with embed styling."""
-    payload = {
+    payload: Dict[str, Any] = {
         "embeds": [
             {
                 "title": title,
                 "description": body,
                 "color": color,
-                "footer": {"text": "Snoomp Enterprise Observability"},
+                "footer": {"text": "Snoomp"},
                 "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
             }
         ]
     }
+    if username:
+        payload["username"] = username
+    if prefix_message:
+        payload["content"] = prefix_message
     with httpx.Client(timeout=8.0) as client:
         resp = client.post(webhook_url, json=payload)
         resp.raise_for_status()
@@ -312,9 +323,16 @@ def send_direct_telegram(bot_token: str, chat_id: str, message: str) -> bool:
         return True
 
 
-def send_direct_slack(webhook_url: str, title: str, body: str, color: str = "#3b82f6") -> bool:
+def send_direct_slack(
+    webhook_url: str,
+    title: str,
+    body: str,
+    color: str = "#3b82f6",
+    channel: str = "",
+    username: str = "",
+) -> bool:
     """Send Slack webhook message with attachment payload."""
-    payload = {
+    payload: Dict[str, Any] = {
         "attachments": [
             {
                 "fallback": f"{title}: {body}",
@@ -325,6 +343,10 @@ def send_direct_slack(webhook_url: str, title: str, body: str, color: str = "#3b
             }
         ]
     }
+    if channel:
+        payload["channel"] = channel
+    if username:
+        payload["username"] = username
     with httpx.Client(timeout=8.0) as client:
         resp = client.post(webhook_url, json=payload)
         resp.raise_for_status()
@@ -391,7 +413,14 @@ def dispatch_notification(
         if t == "discord":
             webhook_url = cfg.get("discordWebhookUrl", "").strip()
             if webhook_url:
-                return send_direct_discord(webhook_url, title, body, color=color_int)
+                return send_direct_discord(
+                    webhook_url,
+                    title,
+                    body,
+                    color=color_int,
+                    username=(cfg.get("discordUsername") or "").strip(),
+                    prefix_message=(cfg.get("discordPrefixMessage") or "").strip(),
+                )
 
         elif t == "telegram":
             bot_token = cfg.get("telegramBotToken", "").strip()
@@ -403,7 +432,14 @@ def dispatch_notification(
         elif t == "slack":
             webhook_url = cfg.get("slackwebhookURL", "").strip()
             if webhook_url:
-                return send_direct_slack(webhook_url, title, body, color=color_hex)
+                return send_direct_slack(
+                    webhook_url,
+                    title,
+                    body,
+                    color=color_hex,
+                    channel=(cfg.get("slackchannel") or "").strip(),
+                    username=(cfg.get("slackusername") or "").strip(),
+                )
 
         elif t == "webhook":
             return send_direct_webhook(cfg, title, body, monitor_data)
@@ -432,10 +468,10 @@ def test_notification_channel(notif_type: str, name: str, cfg: Dict[str, Any]) -
     now_str = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
     title = f"⚠️ [TEST] Snoomp Alert Test: {name}"
     body = (
-        f"This is a test alert from **Snoomp Enterprise Observability**.\n"
+        f"This is a test alert from **Snoomp**.\n"
         f"- **Channel**: {name} (`{notif_type.upper()}`)\n"
         f"- **Time**: {now_str} UTC\n\n"
-        f"If you received this message, your Apprise alert configuration is working properly!"
+        f"If you received this message, your notification channel works."
     )
     monitor_dummy = {
         "name": "Test Monitor (Snoomp)",
@@ -454,11 +490,11 @@ def test_notification_channel(notif_type: str, name: str, cfg: Dict[str, Any]) -
             monitor_data=monitor_dummy
         )
         if success:
-            return {"success": True, "message": f"Test alert sent."}
+            return {"success": True, "message": "Test alert sent."}
         else:
-            return {"success": False, "message": f"The service did not accept the test alert. Examine the settings."}
+            return {"success": False, "message": "The service rejected the test alert. Check the channel settings."}
     except Exception as e:
-        return {"success": False, "message": f"The test alert is not sent: {describe_error(e)}"}
+        return {"success": False, "message": f"Could not send the test alert: {describe_error(e)}"}
 
 
 def notify_default_channels(db, status: str, title: str, body: str) -> int:

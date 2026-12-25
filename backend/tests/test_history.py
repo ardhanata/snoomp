@@ -150,4 +150,49 @@ def test_public_page_shows_outages_but_no_internal_details(db):
     assert "10.9.9" not in str(page) and "oracle" not in str(page)
 
     pages = status_pages.list_public_status_pages(db)["pages"]
-    assert pages == [{"name": "Page", "slug": "page", "description": None, "services": 2, "down": 1, "degraded": 0}]
+    assert pages == [{"name": "Page", "slug": "page", "description": None, "services": 1, "down": 1, "degraded": 0}]
+
+
+def test_clear_cache_during_load_prevents_stale_write_and_prunes_locks():
+    history._cache.clear()
+    history._locks.clear()
+
+    def load_stale():
+        history.clear_cache()
+        return "stale"
+
+    assert history.cached("k1", 60, load_stale) == "stale"
+    assert "k1" not in history._cache
+    assert "k1" not in history._locks
+
+    assert history.cached("k2", 0.0, lambda: "v") == "v"
+    assert history.cached("k3", 60, lambda: "fresh") == "fresh"
+    assert "k2" not in history._locks
+    history.clear_cache()
+    history._locks.clear()
+
+
+def test_maintenance_changed_runs_even_if_recount_fails(db, monkeypatch):
+    import types
+    from app.models.maintenance import Maintenance
+    from app.routes import maintenance as maint_route
+
+    target = Target(id="t1", name="T1", type="ping", host="h", tags=[])
+    db.add(target)
+    db.commit()
+    calls = []
+    monkeypatch.setattr(maint_route.history, "recount", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(maint_route, "_changed", lambda: calls.append("changed"))
+    now = datetime.datetime.utcnow()
+    body = maint_route.MaintenanceIn(
+        reason="Late patch",
+        starts_at=now - datetime.timedelta(hours=1),
+        ends_at=now + datetime.timedelta(hours=1),
+        target_ids=["t1"],
+        late_reason="Emergency fix",
+    )
+    admin = types.SimpleNamespace(username="admin", role="admin")
+    result = maint_route.create_maintenance(body, db=db, user=admin)
+    assert result["late"] is True
+    assert calls == ["changed"]
+    assert db.query(Maintenance).count() == 1

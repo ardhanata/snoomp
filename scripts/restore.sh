@@ -23,15 +23,24 @@ else stop "Docker Compose not found."; fi
 
 TMP="$(mktemp -d -t snoomp-restore-XXXXXX)"
 STOPPED=false
+RESTORE_ENV=false
+NEW_CREATED=false
+SWAPPED=false
+PG_USER=""
+NEW=""
+# SQL in <database>; stops at the first error
+sql() { $COMPOSE exec -T db psql -X -q -At -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$1" -c "$2" </dev/null; }
 finish() {
   code=$?
+  if [ "$code" -ne 0 ] && [ "$NEW_CREATED" = true ] && [ "$SWAPPED" = false ]; then
+    sql postgres "DROP DATABASE IF EXISTS \"$NEW\" WITH (FORCE)" >/dev/null 2>&1 || true
+  fi
   rm -rf "$TMP"
-  $COMPOSE exec -T db rm -f /tmp/restore.dump </dev/null >/dev/null 2>&1 || true
   if [ "$STOPPED" = true ]; then
     step "Starting Snoomp..."
-    $COMPOSE start api worker </dev/null || true
+    $COMPOSE start api worker backup </dev/null || true
   fi
-  if [ $code -ne 0 ]; then echo "[ERROR] The restore did not complete. The current database is unchanged." >&2; fi
+  if [ "$code" -ne 0 ]; then echo "[ERROR] The restore did not complete. The current database is unchanged." >&2; fi
 }
 trap finish EXIT
 
@@ -44,9 +53,7 @@ case "$FILE" in
     [ -f "$DUMP" ] || stop "The archive has no database.dump."
     if [ -f "$TMP/snoomp.env" ]; then
       if [ "${2:-}" = "--restore-env" ]; then
-        [ ! -f .env ] || cp .env ".env.before-restore"
-        cp "$TMP/snoomp.env" .env
-        step ".env restored. The previous file is .env.before-restore."
+        RESTORE_ENV=true
       else
         step "The archive has an .env file. Use --restore-env to restore it too."
       fi
@@ -65,18 +72,15 @@ done
 
 NEW="${PG_DB}_new"
 OLD="${PG_DB}_old"
-# SQL in <database>; stops at the first error
-sql() { $COMPOSE exec -T db psql -X -q -At -v ON_ERROR_STOP=1 -U "$PG_USER" -d "$1" -c "$2" </dev/null; }
 
 step "Restoring into a new database..."
-$COMPOSE cp "$DUMP" db:/tmp/restore.dump
 sql postgres "DROP DATABASE IF EXISTS \"$NEW\" WITH (FORCE)"
 sql postgres "CREATE DATABASE \"$NEW\""
+NEW_CREATED=true
 # TimescaleDB needs these two calls around a restore; without them the metrics table is damaged.
 sql "$NEW" "CREATE EXTENSION IF NOT EXISTS timescaledb"
 sql "$NEW" "SELECT timescaledb_pre_restore()" >/dev/null
-$COMPOSE exec -T db pg_restore -U "$PG_USER" -d "$NEW" --no-owner --no-privileges --exit-on-error \
-  /tmp/restore.dump </dev/null || { sql postgres "DROP DATABASE IF EXISTS \"$NEW\" WITH (FORCE)"; exit 1; }
+$COMPOSE exec -T db pg_restore -U "$PG_USER" -d "$NEW" --no-owner --no-privileges --exit-on-error < "$DUMP"
 sql "$NEW" "SELECT timescaledb_post_restore()" >/dev/null
 
 MONITORS="$(sql "$NEW" "SELECT count(*) FROM targets")"
@@ -85,7 +89,7 @@ LAST="$(sql "$NEW" "SELECT coalesce(to_char(max(checked_at) + interval '7 hours'
 
 step "Changing to the restored database..."
 STOPPED=true
-$COMPOSE stop api worker </dev/null
+$COMPOSE stop api worker backup </dev/null
 sql postgres "DROP DATABASE IF EXISTS \"$OLD\" WITH (FORCE)"
 # The workers of TimescaleDB hold a connection, and a database in use cannot get a new name.
 swap() {
@@ -98,6 +102,13 @@ swap "$PG_DB" "$OLD" || { sql postgres "ALTER DATABASE \"$PG_DB\" WITH ALLOW_CON
 if ! swap "$NEW" "$PG_DB"; then
   swap "$OLD" "$PG_DB"
   exit 1
+fi
+SWAPPED=true
+
+if [ "$RESTORE_ENV" = true ]; then
+  [ ! -f .env ] || cp .env ".env.before-restore"
+  cp "$TMP/snoomp.env" .env
+  step ".env restored. The previous file is .env.before-restore."
 fi
 
 echo ""

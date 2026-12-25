@@ -209,7 +209,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             {/* Tag Modification */}
             <div role="group" aria-labelledby="batch-tag-mod" style={{ background: 'var(--bg-void)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
               <div id="batch-tag-mod" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <Tag size={16} color="var(--accent-text)" /> Tags Modification
+                <Tag size={16} color="var(--accent-text)" /> Tags
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', marginBottom: '12px' }}>
                 <button
@@ -244,10 +244,10 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
 
               {tagAction !== 'keep' && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
-                  {/* Section 1: Environment Tags */}
+                  {/* Environment Tags */}
                   <div>
                     <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>
-                      Section 1: Environment Tags
+                      Environment
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {envTagOptions.map(env => {
@@ -307,10 +307,10 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                     </div>
                   )}
 
-                  {/* Modifiable Tag Input */}
+                  {/* Tag Input */}
                   <div>
                     <label htmlFor="batch-tags-input" style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>
-                      Modifiable Tag Input
+                      Tags
                     </label>
                     <input
                       id="batch-tags-input"
@@ -360,14 +360,14 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                   onClick={() => setEnabledState('enable')}
                   style={{ flex: 1, fontSize: '12px', padding: '8px', borderRadius: '8px', background: enabledState === 'enable' ? 'rgba(var(--up-rgb), 0.15)' : 'transparent', border: `1px solid ${enabledState === 'enable' ? 'var(--color-up)' : 'var(--border)'}`, color: enabledState === 'enable' ? 'var(--color-up)' : 'var(--text-muted)', cursor: 'pointer' }}
                 >
-                  Enable All
+                  Resume all
                 </button>
                 <button
                   type="button"
                   onClick={() => setEnabledState('disable')}
                   style={{ flex: 1, fontSize: '12px', padding: '8px', borderRadius: '8px', background: enabledState === 'disable' ? 'rgba(var(--down-rgb), 0.15)' : 'transparent', border: `1px solid ${enabledState === 'disable' ? 'var(--color-down)' : 'var(--border)'}`, color: enabledState === 'disable' ? 'var(--color-down)' : 'var(--text-muted)', cursor: 'pointer' }}
                 >
-                  Disable All
+                  Pause all
                 </button>
               </div>
             </div>
@@ -383,7 +383,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                     <ArrowsClockwise size={16} className="spin" /> Applying…
                   </span>
                 ) : (
-                  'Apply Batch Updates'
+                  'Save changes'
                 )}
               </button>
             </div>

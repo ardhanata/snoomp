@@ -45,6 +45,7 @@ export default function PreferencesTagsTab({
   const safeMonitors = Array.isArray(monitors) ? monitors : [];
   const allTagNames = normalizeTags([
     ...(allTags || []),
+    ...Object.keys(tagColorsMap),
     ...safeMonitors.map(m => normalizeTags(m?.tags)).flat(),
     ...customTags
   ]);
@@ -81,7 +82,7 @@ export default function PreferencesTagsTab({
       if (onSavedSettings) onSavedSettings(res);
       announceSaved();
     } catch (err) {
-      console.error('Failed to save tag colour setting:', err);
+      console.error('Failed to save tag color setting:', err);
     }
   };
 
@@ -116,7 +117,7 @@ export default function PreferencesTagsTab({
         const res = await saveSettings(apiUrl, token, { appearance: updatedAppearance });
         if (onSavedSettings) onSavedSettings(res);
       } catch (err) {
-        console.error('Failed to move tag colour on rename:', err);
+        console.error('Failed to move tag color on rename:', err);
       }
     }
 
@@ -144,7 +145,7 @@ export default function PreferencesTagsTab({
           const res = await saveSettings(apiUrl, token, { appearance: updatedAppearance });
           if (onSavedSettings) onSavedSettings(res);
         } catch (err) {
-          console.error('Failed to remove tag colour on delete:', err);
+          console.error('Failed to remove tag color on delete:', err);
         }
       }
       if (onDeleteTag) onDeleteTag(tagName);
@@ -164,7 +165,7 @@ export default function PreferencesTagsTab({
           <Icon icon={Tag} size={16} /> Tags
         </strong>
         <p style={{ margin: 0, fontSize: '12px', color: 'var(--muted)' }}>
-          {canEdit ? 'Select a colour for each tag. Auto selects a colour for you.' : 'Only an administrator can change tags here.'}
+          {canEdit ? 'Select a color for each tag. Auto picks a color for you.' : 'Only an administrator can change tags here.'}
         </p>
       </div>
 
@@ -331,14 +332,14 @@ export default function PreferencesTagsTab({
                       {canEdit ? <>
                       <div
                         role="radiogroup"
-                        aria-label={`Colour for ${tagItem.name}`}
+                        aria-label={`Color for ${tagItem.name}`}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
                       >
                         <button
                           type="button"
                           role="radio"
                           aria-checked={isAuto}
-                          aria-label={`Auto colour for ${tagItem.name}`}
+                          aria-label={`Auto color for ${tagItem.name}`}
                           onClick={() => handleUpdateColor(tagItem.name, null)}
                           style={{
                             height: '24px',
@@ -368,7 +369,7 @@ export default function PreferencesTagsTab({
                               type="button"
                               role="radio"
                               aria-checked={isSelected}
-                              aria-label={`${preset} colour for ${tagItem.name}`}
+                              aria-label={`${preset} color for ${tagItem.name}`}
                               onClick={() => handleUpdateColor(tagItem.name, preset)}
                               title={preset.charAt(0).toUpperCase() + preset.slice(1)}
                               style={{
@@ -395,8 +396,8 @@ export default function PreferencesTagsTab({
                         })}
 
                         <label
-                          title={isCustomColor ? `Custom colour (${assignedColor})` : 'Choose custom colour'}
-                          aria-label={`Custom colour for ${tagItem.name}`}
+                          title={isCustomColor ? `Custom color (${assignedColor})` : 'Choose custom color'}
+                          aria-label={`Custom color for ${tagItem.name}`}
                           style={{
                             position: 'relative',
                             width: '24px',
@@ -421,7 +422,7 @@ export default function PreferencesTagsTab({
                           <input
                             type="color"
                             value={isCustomColor ? assignedColor : '#2563eb'}
-                            aria-label={`Pick custom colour for ${tagItem.name}`}
+                            aria-label={`Pick custom color for ${tagItem.name}`}
                             onChange={(e) => handleUpdateColor(tagItem.name, e.target.value)}
                             style={{
                               position: 'absolute',

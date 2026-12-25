@@ -78,7 +78,7 @@ def test_a_monitor_without_checks_is_not_available_100_percent(db, pdf_text):  #
     report = availability_report.build(db, "a", 720, NOW)
     assert report["uptime_pct"] is None and report["mttr_min"] is None and report["mtbf_hours"] is None
     text = pdf_text(build_monitor_report, t, report)
-    assert "No checks" in text and "100" not in text and "SLA" not in text
+    assert "No qualifying checks" in text and "100" not in text and "SLA" not in text
 
 
 def test_a_young_monitor_shows_since_when(db, pdf_text):  # noqa: F811

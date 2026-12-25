@@ -4,7 +4,8 @@ import datetime
 import io
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import String, cast, or_
 from sqlalchemy.orm import Session
 
@@ -86,15 +87,29 @@ def _cell(value: Any) -> str:
 
 @router.get("/export")
 def export_entries(found=Depends(_filtered), db: Session = Depends(get_db)):
-    out = io.StringIO()
-    writer = csv.writer(out)
-    writer.writerow(["Time (WIB)", "User", "Address", "Action", "Type", "Name", "Changes"])
-    for e in found.limit(_LONGEST_EXPORT):
-        at = e.at.replace(tzinfo=datetime.timezone.utc).astimezone(_WIB)
-        writer.writerow([at.strftime("%Y-%m-%d %H:%M:%S"), *map(_cell, (
-            e.actor, e.ip, e.action, e.object_type, e.object_name, "; ".join(map(_describe, e.changes or []))))])
     audit.record(db, "exported", "Change log", "Change log")
     db.commit()
     name = f"snoomp-change-log-{datetime.datetime.now(_WIB):%Y-%m-%d}.csv"
-    # The mark makes Excel read the file as UTF-8.
-    return Response("\ufeff" + out.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    def generate():
+        out = io.StringIO()
+        writer = csv.writer(out)
+        # The mark makes Excel read the file as UTF-8.
+        out.write("\ufeff")
+        writer.writerow(["Time (WIB)", "User", "Address", "Action", "Type", "Name", "Changes"])
+        yield out.getvalue()
+        out.seek(0)
+        out.truncate(0)
+        for e in found.limit(_LONGEST_EXPORT).yield_per(1000):
+            at = e.at.replace(tzinfo=datetime.timezone.utc).astimezone(_WIB)
+            writer.writerow([at.strftime("%Y-%m-%d %H:%M:%S"), *map(_cell, (
+                e.actor, e.ip, e.action, e.object_type, e.object_name, "; ".join(map(_describe, e.changes or []))))])
+            yield out.getvalue()
+            out.seek(0)
+            out.truncate(0)
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )

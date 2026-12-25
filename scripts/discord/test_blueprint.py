@@ -60,7 +60,6 @@ class FakeDiscord:
         self._seq += 1
         return str(self._seq)
 
-    # -- dispatcher ------------------------------------------------------
     def request(self, method: str, path: str, **kwargs):
         self.calls.append((method, path))
         body = kwargs.get("json")
@@ -81,9 +80,7 @@ class FakeDiscord:
 
         if method == "POST":
             if path == f"/guilds/{self.guild_id}/roles":
-                # Verified against the live API: new roles are created at position 1
-                # and existing roles are NOT renumbered, so positions end up tied.
-                # Ties resolve by role ID. Do not "fix" this to shift positions.
+                # Live API creates roles at position 1 without renumbering; ties resolve by role ID.
                 rid = self._new_id()
                 self.roles[rid] = {"id": rid, "position": 1, **body}
                 return dict(self.roles[rid])
@@ -100,9 +97,7 @@ class FakeDiscord:
                 self.guild.update(body)
                 return dict(self.guild)
             if path == f"/guilds/{self.guild_id}/roles":       # bulk reorder
-                # Verified against the live API: Discord rejects ANY requested position
-                # at or above the caller's highest role, and does not renormalize to
-                # make room. Observed as 400 with code 50013 (not 403).
+                # Live API returns 400 (code 50013, not 403) for any position >= caller's top role.
                 bot_pos = self.roles[self.bot_role_id]["position"]
                 if max(i["position"] for i in body) >= bot_pos:
                     raise RuntimeError(
@@ -150,7 +145,6 @@ def main() -> int:
 
     failures: list[str] = []
 
-    # ---- schema sanity -------------------------------------------------
     for role in config["roles"]:
         try:
             sds.perms_to_int(role.get("permissions", []))
@@ -187,7 +181,6 @@ def main() -> int:
         f"{len(config['categories'])} categories, {n_channels} channels"
     ))
 
-    # ---- pass 1: empty guild ------------------------------------------
     fake = FakeDiscord()
     s1 = run_pass(fake, config, "fresh guild")
 
@@ -196,7 +189,6 @@ def main() -> int:
         print(sds.RED(f"\nFAIL: expected {expected_created} creations, got {s1.created}"))
         return 1
 
-    # ---- pass 2: idempotency ------------------------------------------
     s2 = run_pass(fake, config, "re-run (idempotency check)")
 
     print(sds.BLUE("\n[result]"))

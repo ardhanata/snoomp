@@ -227,7 +227,7 @@ async def test_credential(body: CredentialTest, db: Session = Depends(get_db), _
     _apply(trial, body, _get(db, body.id).secrets() if body.id else {})
     probe = Target(
         id="trial", name=monitor.name, type=monitor.type, host=monitor.host, port=monitor.port, enabled=True,
-        config_json=without_login(monitor.config_json, monitor.type))
+        config_json=without_login(monitor.config_json_raw(), monitor.type))
     try:
         result = await asyncio.wait_for(execute_checker(probe, trial), timeout=18)
     except asyncio.TimeoutError:

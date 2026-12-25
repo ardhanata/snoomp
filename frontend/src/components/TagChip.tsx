@@ -44,17 +44,11 @@ export const TAG_COLORS: Record<TagColorPreset, TagColorsDefinition> = {
   }
 };
 
-/**
- * Checks whether a given string is a valid 7-character hex color code.
- */
 export function isCustomHex(val?: string | null): boolean {
   return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
 }
 
-/**
- * Computes accessible theme-aware background, border and high-contrast text colours
- * from a user-supplied hex colour for TagChip.
- */
+// Derives theme-aware high-contrast chip colors from a hex override.
 export function computeCustomTagColors(hex: string, isLightMode: boolean): { bg: string; text: string; border: string } {
   const cleanHex = hex.trim();
   const r = parseInt(cleanHex.slice(1, 3), 16) || 59;
@@ -82,11 +76,7 @@ export function computeCustomTagColors(hex: string, isLightMode: boolean): { bg:
   }
 }
 
-/**
- * Computes or resolves preset colour for a tag name.
- * Auto (default): sum of char codes modulo 6 in order [violet, teal, magenta, indigo, sky, slate]
- * Exceptions: 'prod' is Violet, 'mis-bpdlh' is Teal.
- */
+// Hashes by char code sum mod 6; 'prod' and 'mis-bpdlh' are pinned.
 export function resolveTagColor(
   tagName: string,
   tagColorsMap?: Record<string, TagColorPreset | string>
@@ -99,11 +89,9 @@ export function resolveTagColor(
     }
   }
 
-  // Explicit exceptions from spec
   if (norm === 'prod') return 'violet';
   if (norm === 'mis-bpdlh') return 'teal';
 
-  // Auto hash formula
   let sum = 0;
   for (let i = 0; i < norm.length; i++) {
     sum += norm.charCodeAt(i);
@@ -123,10 +111,6 @@ interface TagChipProps {
   style?: React.CSSProperties;
 }
 
-/**
- * Shared <TagChip> component adhering to Snoomp Redesign build instructions.
- * Chip shape: 1px border, 6px radius, 0 8px padding, 12px font-size, 500 font-weight.
- */
 export const TagChip: React.FC<TagChipProps> = ({
   tag,
   tagColorsMap,

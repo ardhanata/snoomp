@@ -13,12 +13,7 @@ logger = logging.getLogger(__name__)
 def _make_job(target_id: str) -> None:
     """
     Queue a check on the Celery worker.
-
-    The in-process ThreadPoolExecutor fallback that used to live here existed
-    for the standalone Windows build, where Redis might be absent. Under
-    Compose the broker is a declared dependency, so a dispatch failure is a
-    real fault and is logged as one rather than being silently absorbed by a
-    second execution path.
+    Broker dispatch errors are logged as faults instead of falling back in-process.
     """
     try:
         from worker.tasks import run_check_task
@@ -28,12 +23,8 @@ def _make_job(target_id: str) -> None:
 
 def _flush_discord_alerts() -> None:
     """
-    Drain the Discord alert queue.
-
-    Runs in the API process rather than the workers on purpose: the batching
-    only helps if a single flusher owns the queue. Several workers each posting
-    their own alerts is exactly the fan-out that trips Discord's 5-requests-per-
-    2-seconds webhook limit during a mass outage.
+    Drain the Discord alert queue in the API process so a single flusher batches
+    alerts and avoids tripping Discord's 5-req/2s webhook limit during outages.
     """
     try:
         from app.notifications import discord
@@ -98,7 +89,6 @@ def _run_all_hcp_probes() -> None:
 
 
 def start_scheduler() -> BackgroundScheduler:
-    """Loads all enabled targets from PostgreSQL and schedules Celery jobs."""
     scheduler = BackgroundScheduler()
     db = SessionLocal()
     try:
@@ -142,9 +132,7 @@ def start_scheduler() -> BackgroundScheduler:
     )
     logger.info(f"Scheduled Discord alert flusher every {flush_interval}s")
 
-    # Retention purge. Hourly rather than daily so a busy instance never builds
-    # up a backlog large enough to make one run expensive; the job is a cheap
-    # no-op once the table is inside the window. Deliberately not run at boot.
+    # Hourly retention purge avoids large daily backlogs; skipped at boot.
     import datetime as _dt
     scheduler.add_job(
         func=_purge_old_data,
@@ -171,7 +159,6 @@ def start_scheduler() -> BackgroundScheduler:
         next_run_time=_dt.datetime.now() + _dt.timedelta(seconds=20),
     )
 
-    # HCP Node Metrics Polling (every 60s)
     scheduler.add_job(
         func=_poll_all_hcp_nodes,
         trigger=IntervalTrigger(seconds=60),
@@ -184,7 +171,6 @@ def start_scheduler() -> BackgroundScheduler:
     )
     logger.info("Scheduled HCP node statistics polling every 60s")
 
-    # HCP Synthetic Probes (every 300s)
     scheduler.add_job(
         func=_run_all_hcp_probes,
         trigger=IntervalTrigger(seconds=300),
@@ -197,7 +183,6 @@ def start_scheduler() -> BackgroundScheduler:
     )
     logger.info("Scheduled HCP synthetic namespace probes every 300s")
 
-    # HCP storage and quota figures
     from app.services import hcp_sync
     scheduler.add_job(
         func=hcp_sync.sync_all,
@@ -243,12 +228,10 @@ def start_scheduler() -> BackgroundScheduler:
     return scheduler
 
 def stop_scheduler(scheduler: BackgroundScheduler) -> None:
-    """Shuts down the scheduler gracefully."""
     scheduler.shutdown(wait=False)
     logger.info("Scheduler stopped.")
 
 def add_target_job(scheduler: BackgroundScheduler, target: Target) -> None:
-    """Dynamically schedules a job for a new/updated target."""
     scheduler.add_job(
         func=_make_job,
         trigger=IntervalTrigger(seconds=target.check_interval),
@@ -261,7 +244,6 @@ def add_target_job(scheduler: BackgroundScheduler, target: Target) -> None:
     logger.info(f"Dynamically scheduled/updated job for target {target.name} ({target.id})")
 
 def remove_target_job(scheduler: BackgroundScheduler, target_id: str) -> None:
-    """Removes a target job from scheduler."""
     try:
         scheduler.remove_job(f"check_{target_id}")
         logger.info(f"Dynamically removed job for target {target_id}")

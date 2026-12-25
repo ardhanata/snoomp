@@ -25,11 +25,15 @@ def limit_for(days: int) -> Optional[int]:
 
 def days_left(db: Session, now: datetime.datetime) -> Dict[str, int]:
     """Days until the certificate expires, for each enabled HTTPS monitor whose certificate was read lately."""
+    cutoff = (
+        now.astimezone(datetime.timezone.utc).replace(tzinfo=None) - _READ_WITHIN
+        if now.tzinfo else now - _READ_WITHIN
+    )
     found = {}
     for target in db.query(Target).filter(Target.enabled.is_(True), Target.type == "http"):
         details = (
             db.query(SystemMetrics.details_json)
-            .filter(SystemMetrics.target_id == target.id, SystemMetrics.checked_at >= now - _READ_WITHIN)
+            .filter(SystemMetrics.target_id == target.id, SystemMetrics.checked_at >= cutoff)
             .order_by(SystemMetrics.checked_at.desc()).limit(1).scalar()
         )
         days = (details or {}).get("ssl_expiry_days")
@@ -40,7 +44,7 @@ def days_left(db: Session, now: datetime.datetime) -> Dict[str, int]:
 
 def check(db: Session, now: Optional[datetime.datetime] = None) -> int:
     """Send one message about every certificate that crossed a limit. Returns how many it names."""
-    left = days_left(db, now or datetime.datetime.utcnow())
+    left = days_left(db, now or datetime.datetime.now(datetime.timezone.utc))
     warned = {row.target_id: row for row in db.query(CertificateWarning)}
     due = []
     for target_id, days in left.items():

@@ -204,7 +204,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
         {reportType === 'cluster' ? (
           <div style={{ background: 'var(--surface-raised)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border)' }}>
             <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
-              Cluster Fleet Summary
+              Cluster summary
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', fontSize: '12px' }}>
               <div>
@@ -258,7 +258,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
 
             <div style={{ background: 'var(--surface-raised)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
-                Tenant Audit Scope: <span style={{ color: 'var(--accent-text)' }}>{selectedSubTenant || activeTenant.tenant_name}</span>
+                Tenant: <span style={{ color: 'var(--accent-text)' }}>{selectedSubTenant || activeTenant.tenant_name}</span>
               </div>
               {selectedTenantInfo && (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', fontSize: '12px', marginBottom: '8px' }}>
@@ -334,7 +334,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
           ) : (
             <>
               <DownloadSimple size={16} aria-hidden="true" />
-              <span>Download A4 PDF</span>
+              <span>Download PDF</span>
             </>
           )}
         </button>

@@ -84,11 +84,14 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
         .limit(retries + 1)
         .all()
     )
-    beats = _in_a_row(beats, target.check_interval or 60, max((w.ends_at for w in windows if w.ends_at <= now), default=None))
     last = (
         db.query(Incident.to_status, Incident.resolved_at).filter(Incident.target_id == target.id)
         .order_by(Incident.id.desc()).first()
     )
+    window_end = max((w.ends_at for w in windows if w.ends_at <= now), default=None)
+    paused_at = last.resolved_at if last and last.to_status != "up" and last.resolved_at is not None else None
+    floor = max((t for t in (window_end, paused_at) if t is not None), default=None)
+    beats = _in_a_row(beats, target.check_interval or 60, floor)
     # A problem that ended without a recovery belongs to a monitor that was paused: start again.
     known = last.to_status if last and (last.to_status == "up" or last.resolved_at is None) else "up"
     if status == known:

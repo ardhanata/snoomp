@@ -2,14 +2,8 @@ import { formatDateTime, formatMoment, formatTime, formatTimeWithSeconds } from 
 import React, { useMemo } from 'react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
-/*
- * The recharts bundle is roughly 110KB gzipped and none of it is needed until a
- * monitor detail view is open, so these charts live behind React.lazy in App.tsx
- * rather than in the entry chunk. Keeping every recharts import in this module
- * (and in ExecutiveDashboard / DatabaseMetricsChart, also lazy) is what holds
- * that split in place — a single top-level recharts import anywhere in App.tsx
- * pulls the whole library back into the initial load.
- */
+// Keep all recharts imports in lazy-loaded chart modules so the ~110KB gzipped
+// library stays out of the initial entry chunk.
 
 const CHART_HEIGHT = 190;
 
@@ -39,9 +33,7 @@ function ResourceHistoryChartImpl({ metricsHistory, resourceHours }: ResourceHis
     [metricsHistory]
   );
 
-  // Deliberately not memoized: the window is anchored to "now", so it has to be
-  // recomputed whenever the chart actually renders. Ensure slight client-server clock drift
-  // does not push recent points beyond the chart right boundary.
+  // Recompute on each render so the window tracks now; clamp to lastTs for clock drift.
   const lastTs = data.length > 0 ? data[data.length - 1].timestamp : 0;
   const now = Math.max(Date.now(), lastTs);
 
@@ -85,11 +77,8 @@ function ResourceHistoryChartImpl({ metricsHistory, resourceHours }: ResourceHis
 
 export const ResourceHistoryChart = React.memo(ResourceHistoryChartImpl);
 
-/*
- * The two latency charts differ only in gradient id, stroke weight and tick
- * granularity. They render in mutually exclusive branches, but the gradient ids
- * are document-global, so each variant keeps the id it already had.
- */
+// Variants render in mutually exclusive branches, but SVG gradient IDs are
+// document-global so each keeps a distinct ID.
 const LATENCY_VARIANTS = {
   database: { gradientId: 'gLatency', stopOpacity: 0.25, strokeWidth: 1.5, withSeconds: false, clampZero: true },
   standard: { gradientId: 'gLat', stopOpacity: 0.3, strokeWidth: 2, withSeconds: true, clampZero: false },

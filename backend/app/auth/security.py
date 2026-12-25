@@ -73,7 +73,7 @@ _OWN_ACCOUNT = "/api/auth/me"
 def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail="Sign in to continue.",
         headers={"WWW-Authenticate": "Bearer"},
     )
     user = user_from_token(token, db)
@@ -92,7 +92,7 @@ class RoleChecker:
         if current_user.role not in self.allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"User role '{current_user.role}' does not have permission to access this resource"
+                detail="You do not have permission to perform this action."
             )
         return current_user
 

@@ -12,8 +12,8 @@ export const StatusPageState: React.FC<{ page: { monitor_ids: string[] }; monito
   const problems = [...down, ...limited];
   const inWork = shown.filter(m => m.status === 'maintenance').length;
   const text = !shown.length ? 'No active monitors'
-    : down.length ? `${plural(down.length, 'service')} down${limited.length ? `, ${limited.length} degraded` : ''}`
-      : limited.length ? `${plural(limited.length, 'service')} degraded` : 'All services operate correctly';
+    : down.length ? `${plural(down.length, 'monitor')} down${limited.length ? `, ${limited.length} degraded` : ''}`
+      : limited.length ? `${plural(limited.length, 'monitor')} degraded` : 'All monitors are up';
   const Icon = down.length ? XCircle : problems.length || !shown.length ? Warning : CheckCircle;
   return (
     <div className="sp-state">

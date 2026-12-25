@@ -759,10 +759,10 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                 <fieldset style={card}>
                   <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
-                    <Palette size={16} aria-hidden="true" /> Chart series colours
+                    <Palette size={16} aria-hidden="true" /> Chart series colors
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Colours of the resource charts.
+                    Colors of the resource charts.
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                     {([
@@ -799,7 +799,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
                   <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Preview</div>
-                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '48px' }} role="img" aria-label="Preview of the three selected chart colours">
+                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '48px' }} role="img" aria-label="Preview of the three selected chart colors">
                       {[26, 42, 34, 48, 30, 44, 38].map((h, i) => (
                         <React.Fragment key={i}>
                           <div style={{ flex: 1, height: `${h}%`, background: appearance.chart_1, borderRadius: '2px 2px 0 0' }} />
@@ -813,17 +813,17 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
                 <fieldset style={card}>
                   <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
-                    Your accent colour
+                    Your accent color
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    This colour applies only to this browser.
+                    This color applies only to this browser.
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                     {['#2563eb', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'].map(c => (
                       <button
                         key={c}
                         type="button"
-                        aria-label={`Use accent colour ${c}`}
+                        aria-label={`Use accent color ${c}`}
                         aria-pressed={accent.toLowerCase() === c}
                         onClick={() => onAccentChange(c)}
                         style={{
@@ -837,7 +837,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       />
                     ))}
                     <input
-                      aria-label="Custom accent colour"
+                      aria-label="Custom accent color"
                       type="color"
                       value={accent}
                       onChange={e => onAccentChange(e.target.value)}
@@ -874,7 +874,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       fontSize: '14px',
                       marginBottom: 'var(--space-3)',
                     }}>
-                      No channels. Click "Setup Notification" to add one.
+                      No channels. Click "Add channel" to add one.
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: 'var(--space-3)' }}>
@@ -980,7 +980,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     }}
                   >
                     <Plus size={16} />
-                    Setup Notification
+                    Add channel
                   </button>
                 </fieldset>
 
@@ -1069,7 +1069,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                         : <><PaperPlaneTilt size={16} aria-hidden="true" /> Send test alert</>}
                     </button>
                     <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      Save before you do the test.
+                      Save before you test.
                     </span>
                   </div>
                 </fieldset>
@@ -1219,6 +1219,14 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                   isLight={isLight}
                   onSavedSettings={(saved) => {
                     setAppearance(saved.appearance);
+                    setStored(prev => {
+                      if (!prev) return prev;
+                      try {
+                        return JSON.stringify({ ...JSON.parse(prev), appearance: saved.appearance });
+                      } catch {
+                        return prev;
+                      }
+                    });
                     onSaved(saved);
                   }}
                 />
@@ -1262,11 +1270,6 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     {backupMsg.type === 'success' ? <CheckCircle size={20} style={{ flexShrink: 0, marginTop: '1px' }} /> : <WarningCircle size={20} style={{ flexShrink: 0, marginTop: '1px' }} />}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                       <span>{backupMsg.text}</span>
-                      {backupMsg.type === 'success' && (
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                          Press <kbd style={{ background: 'var(--surface)', padding: '0px 4px', borderRadius: '4px', border: '1px solid var(--border)', fontSize: '12px' }}>Ctrl + J</kbd> (or <kbd style={{ background: 'var(--surface)', padding: '0px 4px', borderRadius: '4px', border: '1px solid var(--border)', fontSize: '12px' }}>Cmd + Option + L</kbd>) in your browser to view the saved file.
-                        </span>
-                      )}
                     </div>
                   </div>
                 )}
@@ -1568,114 +1571,114 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       </div>
                     )}
 
-                    {/* Upgrade Instructions Box */}
-                    <div style={{
-                      background: 'var(--bg-elevated, rgba(var(--overlay-rgb), 0.02))',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '16px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px'
-                    }}>
-                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Instance Upgrade Commands
-                      </div>
-
-                      {/* Docker Command */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <TerminalWindow size={12} /> Standard Docker Stack:
-                          </span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const cmd = updateData.upgrade_command_docker || 'cd /opt/snoomp && git pull && docker compose up -d --build';
-                              if (!(await copyToClipboard(cmd))) return;
-                              setCopiedDockerCmd(true);
-                              setTimeout(() => setCopiedDockerCmd(false), 2000);
-                            }}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
+                    {canEdit && (
+                      <details
+                        open={Boolean(updateData.has_update)}
+                        style={{
+                          background: 'var(--bg-elevated, rgba(var(--overlay-rgb), 0.02))',
+                          border: '1px solid var(--border)',
+                          borderRadius: 'var(--radius-md)',
+                          padding: '16px',
+                        }}
+                      >
+                        <summary style={{ cursor: 'pointer', fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                          Upgrade commands
+                        </summary>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <TerminalWindow size={12} /> Docker Compose:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const cmd = updateData.upgrade_command_docker || 'cd /opt/snoomp && git pull && docker compose up -d --build';
+                                  if (!(await copyToClipboard(cmd))) return;
+                                  setCopiedDockerCmd(true);
+                                  setTimeout(() => setCopiedDockerCmd(false), 2000);
+                                }}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontSize: '12px',
+                                  background: copiedDockerCmd ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                                  color: copiedDockerCmd ? 'var(--up)' : 'var(--text-primary)',
+                                  border: '1px solid',
+                                  borderColor: copiedDockerCmd ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                                  borderRadius: '4px',
+                                  padding: '4px 8px',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {copiedDockerCmd ? <Check size={12} /> : <Copy size={12} />}
+                                {copiedDockerCmd ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                            <code tabIndex={0} style={{
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                               fontSize: '12px',
-                              background: copiedDockerCmd ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
-                              color: copiedDockerCmd ? 'var(--up)' : 'var(--text-primary)',
-                              border: '1px solid',
-                              borderColor: copiedDockerCmd ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                              color: 'var(--accent-text)',
+                              background: 'var(--surface-sunken)',
+                              padding: '8px 8px',
                               borderRadius: '4px',
-                              padding: '4px 8px',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {copiedDockerCmd ? <Check size={12} /> : <Copy size={12} />}
-                            {copiedDockerCmd ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                        <code tabIndex={0} style={{
-                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                          fontSize: '12px',
-                          color: 'var(--accent-text)',
-                          background: 'var(--surface-sunken)',
-                          padding: '8px 8px',
-                          borderRadius: '4px',
-                          userSelect: 'all',
-                          overflowX: 'auto',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {updateData.upgrade_command_docker || 'cd /opt/snoomp && git pull && docker compose up -d --build'}
-                        </code>
-                      </div>
+                              userSelect: 'all',
+                              overflowX: 'auto',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {updateData.upgrade_command_docker || 'cd /opt/snoomp && git pull && docker compose up -d --build'}
+                            </code>
+                          </div>
 
-                      {/* Turnkey Installer Command */}
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <TerminalWindow size={12} /> Turnkey Linux Bootstrap:
-                          </span>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const cmd = updateData.upgrade_command_installer || 'curl -fsSL https://raw.githubusercontent.com/ardhanata/snoomp/main/install.sh | sudo bash';
-                              if (!(await copyToClipboard(cmd))) return;
-                              setCopiedInstallerCmd(true);
-                              setTimeout(() => setCopiedInstallerCmd(false), 2000);
-                            }}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '4px',
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                <TerminalWindow size={12} /> Linux installer:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const cmd = updateData.upgrade_command_installer || 'curl -fsSL https://raw.githubusercontent.com/ardhanata/snoomp/main/install.sh | sudo bash';
+                                  if (!(await copyToClipboard(cmd))) return;
+                                  setCopiedInstallerCmd(true);
+                                  setTimeout(() => setCopiedInstallerCmd(false), 2000);
+                                }}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontSize: '12px',
+                                  background: copiedInstallerCmd ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                                  color: copiedInstallerCmd ? 'var(--up)' : 'var(--text-primary)',
+                                  border: '1px solid',
+                                  borderColor: copiedInstallerCmd ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                                  borderRadius: '4px',
+                                  padding: '4px 8px',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {copiedInstallerCmd ? <Check size={12} /> : <Copy size={12} />}
+                                {copiedInstallerCmd ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                            <code tabIndex={0} style={{
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                               fontSize: '12px',
-                              background: copiedInstallerCmd ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
-                              color: copiedInstallerCmd ? 'var(--up)' : 'var(--text-primary)',
-                              border: '1px solid',
-                              borderColor: copiedInstallerCmd ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                              color: 'var(--accent-text)',
+                              background: 'var(--surface-sunken)',
+                              padding: '8px 8px',
                               borderRadius: '4px',
-                              padding: '4px 8px',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {copiedInstallerCmd ? <Check size={12} /> : <Copy size={12} />}
-                            {copiedInstallerCmd ? 'Copied' : 'Copy'}
-                          </button>
+                              userSelect: 'all',
+                              overflowX: 'auto',
+                              whiteSpace: 'nowrap'
+                            }}>
+                              {updateData.upgrade_command_installer || 'curl -fsSL https://raw.githubusercontent.com/ardhanata/snoomp/main/install.sh | sudo bash'}
+                            </code>
+                          </div>
                         </div>
-                        <code tabIndex={0} style={{
-                          fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                          fontSize: '12px',
-                          color: 'var(--accent-text)',
-                          background: 'var(--surface-sunken)',
-                          padding: '8px 8px',
-                          borderRadius: '4px',
-                          userSelect: 'all',
-                          overflowX: 'auto',
-                          whiteSpace: 'nowrap'
-                        }}>
-                          {updateData.upgrade_command_installer || 'curl -fsSL https://raw.githubusercontent.com/ardhanata/snoomp/main/install.sh | sudo bash'}
-                        </code>
-                      </div>
-                    </div>
+                      </details>
+                    )}
                   </div>
                 ) : null}
 

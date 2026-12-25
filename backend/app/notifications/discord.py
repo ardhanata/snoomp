@@ -36,6 +36,8 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.redaction import describe_error
+
 logger = logging.getLogger(__name__)
 
 # Constants
@@ -332,10 +334,10 @@ def _deliver(url: str, payload: dict[str, Any], client: httpx.Client | None = No
                 return f"Discord refused the message (HTTP {resp.status_code})"
             return None
         logger.error("Discord webhook exhausted rate-limit retries")
-        return "Discord is limiting requests, try again in a minute"
+        return "Discord rate-limited the request. Try again in a minute."
     except httpx.HTTPError as exc:
-        logger.error("Discord webhook transport error: %s", exc)
-        return f"Discord could not be reached ({type(exc).__name__})"
+        logger.error("Discord webhook transport error: %s", describe_error(exc))
+        return "Could not reach Discord."
     finally:
         if owns:
             client.close()

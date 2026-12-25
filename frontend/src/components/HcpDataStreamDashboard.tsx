@@ -288,7 +288,7 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe?: (tenant: string, buck
             ))}
           </tbody>
         </table>
-        {rows.length ? null : <Empty>{data.streams.length ? 'No bucket agrees with the filter.' : 'No traffic in this period.'}</Empty>}
+        {rows.length ? null : <Empty>{data.streams.length ? 'No buckets match this filter.' : 'No traffic in this period.'}</Empty>}
       </div>
     </>
   );

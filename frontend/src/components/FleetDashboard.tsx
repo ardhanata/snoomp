@@ -142,7 +142,7 @@ const Now = ({ byState, total, hcpProblems, facts }: { byState: Record<State, an
     : limited ? [count('critical') ? 'critical' : 'warning', `${plural(limited, 'monitor')} ${limited === 1 ? 'is' : 'are'} above a limit`]
       : count('slow') ? ['slow', `${plural(count('slow'), 'monitor')} ${count('slow') === 1 ? 'is' : 'are'} slow`]
         : hcpProblems ? ['warning', `HCP storage has ${plural(hcpProblems, 'problem')}`]
-          : ['up', `All ${plural(active, 'monitor')} operate correctly`];
+          : ['up', `All ${plural(active, 'monitor')} are up`];
   return (
     <div className="fleet-now">
       <h1><StateIcon state={state} />{active || hcpProblems ? text : 'No active monitors'}</h1>

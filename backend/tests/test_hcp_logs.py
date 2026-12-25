@@ -402,3 +402,63 @@ def test_node_rates_are_stored_in_bytes(env, monkeypatch):
     asyncio.run(stream.fetch_hcp_node_statistics(env.get(HcpTenant, "h"), env))
     row = env.query(HcpNodeMetric).one()
     assert (row.frontend_bytes_read, row.frontend_bytes_written) == (2 * MB, MB)
+
+
+def test_broken_archive_preserves_missing_hours(env):
+    base = datetime.datetime(2026, 12, 24, 1, 0)
+    for h in (1, 2, 3):
+        env.add(HcpStreamAggregate(
+            hcp_id="h", tenant_name="ben", namespace_name="dokumen", status_class="2xx",
+            status_code=200, requests_count=10, interval_start=base.replace(hour=h),
+            interval_end=base.replace(hour=h) + datetime.timedelta(hours=1),
+        ))
+    env.commit()
+    traffic = logs.Traffic({}, None)
+    traffic.broken_archives = 1
+    traffic.records = 2
+    traffic.first = base.replace(hour=1)
+    traffic.last = base.replace(hour=3, minute=5)
+    traffic.groups[(base.replace(hour=1), "ben", "dokumen", "10.0.0.1", "GET", 200)] = {
+        "requests": 1, "bytes": 100, "ms": 10, "durations": Counter({10: 1})}
+    traffic.groups[(base.replace(hour=3), "ben", "dokumen", "10.0.0.1", "GET", 200)] = {
+        "requests": 1, "bytes": 100, "ms": 10, "durations": Counter({10: 1})}
+    logs.store(env, "h", traffic)
+    env.commit()
+    kept_hour2 = env.query(HcpStreamAggregate).filter_by(interval_start=base.replace(hour=2)).one()
+    assert kept_hour2.requests_count == 10
+    assert env.query(HcpStreamAggregate).count() == 3
+
+
+def test_traffic_caps_fold_overflow_into_other(monkeypatch):
+    monkeypatch.setattr(logs, "MAX_GROUPS", 2)
+    monkeypatch.setattr(logs, "MAX_ERRORS", 1)
+    traffic = logs.Traffic({}, None)
+    for i in range(5):
+        traffic.add_line(line(hours_ago=2, ip=f"10.0.0.{i}", user=f"u{i}", status=403))
+    assert traffic.records == 5
+    assert any(logs.OTHER in k for k in traffic.groups)
+    assert any(logs.OTHER in k for k in traffic.errors)
+    assert sum(e["count"] for e in traffic.errors.values()) == 5
+
+
+def test_archive_entry_and_uncompressed_caps_raise(monkeypatch):
+    monkeypatch.setattr(logs, "MAX_ARCHIVE_ENTRIES", 1)
+    with pytest.raises(logs.IngestError, match="too many files"):
+        logs.read_package(package([line()]), {})
+
+    monkeypatch.setattr(logs, "MAX_ARCHIVE_ENTRIES", 50_000)
+    monkeypatch.setattr(logs, "MAX_UNCOMPRESSED_BYTES", 10)
+    with pytest.raises(logs.IngestError, match="uncompressed size"):
+        logs.read_package(package([line()]), {})
+
+
+def test_unexpected_ingest_error_is_sanitized(env, monkeypatch):
+    async def boom(hcp, job, db):
+        raise RuntimeError("secret internal traceback details")
+
+    monkeypatch.setattr(logs, "ingest", boom)
+    logs.start(env, env.get(HcpTenant, "h"))
+    job = _finish(env)
+    assert job.status == "failed"
+    assert "secret" not in job.error_message
+    assert "unexpected error" in job.error_message

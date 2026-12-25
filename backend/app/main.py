@@ -63,13 +63,12 @@ async def lifespan(app: FastAPI):
     if plain:
         logger.warning("%d credentials are plain text in the database. Run: python -m app.vault encrypt-existing", plain)
 
-    # Seed default admin user on first run if database is empty
     db = SessionLocal()
     try:
         user_count = db.query(User).count()
         admin_email = os.environ.get("SNOOMP_ADMIN_EMAIL", "").strip().lower() or None
         if user_count == 0:
-            # F8: Generate a random admin password — print once to stdout, never to logger
+            # Generate a random admin password; print once to stdout, never to logger.
             initial_password = os.environ.get("SNOOMP_ADMIN_PASSWORD") or secrets.token_urlsafe(16)
             admin_pwd = get_password_hash(initial_password)
             admin_user = User(
@@ -91,7 +90,6 @@ async def lifespan(app: FastAPI):
             print(f"{'='*60}\n")
             logger.info("Default admin user created (password printed to stdout)")
         elif admin_email:
-            # Set admin email if configured in .env and admin has no email
             admin_user = db.query(User).filter(User.username == "admin", User.email == None).first()
             if admin_user:
                 admin_user.email = admin_email
@@ -100,13 +98,11 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
         
-    # Start APScheduler to queue monitor checks via Celery
     app.state.scheduler = start_scheduler()
     
     # Core System TV dashboard (AppMan collector). Never fatal; disabled without APPMAN_APIKEY.
     coresystem_service.start()
 
-    # Start Redis pub/sub listener for live WebSocket broadcast
     listener_task = asyncio.create_task(websockets.redis_listener())
 
     # Alerts when checks stop, without help from the worker or Redis
@@ -115,7 +111,6 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # Teardown scheduler and background listener on app shutdown
     self_check.stop()
     stop_scheduler(app.state.scheduler)
     listener_task.cancel()
@@ -151,7 +146,7 @@ app = FastAPI(
     openapi_url="/openapi.json" if _api_docs else None,
 )
 
-# F6: CORS — explicit origin allowlist from environment, not wildcard
+# CORS: explicit origin allowlist from environment, not wildcard.
 _allowed_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8008").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -161,7 +156,6 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-# Include API Routes
 app.include_router(auth.router)
 app.include_router(targets.router)
 app.include_router(dashboard.router)
@@ -193,16 +187,8 @@ def get_version():
 
 def _find_frontend_dist() -> str | None:
     """
-    Locate the built frontend.
-
-    Exactly one location, no fallback chain: the image bakes the build at
-    /app/frontend_dist (see Dockerfile). FRONTEND_DIST can override it for
-    local development.
-
-    A previous version searched six candidate paths and silently fell back
-    when one lacked index.html — which meant a half-copied directory served
-    a stale bundle with nothing indicating why. If the frontend is missing
-    now, the app says so loudly instead of guessing.
+    Locate the built frontend at FRONTEND_DIST or /app/frontend_dist.
+    Fails loudly instead of falling back so stale bundles are never served.
     """
     path = os.getenv("FRONTEND_DIST", "/app/frontend_dist")
     if os.path.isfile(os.path.join(path, "index.html")):
@@ -219,16 +205,12 @@ if _frontend_dist:
     from fastapi.staticfiles import StaticFiles
     from fastapi.responses import FileResponse
     logger.info("Serving frontend static assets from %s", _frontend_dist)
-    # Asset filenames are content-hashed by Vite, so they can be cached
-    # indefinitely. index.html must NOT be — it is what maps to the current
-    # hashes, and a cached copy keeps requesting a bundle that no longer
-    # exists (or worse, a stale one that still does).
+    # Content-hashed assets can be cached forever; index.html must never be cached
+    # or browsers keep requesting old bundle hashes.
     _IMMUTABLE = "public, max-age=31536000, immutable"
     _NO_STORE = "no-cache, no-store, must-revalidate"
 
     class _ImmutableStatics(StaticFiles):
-        """StaticFiles that marks content-hashed assets as immutable."""
-
         def file_response(self, *args, **kwargs):
             resp = super().file_response(*args, **kwargs)
             resp.headers["Cache-Control"] = _IMMUTABLE
@@ -247,8 +229,7 @@ if _frontend_dist:
         target_file = os.path.realpath(os.path.join(_frontend_dist, full_path))
         inside = target_file.startswith(os.path.realpath(_frontend_dist) + os.sep)
         if full_path and inside and os.path.isfile(target_file):
-            # Hashed build assets are safe to cache forever; anything else
-            # (favicon, manifest, stray static file) revalidates.
+            # Cache hashed build assets forever; revalidate everything else.
             immutable = full_path.startswith("assets/")
             return FileResponse(
                 target_file,

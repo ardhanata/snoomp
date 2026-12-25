@@ -124,3 +124,24 @@ def test_job_skips_disabled_endpoints_and_survives_a_failure(env, monkeypatch):
 def test_quota_alert_does_not_say_down():
     alert = discord.DiscordAlert("HCP ben", "h", "hcp quota", "up", "critical")
     assert alert.to_embed()["title"] == "CRITICAL - HCP ben"
+
+
+def test_never_synced_endpoint_alerts_when_stale(env):
+    hcp = env.db.get(HcpTenant, "a")
+    hcp.created_at = NOW - datetime.timedelta(minutes=90)
+    hcp.last_sync_at = None
+    env.db.commit()
+    assert env(TimeoutError(), 0) == [("HCP djpb sync", "warning", "warning")]
+    assert "No storage data yet" in env.messages[0][1]
+
+
+def test_sync_returns_false_if_deleted_during_read(env, monkeypatch):
+    hcp = env.db.get(HcpTenant, "a")
+
+    async def delete_then_answer(**login):
+        env.db.query(HcpTenant).filter_by(id="a").delete()
+        env.db.commit()
+        return cluster()
+
+    monkeypatch.setattr(hcp_sync.hcp_service, "query_hcp_cluster_mapi", delete_then_answer)
+    assert asyncio.run(hcp_sync.sync(hcp, env.db, NOW)) is False

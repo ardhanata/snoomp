@@ -84,7 +84,6 @@ def create_target(target_in: TargetCreateUpdate, request: Request, db: Session =
     db.commit()
     db.refresh(target)
     
-    # Register to dynamic scheduler if enabled
     if target.enabled and hasattr(request.app.state, "scheduler"):
         add_target_job(request.app.state.scheduler, target)
         
@@ -141,7 +140,6 @@ def update_target(target_id: str, target_in: TargetCreateUpdate, request: Reques
     db.commit()
     db.refresh(target)
     
-    # Update scheduler job
     if hasattr(request.app.state, "scheduler"):
         if target.enabled:
             add_target_job(request.app.state.scheduler, target)
@@ -165,7 +163,6 @@ def delete_target(target_id: str, request: Request, db: Session = Depends(get_db
     db.delete(target)
     db.commit()
     
-    # Remove from scheduler
     if hasattr(request.app.state, "scheduler"):
         remove_target_job(request.app.state.scheduler, target_id)
 
@@ -178,7 +175,7 @@ async def test_target_connection(
     db: Session = Depends(get_db)
 ):
     """Executes a one-off immediate test connection without saving to the DB."""
-    # Merge redacted secrets if testing an existing saved target
+    # Restore redacted secrets when testing an existing saved target.
     credential_id = target_in.credential_id or None
     existing = db.query(Target).filter(Target.id == target_id).first() if target_id else None
     if existing:
@@ -222,7 +219,6 @@ async def test_target_connection(
 
 @router.post("/{target_id}/refresh", dependencies=[Depends(require_editor)])
 def refresh_target(target_id: str, db: Session = Depends(get_db)):
-    """Triggers an immediate background check for the monitor."""
     from worker.tasks import run_check_task
     target = db.query(Target).filter_by(id=target_id).first()
     if not target:

@@ -101,36 +101,41 @@ export default class ErrorBoundary extends React.Component<Props, State> {
           </p>
 
           <p style={{ margin: '12px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
-            Load the page again. If the error stays, replace <code style={{ fontFamily: 'var(--font-mono, monospace)' }}>frontend/dist</code> on the server and restart Snoomp.
+            Reload the page. If the error stays, copy the details and send them to your Snoomp administrator.
           </p>
-
-          <pre
-            style={{
-              margin: '16px 0 0',
-              padding: '12px 16px',
-              maxHeight: '180px',
-              overflow: 'auto',
-              background: 'var(--bg-void, #08090d)',
-              border: '1px solid var(--border, rgba(var(--overlay-rgb), 0.12))',
-              borderRadius: '8px',
-              fontFamily: 'var(--font-mono, monospace)',
-              fontSize: '12px',
-              color: 'var(--color-down, #f85149)',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-            }}
-          >
-            {error.name}: {error.message}
-          </pre>
 
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
             <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
               Reload Snoomp
             </button>
             <button type="button" className="secondary" onClick={this.copy}>
-              {copied ? 'Details copied' : 'Copy error details'}
+              {copied ? 'Details copied' : 'Copy details'}
             </button>
           </div>
+
+          <details style={{ marginTop: '16px' }}>
+            <summary style={{ cursor: 'pointer', fontSize: '12px', color: 'var(--text-secondary, #8b92aa)' }}>
+              Technical details
+            </summary>
+            <pre
+              style={{
+                margin: '8px 0 0',
+                padding: '12px 16px',
+                maxHeight: '220px',
+                overflow: 'auto',
+                background: 'var(--bg-void, #08090d)',
+                border: '1px solid var(--border, rgba(var(--overlay-rgb), 0.12))',
+                borderRadius: '8px',
+                fontFamily: 'var(--font-mono, monospace)',
+                fontSize: '12px',
+                color: 'var(--color-down, #f85149)',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+              }}
+            >
+              {this.details()}
+            </pre>
+          </details>
 
           <span role="status" aria-live="polite" className="sr-only">
             {copied ? 'Error details copied' : ''}

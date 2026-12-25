@@ -1,15 +1,6 @@
 """
-Time-series retention.
-
-Heartbeats accumulate at one row per monitor per check interval. A 52-monitor
-fleet on a 60s interval writes ~75k rows a day, so without pruning the table
-grows without bound and the dashboard's heartbeat queries slow down with it.
-
-Deletes are batched rather than issued as one big statement. A single
-`DELETE ... WHERE checked_at < cutoff` against months of backlog takes a long
-write lock, which on SQLite blocks every checker in the process and on Postgres
-bloats the table before autovacuum catches up. Batching keeps each transaction
-short enough that a check running concurrently never waits noticeably.
+Batched time-series retention pruning. Small transactions avoid long write
+locks on SQLite and heavy bloat on Postgres before autovacuum catches up.
 """
 
 import datetime
@@ -26,8 +17,7 @@ logger = logging.getLogger(__name__)
 #: Rows removed per transaction.
 BATCH_SIZE = 5_000
 
-#: Safety valve — stop after this many batches in one run and finish next time,
-#: so a first run against a huge backlog cannot monopolise the scheduler.
+#: Cap batches per run so an initial large backlog cannot monopolize the scheduler.
 MAX_BATCHES_PER_RUN = 40
 
 
@@ -84,13 +74,8 @@ def purge_audit_log(now: datetime.datetime | None = None) -> int:
 
 def _cutoff_for(model, days: int) -> datetime.datetime:
     """
-    Cutoff matching the column's awareness.
-
-    Heartbeat.checked_at is a naive DateTime defaulted from utcnow(), while
-    SystemMetrics.checked_at is DateTime(timezone=True) defaulted from an
-    aware now(). Comparing a naive value against an aware column makes
-    Postgres reinterpret it in the session timezone, which silently shifts the
-    window by the server's UTC offset. Build each cutoff to match its column.
+    Build a naive or aware cutoff matching checked_at's column timezone so Postgres
+    does not reinterpret naive values in the session timezone.
     """
     column_type = model.__table__.c.checked_at.type
     if getattr(column_type, "timezone", False):
@@ -99,7 +84,6 @@ def _cutoff_for(model, days: int) -> datetime.datetime:
 
 
 def _prune_model(db, model, cutoff: datetime.datetime, column=None) -> int:
-    """Delete rows older than `cutoff` in batches. Returns the row count."""
     column = model.checked_at if column is None else column
     removed = 0
     for _ in range(MAX_BATCHES_PER_RUN):
@@ -126,11 +110,8 @@ def _prune_model(db, model, cutoff: datetime.datetime, column=None) -> int:
 
 def purge_old_data(retention_days: int | None = None) -> dict[str, int]:
     """
-    Delete heartbeats and metrics past the retention window.
-
-    Reads `defaults.retention_days` from settings unless given an explicit
-    value. Never raises: retention is housekeeping, and a failure here must not
-    take down the scheduler that also runs the health checks.
+    Delete heartbeats and metrics past defaults.retention_days (or explicit days).
+    Never raises so retention failures cannot take down the scheduler.
     """
     db = SessionLocal()
     try:
@@ -144,9 +125,7 @@ def purge_old_data(retention_days: int | None = None) -> dict[str, int]:
 
         hb_cutoff = _cutoff_for(Heartbeat, retention_days)
 
-        # Never let a misconfiguration wipe live data: if everything currently
-        # stored is older than the cutoff, the clock or the setting is wrong,
-        # not the data. Bail rather than empty the table.
+        # Abort if every heartbeat predates the cutoff: likely a wrong clock or setting.
         newest = db.execute(select(func.max(Heartbeat.checked_at))).scalar()
         if newest is not None and newest < hb_cutoff:
             logger.error(
@@ -156,10 +135,8 @@ def purge_old_data(retention_days: int | None = None) -> dict[str, int]:
             return {"heartbeats": 0, "metrics": 0}
 
         heartbeats = _prune_model(db, Heartbeat, hb_cutoff)
-        # NOTE: on TimescaleDB, system_metrics is a hypertable and
-        # drop_chunks() would be far cheaper than row deletes. Kept as plain
-        # DELETEs so one code path serves SQLite and Postgres alike; worth
-        # revisiting if this table gets large.
+        # Plain DELETEs serve both SQLite and Postgres; TimescaleDB drop_chunks()
+        # would be faster if system_metrics grows large.
         metrics = _prune_model(db, SystemMetrics, _cutoff_for(SystemMetrics, retention_days))
 
         if heartbeats or metrics:

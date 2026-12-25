@@ -360,7 +360,7 @@ export default function MonitorSidebar({
           if (filteredMonitors.length === 0) {
             return (
               <div style={{ padding: '20px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                <span>No monitor agrees with the filters.</span>
+                <span>No monitors match these filters.</span>
                 {isListFiltered && (
                   <button
                     type="button"
@@ -465,7 +465,7 @@ export default function MonitorSidebar({
       </div>
 
       <div style={{ padding: '12px 16px', borderTop: '1px solid var(--border)', fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto' }}>
-        <span>Snoomp Enterprise</span>
+        <span>Snoomp</span>
         <button
           type="button"
           onClick={onShowUpdate}

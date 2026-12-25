@@ -1034,7 +1034,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
                   {filteredTenants.length === 0 ? (
                     <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                      No tenant agrees with the filter.
+                      No tenants match this filter.
                     </div>
                   ) : (
                     <div style={{ overflowX: 'auto' }}>
@@ -1267,7 +1267,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                         <MagnifyingGlass size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} aria-hidden="true" />
                         <input
                           type="text"
-                          placeholder="Filter namespace..."
+                          placeholder="Filter bucket..."
                           value={searchTerm}
                           onChange={e => setSearchTerm(e.target.value)}
                           style={{
@@ -1326,7 +1326,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       </div>
                     ) : (
                       <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '14px' }}>
-                        No bucket agrees with the filter.
+                        No buckets match this filter.
                       </div>
                     )
                   ) : (
@@ -1336,7 +1336,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '12px', letterSpacing: '0.05em' }}>
                             <th style={{ padding: '8px 12px', cursor: 'pointer' }} onClick={() => toggleSort('name')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span>Namespace</span>
+                                <span>Bucket</span>
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
@@ -1443,11 +1443,11 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                     type="button"
                                     className="secondary"
                                     onClick={() => handleCopyS3Endpoint(ns)}
-                                    title="Copy S3 endpoint URL"
+                                    title="Copy S3 URL"
                                     style={{ padding: '4px 8px', fontSize: '12px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                   >
                                     {copiedNamespace === ns.name ? <Check size={12} style={{ color: 'var(--color-up)' }} /> : <Copy size={12} />}
-                                    <span>{copiedNamespace === ns.name ? 'Copied' : 'S3 URL'}</span>
+                                    <span>{copiedNamespace === ns.name ? 'Copied' : 'Copy S3 URL'}</span>
                                   </button>
                                 </td>
                               </tr>

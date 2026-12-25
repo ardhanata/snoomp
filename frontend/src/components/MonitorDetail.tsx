@@ -306,7 +306,7 @@ export default function MonitorDetail({
           <p className="work-now">
             <Wrench size={20} weight="fill" aria-hidden="true" />
             <strong>{maintenanceNow(sm)?.reason}</strong>
-            <span>Until {formatDateTime(maintenanceNow(sm)?.ends_at as string)}. Checks do not count, and problems send no alerts.</span>
+            <span>Until {formatDateTime(maintenanceNow(sm)?.ends_at as string)}. Checks are ignored and alerts are muted.</span>
             <button type="button" className="link-button" onClick={() => onOpenIncidents('&incTab=maintenance')}>Open maintenance</button>
           </p>
         ) : null}

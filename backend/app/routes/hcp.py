@@ -8,7 +8,7 @@ from app.database import get_db
 from app.auth.security import require_viewer, require_editor
 from app.models.hcp import HcpTenant
 from app.redaction import REDACTED
-from app.services import hcp_service, hcp_sync
+from app.services import hcp_service, hcp_sync, history
 from app.websockets import publish_update
 
 logger = logging.getLogger(__name__)
@@ -82,6 +82,7 @@ async def create_hcp_tenant(payload: HcpTenantCreateUpdate, db: Session = Depend
         await hcp_sync.sync(tenant, db)
         db.refresh(tenant)
 
+    history.clear_cache()
     publish_update({"type": "hcp_reload"})
     return tenant.to_dict(include_metrics=True)
 
@@ -127,6 +128,7 @@ async def update_hcp_tenant(tenant_id: str, payload: HcpTenantCreateUpdate, db: 
     db.commit()
     db.refresh(tenant)
 
+    history.clear_cache()
     publish_update({"type": "hcp_reload"})
     return tenant.to_dict(include_metrics=True)
 
@@ -140,6 +142,7 @@ def delete_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
 
     db.delete(tenant)
     db.commit()
+    history.clear_cache()
     publish_update({"type": "hcp_reload"})
     return
 
@@ -217,8 +220,9 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
             "response_time_ms": 0.0,
         }
     except Exception as e:
+        logger.warning("HCP connection test to %s:%s failed: %s", payload.host, payload.port, e)
         return {
             "status": "down",
-            "error": f"Failed to connect to HCP Management API on https://{payload.host}:{payload.port}: {str(e)}",
+            "error": "Could not connect to the HCP Management API. Check the host, port, and TLS settings.",
             "response_time_ms": 0.0,
         }

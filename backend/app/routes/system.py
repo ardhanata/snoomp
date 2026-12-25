@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.security import require_viewer
 from app.database import get_db
+from app.redaction import describe_error
 from app.services import watchdog
 
 logger = logging.getLogger(__name__)
@@ -168,6 +169,6 @@ async def check_updates(force: bool = Query(default=False, description="Bypass c
         result["error"] = "Connection timed out checking for updates."
         return result
     except Exception as e:
-        logger.warning("Failed to check for updates: %s", e)
-        result["error"] = f"Unable to verify updates: {str(e)}"
+        logger.warning("Failed to check for updates: %s", describe_error(e))
+        result["error"] = "Unable to check for updates."
         return result

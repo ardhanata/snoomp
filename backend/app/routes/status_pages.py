@@ -42,7 +42,7 @@ def create_status_page(payload: StatusPageCreate, db: Session = Depends(get_db))
     # Check slug uniqueness
     existing = db.query(StatusPage).filter_by(slug=payload.slug).first()
     if existing:
-        raise HTTPException(status_code=409, detail=f"Slug '{payload.slug}' is already taken.")
+        raise HTTPException(status_code=409, detail=f"Another status page uses the slug '{payload.slug}'.")
 
     page = StatusPage(
         name=payload.name,
@@ -69,7 +69,7 @@ def update_status_page(page_id: str, payload: StatusPageUpdate, db: Session = De
     # Check slug uniqueness (excluding self)
     conflict = db.query(StatusPage).filter(StatusPage.slug == payload.slug, StatusPage.id != page_id).first()
     if conflict:
-        raise HTTPException(status_code=409, detail=f"Slug '{payload.slug}' is already taken.")
+        raise HTTPException(status_code=409, detail=f"Another status page uses the slug '{payload.slug}'.")
 
     page.name = payload.name
     page.slug = payload.slug
@@ -188,7 +188,7 @@ def list_public_status_pages(db: Session = Depends(get_db)):
     pages = db.query(StatusPage).filter_by(is_public=True).order_by(StatusPage.name).all()
     result = []
     for page in pages:
-        states = [m["status"] for m in _public_monitors(page.monitor_ids or [], db)]
+        states = [m["status"] for m in _public_monitors(page.monitor_ids or [], db) if m["status"] != "paused"]
         result.append({
             "name": page.name, "slug": page.slug, "description": page.description,
             "services": len(states),

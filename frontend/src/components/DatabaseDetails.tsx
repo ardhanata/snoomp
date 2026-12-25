@@ -19,6 +19,15 @@ interface Props {
 /** State, queries and sizes of a database server, and its figures over time. */
 export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab, onTab }: Props) {
   const { heartbeats, metricsHistory, resourceHours, setResourceHours, dbEngineStatus, dbEngineLoading, fetchDbEngineStatus } = details;
+  const monitorType = sm.type?.toLowerCase() || '';
+  const isPostgres = monitorType === 'db';
+  const isRedis = monitorType === 'redis';
+  const effectiveTab: DatabaseTab = dbActiveTab === 'tablespaces' && !isPostgres ? 'slow_queries' : dbActiveTab;
+  const tabs = [
+    { key: 'slow_queries', label: isRedis ? 'Slowlog' : 'Active & Slow Queries', count: dbEngineStatus?.slow_queries?.length },
+    { key: 'tables', label: isPostgres ? 'Databases' : isRedis ? 'Keyspaces' : 'Collections', count: dbEngineStatus?.tables?.length },
+    ...(isPostgres ? [{ key: 'tablespaces', label: 'Tablespaces', count: dbEngineStatus?.tablespaces?.length }] : []),
+  ];
   return (
     <div className="detail-section">
       <div className="db-diagnostics-section">
@@ -45,39 +54,74 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
 
         {dbEngineStatus ? (
           <div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Total Size</div>
-                <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                  {dbEngineStatus.info?.storage_size_mb ? (dbEngineStatus.info.storage_size_mb > 1024 ? `${(dbEngineStatus.info.storage_size_mb / 1024).toFixed(1)} GB` : `${dbEngineStatus.info.storage_size_mb} MB`) : 'n/a'}
+            {isRedis ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Used Memory</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.used_memory_human || 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>current usage</div>
                 </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{dbEngineStatus.info?.database_count || 'n/a'} databases</div>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Peak Memory</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.peak_memory_human || 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>since start</div>
+                </div>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Uptime</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor(dbEngineStatus.info.uptime_seconds / 86400)}d` : 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor((dbEngineStatus.info.uptime_seconds % 86400) / 3600)}h ${Math.floor((dbEngineStatus.info.uptime_seconds % 3600) / 60)}m` : 'since start'}
+                  </div>
+                </div>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Version</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.version || 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>redis server</div>
+                </div>
               </div>
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Connections</div>
-                <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                  {dbEngineStatus.info?.active_connections ?? 'n/a'}
-                  <span style={{ fontSize: '12px', fontWeight: '400', color: 'var(--text-muted)' }}> / {dbEngineStatus.info?.max_connections ?? 'n/a'}</span>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Total Size</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.storage_size_mb ? (dbEngineStatus.info.storage_size_mb > 1024 ? `${(dbEngineStatus.info.storage_size_mb / 1024).toFixed(1)} GB` : `${dbEngineStatus.info.storage_size_mb} MB`) : 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{dbEngineStatus.info?.database_count || 'n/a'} databases</div>
                 </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>active / max</div>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Connections</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.active_connections ?? 'n/a'}
+                    <span style={{ fontSize: '12px', fontWeight: '400', color: 'var(--text-muted)' }}> / {dbEngineStatus.info?.max_connections ?? 'n/a'}</span>
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>active / max</div>
+                </div>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Shared Buffers</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.shared_buffers || 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>cache: {dbEngineStatus.info?.effective_cache_size || 'n/a'}</div>
+                </div>
+                <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Uptime</div>
+                  <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
+                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor(dbEngineStatus.info.uptime_seconds / 86400)}d` : 'n/a'}
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor((dbEngineStatus.info.uptime_seconds % 86400) / 3600)}h ${Math.floor((dbEngineStatus.info.uptime_seconds % 3600) / 60)}m` : 'since boot'}
+                  </div>
+                </div>
               </div>
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Shared Buffers</div>
-                <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                  {dbEngineStatus.info?.shared_buffers || 'n/a'}
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>cache: {dbEngineStatus.info?.effective_cache_size || 'n/a'}</div>
-              </div>
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Uptime</div>
-                <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                  {dbEngineStatus.info?.uptime_seconds ? `${Math.floor(dbEngineStatus.info.uptime_seconds / 86400)}d` : 'n/a'}
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  {dbEngineStatus.info?.uptime_seconds ? `${Math.floor((dbEngineStatus.info.uptime_seconds % 86400) / 3600)}h ${Math.floor((dbEngineStatus.info.uptime_seconds % 3600) / 60)}m` : 'since boot'}
-                </div>
-              </div>
-            </div>
+            )}
 
             <div style={{ background: 'var(--surface-raised)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 16px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
               <HardDrives size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
@@ -88,23 +132,19 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
             </div>
 
             <div role="tablist" aria-label="Engine diagnostics tabs" style={{ display: 'flex', gap: '4px', marginBottom: '12px', background: 'var(--bg-secondary)', borderRadius: '8px', padding: '4px', border: '1px solid var(--border)' }}>
-              {[
-                { key: 'slow_queries', label: 'Active & Slow Queries', count: dbEngineStatus.slow_queries?.length },
-                { key: 'tables', label: sm.type.toLowerCase() === 'db' ? 'Databases' : 'Collections', count: dbEngineStatus.tables?.length },
-                { key: 'tablespaces', label: 'Tablespaces', count: dbEngineStatus.tablespaces?.length },
-              ].map(tab => (
+              {tabs.map(tab => (
                 <button
                   key={tab.key}
                   id={`tab-${tab.key}`}
                   role="tab"
-                  aria-selected={dbActiveTab === tab.key}
+                  aria-selected={effectiveTab === tab.key}
                   aria-controls={`tabpanel-${tab.key}`}
                   type="button"
                   style={{
                     flex: 1, padding: '8px 12px', fontSize: '12px', fontWeight: '600', cursor: 'pointer',
-                    background: dbActiveTab === tab.key ? 'var(--bg-elevated)' : 'transparent',
-                    color: dbActiveTab === tab.key ? 'var(--accent-text)' : 'var(--text-secondary)',
-                    border: dbActiveTab === tab.key ? '1px solid var(--border)' : '1px solid transparent',
+                    background: effectiveTab === tab.key ? 'var(--bg-elevated)' : 'transparent',
+                    color: effectiveTab === tab.key ? 'var(--accent-text)' : 'var(--text-secondary)',
+                    border: effectiveTab === tab.key ? '1px solid var(--border)' : '1px solid transparent',
                     borderRadius: '8px',
                     transition: 'all 0.2s ease',
                   }}
@@ -115,7 +155,7 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
               ))}
             </div>
 
-            {dbActiveTab === 'slow_queries' && (
+            {effectiveTab === 'slow_queries' && (
               <div role="tabpanel" id="tabpanel-slow_queries" aria-labelledby="tab-slow_queries" style={{ maxHeight: '280px', overflow: 'auto', borderRadius: '8px', border: '1px solid var(--border)' }}>
                 {dbEngineStatus.slow_queries?.length === 0 ? (
                   <div style={{ padding: '24px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
@@ -232,14 +272,14 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
               </div>
             )}
 
-            {dbActiveTab === 'tables' && (
+            {effectiveTab === 'tables' && (
               <div role="tabpanel" id="tabpanel-tables" aria-labelledby="tab-tables" style={{ maxHeight: '340px', overflowY: 'auto', borderRadius: '8px', border: '1px solid var(--border)' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
                   <caption className="sr-only">Database and collection sizes</caption>
                   <thead>
                     <tr style={{ background: 'var(--bg-elevated)', borderBottom: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 1 }}>
                       <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>#</th>
-                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{sm.type.toLowerCase() === 'db' ? 'Database Name' : 'Collection'}</th>
+                      <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>{isPostgres ? 'Database Name' : isRedis ? 'Keyspace' : 'Collection'}</th>
                       <th scope="col" style={{ padding: '8px 12px', color: 'var(--text-muted)', fontWeight: '600', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px', textAlign: 'right' }}>Size</th>
                     </tr>
                   </thead>
@@ -263,7 +303,7 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
               </div>
             )}
 
-            {dbActiveTab === 'tablespaces' && (
+            {isPostgres && effectiveTab === 'tablespaces' && (
               <div role="tabpanel" id="tabpanel-tablespaces" aria-labelledby="tab-tablespaces" style={{ maxHeight: '340px', overflowY: 'auto', borderRadius: '8px', border: '1px solid var(--border)' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
                   <caption className="sr-only">Storage tablespace allocations</caption>

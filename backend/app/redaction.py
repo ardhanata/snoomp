@@ -52,10 +52,22 @@ def restore_target_config(new: Optional[dict], old: Optional[dict]) -> dict:
         new["headers"] = {k: stored.get(k, "") if v == REDACTED else v for k, v in new["headers"].items()}
     if isinstance(new.get("notifications"), list):
         stored_channels = _channels(old.get("notifications"))
+        by_id = {
+            c["id"]: c for c in stored_channels
+            if isinstance(c, dict) and c.get("id")
+        }
+        has_ids = bool(by_id) or any(isinstance(c, dict) and c.get("id") for c in new["notifications"])
+        same_length = len(new["notifications"]) == len(stored_channels)
         restored = []
         for i, channel in enumerate(new["notifications"]):
             if isinstance(channel, dict) and channel.get("apprise_uri") == REDACTED:
-                before = stored_channels[i] if i < len(stored_channels) else None
+                cid = channel.get("id")
+                if cid and cid in by_id:
+                    before = by_id[cid]
+                elif not has_ids and same_length:
+                    before = stored_channels[i]
+                else:
+                    before = None
                 uri = before.get("apprise_uri") if isinstance(before, dict) else None
                 if not uri:
                     continue
@@ -117,10 +129,20 @@ def silence_request_urls() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
+_URL_IN_ERROR = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s'\",)>]+", re.IGNORECASE)
+
+
 def describe_error(exc: Exception) -> str:
-    """Text of a delivery error. httpx puts the address, token included, in its status errors."""
+    """Text of a delivery error. httpx puts the address, token included, in its errors."""
     if isinstance(exc, httpx.HTTPStatusError):
         return f"HTTP {exc.response.status_code} {exc.response.reason_phrase}".strip()
+    if isinstance(exc, httpx.InvalidURL):
+        return f"{type(exc).__name__}: invalid URL"
+    if isinstance(exc, httpx.UnsupportedProtocol):
+        return f"{type(exc).__name__}: unsupported protocol"
+    if isinstance(exc, httpx.RequestError):
+        message = _TOKEN_PARAM.sub(r"\1***", _URL_IN_ERROR.sub("<url>", str(exc)))
+        return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
     return f"{type(exc).__name__}: {exc}"
 
 
@@ -131,8 +153,15 @@ class TokenLogFilter:
     """Logging filter: strips `token=` query values (reset links, WebSocket sign-in) from access logs."""
 
     def filter(self, record) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = _TOKEN_PARAM.sub(r"\1***", record.msg)
         if isinstance(record.args, tuple):
             record.args = tuple(
                 _TOKEN_PARAM.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args
             )
+        elif isinstance(record.args, dict):
+            record.args = {
+                k: _TOKEN_PARAM.sub(r"\1***", v) if isinstance(v, str) else v
+                for k, v in record.args.items()
+            }
         return True

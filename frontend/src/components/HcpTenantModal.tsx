@@ -73,7 +73,6 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Test connection state
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     status: 'ok' | 'down' | 'idle';
@@ -529,7 +528,6 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             </div>
           </div>
 
-          {/* Site Tag Assignment */}
           <div className="form-group">
             <label style={{ fontSize: '14px', fontWeight: 500, display: 'block', marginBottom: '8px' }}>
               Site Location:
@@ -600,7 +598,6 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
             </label>
           </div>
 
-          {/* Test Connection Result Box */}
           {testResult.status !== 'idle' && (
             <div
               role="status"
@@ -629,7 +626,6 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
           )}
         </div>
 
-        {/* Dialog Actions */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
           <button
             type="button"

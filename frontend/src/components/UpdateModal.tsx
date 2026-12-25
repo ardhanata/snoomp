@@ -41,6 +41,7 @@ interface UpdateModalProps {
   apiUrl: string;
   token?: string | null;
   currentAppVersion?: string;
+  canEdit?: boolean;
   onUpdateDetected?: (info: UpdateInfo) => void;
 }
 
@@ -50,6 +51,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   apiUrl,
   token,
   currentAppVersion,
+  canEdit = false,
   onUpdateDetected
 }) => {
   const [loading, setLoading] = useState(false);
@@ -303,113 +305,114 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               </div>
             )}
 
-            {/* Terminal Upgrade Options */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Stack size={16} style={{ color: 'var(--accent-text)' }} />
-                Upgrade Instructions
-              </div>
+            {canEdit && (
+              <details open={Boolean(updateInfo.has_update)}>
+                <summary style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Stack size={16} style={{ color: 'var(--accent-text)' }} />
+                  Upgrade instructions
+                </summary>
 
-              {/* Docker Compose Command */}
-              <div style={{
-                background: 'var(--surface-sunken)',
-                border: '1px solid var(--border)',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <TerminalWindow size={12} /> Standard Docker Stack:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(dockerCmd, 'docker')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
+                  <div style={{
+                    background: 'var(--surface-sunken)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '8px',
+                    padding: '8px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <TerminalWindow size={12} /> Docker Compose:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(dockerCmd, 'docker')}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '12px',
+                          background: copiedDocker ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                          color: copiedDocker ? 'var(--up)' : 'var(--text-primary)',
+                          border: '1px solid',
+                          borderColor: copiedDocker ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                          borderRadius: '4px',
+                          padding: '4px 8px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {copiedDocker ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedDocker ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <code style={{
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                       fontSize: '12px',
-                      background: copiedDocker ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
-                      color: copiedDocker ? 'var(--up)' : 'var(--text-primary)',
-                      border: '1px solid',
-                      borderColor: copiedDocker ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                      color: 'var(--accent-text)',
+                      background: 'var(--surface-sunken)',
+                      padding: '8px 8px',
                       borderRadius: '4px',
-                      padding: '4px 8px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {copiedDocker ? <Check size={12} /> : <Copy size={12} />}
-                    {copiedDocker ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
-                <code style={{
-                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: '12px',
-                  color: 'var(--accent-text)',
-                  background: 'var(--surface-sunken)',
-                  padding: '8px 8px',
-                  borderRadius: '4px',
-                  userSelect: 'all',
-                  overflowX: 'auto',
-                  whiteSpace: 'nowrap'
-                }}>
-                  {dockerCmd}
-                </code>
-              </div>
+                      userSelect: 'all',
+                      overflowX: 'auto',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      {dockerCmd}
+                    </code>
+                  </div>
 
-              {/* Automated Turnkey Installer Command */}
-              <div style={{
-                background: 'var(--surface-sunken)',
-                border: '1px solid var(--border)',
-                borderRadius: '8px',
-                padding: '8px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <TerminalWindow size={12} /> Turnkey Linux Bootstrap:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(installerCmd, 'installer')}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
+                  <div style={{
+                    background: 'var(--surface-sunken)',
+                    border: '1px solid var(--border)',
+                    borderRadius: '8px',
+                    padding: '8px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <TerminalWindow size={12} /> Linux installer:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(installerCmd, 'installer')}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          fontSize: '12px',
+                          background: copiedInstaller ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
+                          color: copiedInstaller ? 'var(--up)' : 'var(--text-primary)',
+                          border: '1px solid',
+                          borderColor: copiedInstaller ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                          borderRadius: '4px',
+                          padding: '4px 8px',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {copiedInstaller ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedInstaller ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <code style={{
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
                       fontSize: '12px',
-                      background: copiedInstaller ? 'rgba(var(--up-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.06)',
-                      color: copiedInstaller ? 'var(--up)' : 'var(--text-primary)',
-                      border: '1px solid',
-                      borderColor: copiedInstaller ? 'rgba(var(--up-rgb), 0.4)' : 'var(--border)',
+                      color: 'var(--accent-text)',
+                      background: 'var(--surface-sunken)',
+                      padding: '8px 8px',
                       borderRadius: '4px',
-                      padding: '4px 8px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    {copiedInstaller ? <Check size={12} /> : <Copy size={12} />}
-                    {copiedInstaller ? 'Copied' : 'Copy'}
-                  </button>
+                      userSelect: 'all',
+                      overflowX: 'auto',
+                      whiteSpace: 'nowrap'
+                    }}>
+                      {installerCmd}
+                    </code>
+                  </div>
                 </div>
-                <code style={{
-                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-                  fontSize: '12px',
-                  color: 'var(--accent-text)',
-                  background: 'var(--surface-sunken)',
-                  padding: '8px 8px',
-                  borderRadius: '4px',
-                  userSelect: 'all',
-                  overflowX: 'auto',
-                  whiteSpace: 'nowrap'
-                }}>
-                  {installerCmd}
-                </code>
-              </div>
-            </div>
+              </details>
+            )}
           </div>
         ) : null}
       </div>

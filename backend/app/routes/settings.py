@@ -118,7 +118,7 @@ class AppearanceSettings(BaseModel):
     def _hex(cls, value: str):
         value = (value or "").strip()
         if len(value) != 7 or not value.startswith("#"):
-            raise ValueError("Colour must be a 7-character hex value like #3b82f6")
+            raise ValueError("Color must be a 7-character hex value like #3b82f6.")
         int(value[1:], 16)  # raises ValueError on non-hex
         return value.lower()
 
@@ -177,7 +177,7 @@ def read_settings(
     Instance settings, secrets redacted.
 
     Readable by any authenticated user: the dashboard needs the SLA block to
-    colour uptime badges, and the appearance block to draw charts.
+    color uptime badges, and the appearance block to draw charts.
     """
     return settings_store.get_all(db)
 

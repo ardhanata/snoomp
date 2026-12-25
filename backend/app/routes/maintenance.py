@@ -101,6 +101,14 @@ def _changed() -> None:
     publish_update({"type": "reload"})
 
 
+def _recount_safely(db: Session, start: datetime.datetime, end: datetime.datetime, maintenance_id: int) -> None:
+    try:
+        history.recount(db, start, end)
+    except Exception:
+        db.rollback()
+        logger.exception("Recounting history for maintenance %s failed", maintenance_id)
+
+
 @router.get("", dependencies=[Depends(require_viewer)])
 def list_maintenance(db: Session = Depends(get_db)):
     """Planned and active maintenance, and what ended in the last 90 days. Newest first."""
@@ -139,11 +147,12 @@ def create_maintenance(body: MaintenanceIn, db: Session = Depends(get_db), user:
                 maintenance.end_problems(db, window, now)
     _log(db, "created", m, {}, {**_facts(db, m), **({"Added after the start": m.late_reason} if late else {})})
     db.commit()
+    m_id = m.id
     if late:
-        history.recount(db, m.starts_at, min(now, m.ends_at))
-    logger.info("Maintenance %s added by %s%s", m.id, user.username, " after it started" if late else "")
+        _recount_safely(db, m.starts_at, min(now, m.ends_at), m_id)
+    logger.info("Maintenance %s added by %s%s", m_id, user.username, " after it started" if late else "")
     _changed()
-    return _to_dict(m, _members(db, m.id), now)
+    return _to_dict(m, _members(db, m_id), now)
 
 
 @router.put("/{maintenance_id}")
@@ -202,6 +211,6 @@ def delete_maintenance(maintenance_id: int, db: Session = Depends(get_db), user:
     db.delete(m)
     db.commit()
     if started:
-        history.recount(db, starts_at, min(now, ends_at))
+        _recount_safely(db, starts_at, min(now, ends_at), maintenance_id)
     logger.info("Maintenance %s deleted by %s", maintenance_id, user.username)
     _changed()

@@ -10,6 +10,7 @@ figures. The last one is the time HCP needed, in milliseconds.
 """
 import asyncio
 import bz2
+import contextlib
 import datetime
 import functools
 import gzip
@@ -28,6 +29,7 @@ from typing import Any, BinaryIO, Callable, Dict, Iterator, Optional, Set, Tuple
 from urllib.parse import unquote
 
 import httpx
+from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
 from app.models.hcp import HcpTenant
@@ -54,6 +56,13 @@ ACTIVE = ("pending", "preparing", "ready", "downloading", "parsing")
 #: Slowest requests kept per ingest, and kinds of error kept per status.
 KEEP = 50
 KEEP_ERRORS = 10
+#: Safety bounds for untrusted/corrupted log archives and cardinality explosions.
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 50_000
+MAX_GROUPS = 100_000
+MAX_ERRORS = 100_000
+OTHER = "(other)"
 #: Path of Snoomp's own reachability probe, which must not count as traffic.
 PROBE_PATH = "/rest/.snoomp-probe-check"
 
@@ -165,6 +174,7 @@ class Traffic:
         self.errors: Dict[tuple, Dict[str, Any]] = {}
         self.slowest: list = []
         self.records = self.unreadable = self.broken_archives = 0
+        self.uncompressed_bytes = self.archive_entries = 0
         self.first: Optional[datetime.datetime] = None
         self.last: Optional[datetime.datetime] = None
 
@@ -188,8 +198,17 @@ class Traffic:
 
         hour = when.replace(minute=0, second=0, microsecond=0)
         place = (record["tenant_name"], record["namespace_name"])
+        group_key = (hour, *place, record["client_ip"], record["method"], record["status_code"])
+        if group_key not in self.groups and len(self.groups) >= MAX_GROUPS:
+            candidate = (hour, *place, OTHER, record["method"], record["status_code"])
+            if candidate in self.groups:
+                group_key = candidate
+            else:
+                group_key = (hour, OTHER, OTHER, OTHER, OTHER, record["status_code"])
+                if group_key not in self.groups:
+                    group_key = (hour, OTHER, OTHER, OTHER, OTHER, 0)
         group = self.groups.setdefault(
-            (hour, *place, record["client_ip"], record["method"], record["status_code"]),
+            group_key,
             {"requests": 0, "bytes": 0, "ms": 0, "durations": Counter()},
         )
         group["requests"] += 1
@@ -199,8 +218,10 @@ class Traffic:
 
         if record["status_code"] >= 400:
             # Not per path: a thousand failing uploads are a thousand paths and one problem.
-            error = self.errors.setdefault(
-                (*place, record["status_code"], record["method"], record["user"]), {"count": 0, "last": when})
+            error_key = (*place, record["status_code"], record["method"], record["user"])
+            if error_key not in self.errors and len(self.errors) >= MAX_ERRORS:
+                error_key = (OTHER, OTHER, record["status_code"], record["method"], OTHER)
+            error = self.errors.setdefault(error_key, {"count": 0, "last": when})
             error["count"] += 1
             if when >= error["last"]:
                 error["last"], error["path"] = when, path
@@ -247,20 +268,33 @@ def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
             with zipfile.ZipFile(data) as package:
                 for member in package.infolist():
                     if not member.is_dir():
+                        traffic.archive_entries += 1
+                        if traffic.archive_entries > MAX_ARCHIVE_ENTRIES:
+                            raise IngestError("The log package contains too many files")
                         with package.open(member) as inner:
                             _read(f"{name}/{member.filename}", inner, traffic, depth + 1)
         elif re.search(r"\.(tar(\.\w+)?|tgz|txz)$", lowered):
             with tarfile.open(fileobj=data, mode="r:*") as archive:
                 for entry in archive:
-                    inner = archive.extractfile(entry) if entry.isfile() else None
+                    if not entry.isfile():
+                        continue
+                    traffic.archive_entries += 1
+                    if traffic.archive_entries > MAX_ARCHIVE_ENTRIES:
+                        raise IngestError("The log package contains too many files")
+                    inner = archive.extractfile(entry)
                     if inner:
-                        _read(f"{name}/{entry.name}", inner, traffic, depth + 1)
+                        with inner:
+                            _read(f"{name}/{entry.name}", inner, traffic, depth + 1)
         elif "access" in lowered.rsplit("/", 1)[-1] or "request" in lowered:
             head = data.read(6)
             data.seek(0)
             opener = next((o for magic, o in _OPENERS if head.startswith(magic)), None)
-            for line in (opener(data) if opener else data):
-                traffic.add_line(line.decode("utf-8", "replace").strip())
+            with opener(data) if opener else contextlib.nullcontext(data) as stream:
+                for line in stream:
+                    traffic.uncompressed_bytes += len(line)
+                    if traffic.uncompressed_bytes > MAX_UNCOMPRESSED_BYTES:
+                        raise IngestError("The log package exceeds the maximum uncompressed size limit")
+                    traffic.add_line(line.decode("utf-8", "replace").strip())
     except (tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError, OSError, EOFError) as exc:
         traffic.broken_archives += 1
         logger.warning("HCP log package: %s could not be read: %s", name, exc)
@@ -276,24 +310,43 @@ def read_package(
 
 def store(db: Session, hcp_id: str, traffic: Traffic) -> None:
     """Replace the hours the package covers, so reading the same logs twice changes nothing."""
-    if not traffic.records:
+    if not traffic.records or not traffic.groups:
         return
-    first_hour = min(key[0] for key in traffic.groups)
-    last_hour = max(key[0] for key in traffic.groups)
-    db.query(HcpStreamAggregate).filter(
-        HcpStreamAggregate.hcp_id == hcp_id,
-        HcpStreamAggregate.interval_start >= first_hour,
-        HcpStreamAggregate.interval_start <= last_hour,
-    ).delete(synchronize_session=False)
-    for (hour, tenant, bucket, client, method, status), group in traffic.groups.items():
-        end = min(hour + datetime.timedelta(hours=1), traffic.last + datetime.timedelta(seconds=1))
-        db.add(HcpStreamAggregate(
-            hcp_id=hcp_id, tenant_name=tenant, namespace_name=bucket, client_ip=client, http_method=method,
-            status_class=f"{status // 100}xx", status_code=status, requests_count=group["requests"],
-            bytes_out=float(group["bytes"]), duration_ms_avg=group["ms"] / group["requests"],
-            duration_counts={str(ms): n for ms, n in group["durations"].items()},
-            interval_start=hour, interval_end=end,
-        ))
+    if traffic.broken_archives > 0:
+        present_hours = list({key[0] for key in traffic.groups})
+        db.query(HcpStreamAggregate).filter(
+            HcpStreamAggregate.hcp_id == hcp_id,
+            HcpStreamAggregate.interval_start.in_(present_hours),
+        ).delete(synchronize_session=False)
+    else:
+        first_hour = min(key[0] for key in traffic.groups)
+        last_hour = max(key[0] for key in traffic.groups)
+        db.query(HcpStreamAggregate).filter(
+            HcpStreamAggregate.hcp_id == hcp_id,
+            HcpStreamAggregate.interval_start >= first_hour,
+            HcpStreamAggregate.interval_start <= last_hour,
+        ).delete(synchronize_session=False)
+    rows = [
+        {
+            "id": str(uuid.uuid4()),
+            "hcp_id": hcp_id,
+            "tenant_name": tenant,
+            "namespace_name": bucket,
+            "client_ip": client,
+            "http_method": method,
+            "status_class": f"{status // 100}xx",
+            "status_code": status,
+            "requests_count": group["requests"],
+            "bytes_out": float(group["bytes"]),
+            "duration_ms_avg": group["ms"] / group["requests"],
+            "duration_counts": {str(ms): n for ms, n in group["durations"].items()},
+            "interval_start": hour,
+            "interval_end": min(hour + datetime.timedelta(hours=1), traffic.last + datetime.timedelta(seconds=1)),
+        }
+        for (hour, tenant, bucket, client, method, status), group in traffic.groups.items()
+    ]
+    if rows:
+        db.execute(insert(HcpStreamAggregate), rows)
 
 
 # -- the job ---------------------------------------------------------------------------------
@@ -461,6 +514,8 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
                 if not response.is_success:
                     raise IngestError(f"The download did not start: {_reason(response)}")
                 async for chunk in response.aiter_bytes(131072):
+                    if package.tell() + len(chunk) > MAX_DOWNLOAD_BYTES:
+                        raise IngestError(f"The log package exceeds the {MAX_DOWNLOAD_BYTES // (1024 ** 2)} MB limit")
                     package.write(chunk)
             except httpx.TransportError as exc:
                 raise IngestError(f"The download stopped after {package.tell() / 1024 ** 2:,.0f} MB. Try again") from exc
@@ -504,9 +559,13 @@ def _run(hcp_id: str, job_id: str) -> None:
             asyncio.run(ingest(hcp, job, db))
         except Exception as exc:  # noqa: BLE001 — shown on the page
             db.rollback()
-            logger.warning("HCP log ingest for endpoint %s failed: %s", hcp_id, exc)
+            if isinstance(exc, IngestError):
+                logger.warning("HCP log ingest for endpoint %s failed: %s", hcp_id, exc)
+                job.error_message = str(exc)
+            else:
+                logger.exception("HCP log ingest for endpoint %s failed unexpectedly", hcp_id)
+                job.error_message = "Snoomp hit an unexpected error while reading the access logs."
             job.status = "failed"
-            job.error_message = str(exc) if isinstance(exc, IngestError) else f"{type(exc).__name__}: {exc}"
             job.completed_at = datetime.datetime.utcnow()
             db.commit()
     except Exception:  # noqa: BLE001 — for example, the endpoint was removed meanwhile
@@ -596,7 +655,7 @@ def check_daily(now: Optional[datetime.datetime] = None) -> None:
                 reason = "The read is not complete"
             else:
                 reason = job.error_message if job is not None and job.status == "failed" else "The read did not start"
-            announce(db, hcp, [{
+            announce(hcp.id, hcp.name, hcp.host, [{
                 "name": f"HCP {hcp.name} access logs", "old": "up", "new": "warning", "was_critical": False,
                 "detail": f"Snoomp did not read the access logs today. {reason}",
             }], about="access logs")

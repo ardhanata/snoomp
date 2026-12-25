@@ -15,6 +15,7 @@ from app.models.heartbeat_hour import HeartbeatHour
 from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
+from app.redaction import describe_error
 from app.services import thresholds as threshold_service
 from app.services import availability_report, executive, findings, hcp_sync, history, incidents, maintenance, watchdog
 from app.services.dashboard import latest_resources, recent_heartbeats
@@ -636,4 +637,5 @@ def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
         else:
             raise HTTPException(status_code=400, detail="Diagnostics only supported for PostgreSQL, MongoDB, and Redis targets")
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to query database engine diagnostics: {str(e)}")
+        logger.warning("Failed to query database engine diagnostics for target %s: %s", target_id, describe_error(e))
+        raise HTTPException(status_code=500, detail="Could not query database engine diagnostics.")

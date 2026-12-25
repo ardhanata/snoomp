@@ -31,11 +31,17 @@ def _erase_old_versions() -> None:
             connection.execute(text("SET lock_timeout = '20s'"))
             for table in ("targets", "credentials", "notifications", "hcp_tenants", "settings"):
                 connection.execute(text(f"VACUUM FULL {table}"))
-            connection.execute(text("CHECKPOINT"))
+            try:
+                connection.execute(text("CHECKPOINT"))
+            except Exception as exc:  # noqa: BLE001 — user may lack pg_checkpoint
+                print(f"CHECKPOINT skipped ({type(exc).__name__}).")
         except Exception as exc:  # noqa: BLE001 — the values are encrypted already
             print(f"The old row versions are still in the database files ({type(exc).__name__}). Run this command again.")
         finally:
-            connection.execute(text("RESET lock_timeout"))
+            try:
+                connection.execute(text("RESET lock_timeout"))
+            except Exception:  # noqa: BLE001 — connection may already be closed
+                pass
 
 
 def status(db, _args) -> int:
@@ -85,12 +91,17 @@ def rotate_key(db, _args) -> int:
     """New data key. The old ones stay until no value uses them."""
     master = vault.read_master_key()
     vault.current()
-    version = max(v for (v,) in db.query(VaultKey.version)) + 1
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(727274)"))
+    version = max((v for (v,) in db.query(VaultKey.version)), default=0) + 1
     db.query(VaultKey).update({"active": False})
     db.add(VaultKey(version=version, wrapped=vault.new_data_key(master, version), active=True))
     db.commit()
     vault.load(db)
-    encrypt_existing(db, None)
+    rc = encrypt_existing(db, None)
+    if rc:
+        print("Some credentials need attention before you delete the old key.")
+        return rc
     print("Now restart Snoomp and delete the old key:\n"
           "  docker compose restart api worker\n"
           "  docker compose exec api python -m app.vault delete-old-keys")
