@@ -2,7 +2,9 @@ import datetime
 import uuid
 from typing import Any, Dict, Optional
 from sqlalchemy import Column, String, Integer, Boolean, DateTime, JSON, Float
+from app import vault
 from app.database import Base
+from app.redaction import REDACTED
 
 
 class HcpTenant(Base):
@@ -15,7 +17,8 @@ class HcpTenant(Base):
     tenant_name = Column(String, default="*", nullable=False)
     is_cluster = Column(Boolean, default=False, nullable=False)
     username = Column(String, nullable=False)
-    password = Column(String, nullable=False)
+    #: Encrypted. Read it through `password`.
+    password_stored = Column("password", String, nullable=False)
     ignore_tls = Column(Boolean, default=False, nullable=False)
     site = Column(String, nullable=True)
     enabled = Column(Boolean, default=True, nullable=False)
@@ -30,6 +33,14 @@ class HcpTenant(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow, nullable=False)
 
+    @property
+    def password(self) -> str:
+        return vault.map_password(self.password_stored, self.id, vault.unseal)
+
+    @password.setter
+    def password(self, value: str) -> None:
+        self.password_stored = value
+
     def to_dict(self, include_metrics: bool = True) -> Dict[str, Any]:
         data = {
             "id": self.id,
@@ -39,7 +50,7 @@ class HcpTenant(Base):
             "tenant_name": self.tenant_name,
             "is_cluster": bool(self.is_cluster),
             "username": self.username,
-            "password": "••••••••" if self.password else "",
+            "password": REDACTED if self.password_stored else "",
             "ignore_tls": self.ignore_tls,
             "site": self.site,
             "enabled": self.enabled,
@@ -54,3 +65,6 @@ class HcpTenant(Base):
         if include_metrics:
             data["metrics"] = self.metrics_cache or {}
         return data
+
+
+vault.protect(HcpTenant, "password_stored", vault.map_password, new_id=lambda: str(uuid.uuid4()))

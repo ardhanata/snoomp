@@ -361,22 +361,6 @@ def parse_windows_metrics_output(output: str) -> dict:
 
     return metrics
 
-def _get_mock_metrics() -> dict:
-    import random
-    return {
-        "cpu_percent": round(random.uniform(2.0, 35.0), 2),
-        "mem_percent": round(random.uniform(25.0, 60.0), 2),
-        "disk_percent": round(random.uniform(30.0, 50.0), 2),
-        "uptime": "12 days, 3 hours",
-        "cpu_cores": 4,
-        "ram_total_gb": 8.0,
-        "disk_total_gb": 580.0,
-        "disks": [
-            { "filesystem": "/dev/sda1", "mount": "/", "size_gb": 80.0, "used_gb": 26.0, "used_percent": 32.5, "use_pct": 32.5 },
-            { "filesystem": "/dev/sdb1", "mount": "/u01", "size_gb": 500.0, "used_gb": 250.0, "used_percent": 50.0, "use_pct": 50.0 }
-        ]
-    }
-
 async def check_ssh(host: str, username: str, timeout: int = 10, **kwargs) -> CheckerResult:
     """SSH check that always finishes within a fixed time, however the host misbehaves."""
     total = max(MIN_TOTAL_TIMEOUT, timeout + CONNECT_TIMEOUT)
@@ -403,13 +387,6 @@ async def _check_ssh(
     redis_conn: Any = None,
 ) -> CheckerResult:
     """Async check using asyncssh supporting both Linux and Windows SSH hosts."""
-    use_mock = os.getenv("USE_SSH_MOCK", "false").lower() == "true"
-
-    if use_mock or host in ["127.0.0.1", "localhost"]:
-        metrics = _get_mock_metrics()
-        status, err = evaluate_resource_status(metrics["cpu_percent"], metrics["mem_percent"], metrics["disk_percent"])
-        return CheckerResult(status=status, response_time_ms=0.0, error=err, details=metrics)
-
     start = time.monotonic()
     # Gather core system metrics natively from standard tools
     command = "(uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"

@@ -537,8 +537,7 @@ def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Target not found")
         
     t_type = target.type.lower()
-    cfg = target.config_json or {}
-    conn_str = cfg.get("connection_string", "")
+    conn_str = target.config_json_raw().get("connection_string", "")
     
     if not conn_str:
         raise HTTPException(status_code=400, detail="Connection URI not configured for this target")

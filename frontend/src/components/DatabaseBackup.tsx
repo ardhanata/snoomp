@@ -41,7 +41,7 @@ export default function DatabaseBackup({ apiUrl, token }: { apiUrl: string; toke
       </p>
       {state.error ? <p className="backup-state-note">{state.error}</p> : null}
       <p className="backup-state-note">
-        Every day at 01:00 WIB. It contains all data, with user accounts and history. Restore it on the server with <code>scripts/restore.sh</code>.
+        Every day at 01:00 WIB. It contains all data, with user accounts and history. Credentials are encrypted: to restore, you also need the key file of this server.
       </p>
     </section>
   );

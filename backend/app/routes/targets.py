@@ -86,14 +86,14 @@ def create_target(target_in: TargetCreateUpdate, request: Request, db: Session =
 
     return target.to_dict()
 
-def _merge_secrets(existing: Target, target_in: TargetCreateUpdate) -> Dict[str, Any]:
+def _merge_secrets(existing: Target, target_in: TargetCreateUpdate, stored: Dict[str, Any]) -> Dict[str, Any]:
     """Submitted config with placeholders replaced by the stored secrets."""
     if reuses_secret_on_new_endpoint(existing, target_in.type, target_in.host, target_in.port, target_in.config_json):
         raise HTTPException(
             status_code=400,
             detail="The address of this monitor changed. Enter its password, community string or headers again.",
         )
-    return restore_target_config(target_in.config_json, existing.config_json)
+    return restore_target_config(target_in.config_json, stored)
 
 
 @router.put("/{target_id}", dependencies=[Depends(require_editor)])
@@ -102,7 +102,7 @@ def update_target(target_id: str, target_in: TargetCreateUpdate, request: Reques
     if not target:
         raise HTTPException(status_code=404, detail="Target monitor not found")
 
-    new_cfg = _merge_secrets(target, target_in)
+    new_cfg = _merge_secrets(target, target_in, target.config_json)
 
     target.name = target_in.name
     target.type = target_in.type
@@ -162,7 +162,7 @@ async def test_target_connection(
     if target_id:
         existing = db.query(Target).filter(Target.id == target_id).first()
         if existing:
-            cfg = _merge_secrets(existing, target_in)
+            cfg = _merge_secrets(existing, target_in, existing.config_json_raw())
 
     temp_target = Target(
         id="test-temp",

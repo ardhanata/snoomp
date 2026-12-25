@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Credentials of monitored systems are encrypted in the database** (AES-256-GCM): passwords, private keys, communities, connection strings, HTTP headers, HCP passwords and webhooks. The master key is a file outside the database and the backups. A value that is copied to another monitor does not open. See "Encryption of credentials" in the README for the first deployment, a rollback and the change of keys.
+- **The JSON export has no credentials.** An import keeps those of the same monitor and address. Items without their credentials stay off, and Snoomp names them.
+- **Password reset links** are stored as a hash.
+
 ### Added
 - **Planned maintenance:** checks in this time do not count for the availability on any page or report, and problems send no alerts. A monitor that is still down afterwards is a new problem with its own alert. Maintenance must be entered before it starts; only an administrator can add it later (up to 7 days), with a reason that Snoomp records. Public status pages announce it 14 days ahead.
 - **Incidents page:** every problem with its length, cause, note and owner. One action can give the same cause to all problems that began at the same time. The Cockpit, Executive summary, monitor pages and PDF reports show the cause and lead to this page.
@@ -15,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP monitors:** the request timeout is a field in the form.
 
 ### Fixed
+- **SSH and SNMP monitors of `127.0.0.1` or `localhost`** showed invented CPU, memory and disk figures. Snoomp checks these addresses like any other now.
 - **PDF reports** showed all times in UTC without saying so. They now show WIB.
 - **HCP access logs:** a read that ended while the page asked for its state could be shown as "Snoomp restarted during this task".
 - **A monitor in state Critical** showed "Off" on its own page.

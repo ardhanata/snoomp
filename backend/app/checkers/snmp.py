@@ -1,4 +1,3 @@
-import os
 import asyncio
 import time
 import logging
@@ -28,19 +27,6 @@ async def _make_target(h, p, timeout_sec=3, retries_cnt=1):
     if hasattr(UdpTransportTarget, 'create'):
         return await UdpTransportTarget.create((h, p), timeout=timeout_sec, retries=retries_cnt)
     return UdpTransportTarget((h, p), timeout=timeout_sec, retries=retries_cnt)
-
-def _get_mock_metrics() -> dict:
-    import random
-    # Generate realistic looking metrics
-    return {
-        "cpu_percent": round(random.uniform(5.0, 45.0), 2),
-        "mem_percent": round(random.uniform(30.0, 75.0), 2),
-        "disk_percent": round(random.uniform(40.0, 65.0), 2),
-        "uptime": "5 days, 14 hours",
-        "cpu_cores": 8,
-        "ram_total_gb": 16.0,
-        "disk_total_gb": 100.0
-    }
 
 PROCESSOR_LOAD_OID = "1.3.6.1.2.1.25.3.3.1.2"
 DEVICE_TYPE_OID = "1.3.6.1.2.1.25.3.2.1.2"
@@ -91,12 +77,8 @@ async def _walk(engine, community: str, host: str, port: int, base_oid: str) -> 
 
 async def check_snmp(host: str, community: str = "public", port: int = 161) -> CheckerResult:
     """Check server metrics via SNMP (CPU, Memory, Disk, Uptime)"""
-    use_mock = os.getenv("USE_SNMP_MOCK", "false").lower() == "true" or getCmd is None
-
-    if use_mock or host in ["127.0.0.1", "localhost"]:
-        metrics = _get_mock_metrics()
-        status, err = evaluate_resource_status(metrics["cpu_percent"], metrics["mem_percent"], metrics["disk_percent"])
-        return CheckerResult(status=status, response_time_ms=0.0, error=err, details=metrics)
+    if getCmd is None:
+        return CheckerResult(status="down", response_time_ms=0.0, error="The SNMP library of Snoomp is not installed")
 
     engine = SnmpEngine()
     try:

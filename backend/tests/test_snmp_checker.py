@@ -13,7 +13,7 @@ from unittest.mock import patch, MagicMock, AsyncMock
 from pyasn1.codec.ber import decoder, encoder
 from pysnmp.proto import api
 
-from app.checkers.snmp import _get_mock_metrics, check_snmp
+from app.checkers.snmp import check_snmp
 
 _V2C = api.PROTOCOL_MODULES[api.SNMP_VERSION_2C]
 
@@ -84,19 +84,10 @@ class Agent:
 
 class TestSnmpChecker(unittest.IsolatedAsyncioTestCase):
 
-    def test_mock_metrics(self):
-        m = _get_mock_metrics()
-        self.assertIn("cpu_cores", m)
-        self.assertEqual(m["cpu_cores"], 8)
-        self.assertIn("cpu_percent", m)
-        self.assertIn("mem_percent", m)
-        self.assertIn("disk_percent", m)
-        self.assertIn("uptime", m)
-
-    async def test_snmp_mock_loopback(self):
-        res = await check_snmp("127.0.0.1")
-        self.assertEqual(res.status, "up")
-        self.assertEqual(res.details.get("cpu_cores"), 8)
+    async def test_this_server_gets_no_invented_figures(self):
+        from app.checkers.ssh import check_ssh
+        for result in (await check_snmp("127.0.0.1", port=1), await check_ssh("localhost", "u", password="p", port=1)):
+            self.assertEqual((result.status, result.details), ("down", {}))
 
     async def test_cores_come_from_the_processor_table(self):
         with Agent(cores=8) as agent:

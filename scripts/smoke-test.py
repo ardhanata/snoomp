@@ -53,18 +53,25 @@ def wait(what: str, seconds: int, attempt):
 def check_restore(api: Api, sign_in) -> None:
     """Back up, lose a monitor, restore, and find it again. Only for CI: it replaces the database."""
     monitor = api.call("POST", "/api/targets", {
-        "name": "In the backup", "type": "ping", "host": "127.0.0.1", "check_interval": 3600, "config_json": {}})
+        "name": "In the backup", "type": "ssh", "host": "127.0.0.1", "check_interval": 3600, "enabled": False,
+        "config_json": {"username": "u", "password": "smoke-credential"}})
     run = lambda *command: subprocess.run(command, check=True)  # noqa: E731
     run("docker", "compose", "exec", "-T", "backup", "sh", "/db-backup.sh", "once")
     if not api.call("GET", "/api/backup/status")["ok"]:
         sys.exit("FAIL  Snoomp does not see the backup")
+    dump = subprocess.run(
+        ("docker", "compose", "exec", "-T", "db", "sh", "-c", 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"'),
+        check=True, capture_output=True).stdout
+    if b"smoke-credential" in dump or b"enc:1:" not in dump:
+        sys.exit("FAIL  the credential is not encrypted in the database")
     api.call("DELETE", f"/api/targets/{monitor['id']}")
     # The files belong to root.
     run("sudo", "sh", "-c", "bash scripts/restore.sh \"$(ls data/backups/snoomp-*.dump | tail -n 1)\"")
     api.token = wait("sign in after the restore", 120, sign_in)["access_token"]
     if monitor["id"] not in [t["id"] for t in api.call("GET", "/api/targets")]:
         sys.exit("FAIL  the monitor in the backup did not come back")
-    print("ok    the backup restores", flush=True)
+    run("docker", "compose", "exec", "-T", "api", "python", "-m", "app.vault", "status")
+    print("ok    the backup restores, and its credentials open", flush=True)
 
 
 def main() -> None:

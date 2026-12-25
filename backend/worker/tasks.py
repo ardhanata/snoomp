@@ -4,6 +4,7 @@ import json
 import datetime
 import redis
 from celery import Celery
+from celery.signals import worker_init
 from sqlalchemy.orm import Session
 
 logging.basicConfig(level=logging.INFO)
@@ -27,7 +28,8 @@ else:
 import sys
 sys.path.append("/workspace")
 
-from app.database import SessionLocal
+from app import vault
+from app.database import SessionLocal, engine
 from app.models.target import Target
 from app.models.heartbeat import Heartbeat
 from app.models.metrics import SystemMetrics
@@ -48,6 +50,19 @@ from app.services.push import overdue_error
 from app.services.settings_store import get_section
 
 silence_request_urls()
+
+
+@worker_init.connect
+def _open_vault(**_):
+    """Stop at once without the right master key: otherwise every check would report bad credentials."""
+    try:
+        vault.current()
+    except vault.VaultError as exc:
+        logger.critical("Snoomp cannot start: %s", exc)
+        raise SystemExit(1) from None
+    finally:
+        engine.dispose()  # the child processes must not share this connection
+
 
 # Seconds. Workspace rule: 3-4 for external databases, so dead hosts do not use up the workers.
 DB_CHECK_TIMEOUT = 4
@@ -70,7 +85,7 @@ def _attach_icmp_ping_latency(res, host: str | None) -> None:
 
 async def execute_checker(target: Target) -> dict:
     """Executes the correct check based on target type and custom config."""
-    cfg = target.config_json or {}
+    cfg = target.config_json_raw()
     t_type = target.type.lower()
     
     if t_type == "http":
@@ -292,7 +307,7 @@ def trigger_alerts(
     # Legacy per-target Apprise URIs
     try:
         from app.services.notification_service import send_apprise_notification
-        cfg = target.config_json or {}
+        cfg = target.config_json_raw()
         notifications = cfg.get("notifications", [])
         uris = [item.get("apprise_uri") for item in notifications if item.get("apprise_uri")]
         if uris:
@@ -355,6 +370,10 @@ def run_check_task(target_id: str):
             asyncio.set_event_loop(loop)
             try:
                 res_dict = loop.run_until_complete(execute_checker(target))
+            except vault.VaultError as exc:
+                # A fault of Snoomp, not an outage of the monitored system.
+                logger.error("Credentials of %s: %s", target.name, exc)
+                res_dict = {"status": "warning", "response_time_ms": 0.0, "error": vault.UNREADABLE}
             finally:
                 loop.close()
             
@@ -372,7 +391,7 @@ def run_check_task(target_id: str):
         try:
             from app.services import thresholds as _thresholds
             from app.services.settings_store import get_section as _get_section
-            escalated, breach = _thresholds.apply(
+            escalated, breach = (status, error) if error == vault.UNREADABLE else _thresholds.apply(
                 target, status, response_time_ms, details,
                 global_thresholds=_get_section("thresholds", db),
             )

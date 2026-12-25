@@ -96,6 +96,17 @@ def is_secret_url_key(key: str) -> bool:
     return key.lower() in _URI_KEYS or bool(_WEBHOOK_URL.search(key))
 
 
+_CHANNEL_SECRETS = tuple(name.lower() for name in (
+    "password", "telegramBotToken", "pushoverapptoken", "pushoveruserkey", "gotifyapplicationToken",
+    "webhookAdditionalHeaders", "token", "secret", "key",
+))
+
+
+def is_channel_secret(key: str) -> bool:
+    """True for the fields of a notification channel that are credentials."""
+    return is_secret_url_key(key) or any(name in key.lower() for name in _CHANNEL_SECRETS)
+
+
 def silence_request_urls() -> None:
     """
     Stop httpx from logging every request with its full address.

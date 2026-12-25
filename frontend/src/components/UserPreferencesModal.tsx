@@ -282,9 +282,10 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
       const channelCount = data.stats?.notification_channels ?? data.imported?.notifications ?? 0;
       const pageCount = data.stats?.status_pages ?? data.imported?.status_pages ?? 0;
       const hcpCount = data.stats?.hcp_endpoints ?? 0;
+      const incomplete: string[] = data.incomplete ?? [];
       setBackupMsg({
         type: 'success',
-        text: `Imported: ${targetCount} monitors, ${channelCount} channels, ${pageCount} status pages, ${hcpCount} HCP endpoints.`,
+        text: `Imported: ${targetCount} monitors, ${channelCount} channels, ${pageCount} status pages, ${hcpCount} HCP endpoints.${incomplete.length ? ` These are off until you enter their credentials: ${incomplete.join(', ')}.` : ''}`,
       });
       loadNotifications();
       fetchSettings(apiUrl, token).then(s => hydrate(s)).catch(() => {});
@@ -1243,7 +1244,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       Export
                     </legend>
                     <p style={{ margin: '0 0 var(--space-3)', fontSize: '14px', color: 'var(--text-secondary)' }}>
-                      Save the monitors, channels, status pages, HCP endpoints and settings in a file. User accounts and history are not in it. The file contains passwords: keep it in a safe place.
+                      Save the monitors, channels, status pages, HCP endpoints and settings in a file. User accounts, history and credentials are not in it.
                     </p>
                     <button
                       type="button"

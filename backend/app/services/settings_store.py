@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app import vault
 from app.database import SessionLocal
 from app.models.setting import Setting
 from app.redaction import REDACTED
@@ -25,10 +26,7 @@ from app.redaction import REDACTED
 logger = logging.getLogger(__name__)
 
 #: Keys whose values are secrets.
-_SECRET_PATHS = {
-    ("discord", "webhook_critical"),
-    ("discord", "webhook_warning"),
-}
+_SECRET_PATHS = {(section, key) for section, keys in vault.SETTING_SECRETS.items() for key in keys}
 
 #: Shipped defaults. Also the schema — anything not listed here is rejected on
 #: write, so a typo in a client cannot silently create a dead setting.
@@ -92,12 +90,21 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _open(value: Any, where: str) -> Any:
+    try:
+        return vault.unseal(value, where)
+    except vault.VaultError as exc:
+        # One unreadable webhook must not put every other setting back to its default.
+        logger.error("%s: %s", where, exc)
+        return ""
+
+
 def get_all_raw(db: Session | None = None) -> dict[str, Any]:
     """Full settings with secrets intact. Never returns this to a client."""
     own_session = db is None
     session = db or SessionLocal()
     try:
-        stored = {row.key: row.value_json for row in session.query(Setting).all()}
+        stored = {row.key: vault.map_setting(row.value_json, row.key, _open) for row in session.query(Setting).all()}
         return _deep_merge(DEFAULTS, stored)
     except Exception as exc:  # noqa: BLE001 — settings must not break callers
         logger.warning("Could not read settings, falling back to defaults: %s", exc)

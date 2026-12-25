@@ -145,8 +145,8 @@ def test_viewer_sees_no_channel_urls_and_admin_can_still_save_and_test(env):
     body = {"config": {**config, "discordUsername": "bot2"}}
     assert env.put(f"/api/notifications/{channel.id}", json=body, headers=_as("root")).status_code == 200
     env.db.refresh(channel)
-    assert channel.config_json["discordWebhookUrl"] == secret
-    assert channel.config_json["discordUsername"] == "bot2"
+    assert channel.config_json_raw()["discordWebhookUrl"] == secret
+    assert channel.config_json_raw()["discordUsername"] == "bot2"
 
     with patch("app.routes.notifications.test_notification_channel", return_value={"success": True}) as send:
         env.post("/api/notifications/test", headers=_as("root"),
@@ -175,7 +175,7 @@ def test_monitor_secrets_are_hidden_and_survive_a_round_trip(env):
     reply = env.put(f"/api/targets/{target.id}", json=_body(env, target, name="renamed"), headers=_as("ed"))
     assert reply.status_code == 200 and "RAHASIA" not in reply.text
     env.db.refresh(target)
-    assert target.name == "renamed" and target.config_json == config
+    assert target.name == "renamed" and target.config_json_raw() == config
 
 
 # -- credentials stay with their host --------------------------------------------
@@ -194,7 +194,7 @@ def test_moving_a_monitor_needs_its_secret_again(env, type_, config, change):
         assert env.post(f"/api/targets/test?target_id={target.id}", json=body, headers=_as("ed")).status_code == 400
     run.assert_not_called()
     env.db.refresh(target)
-    assert (target.host, target.config_json) == ("app.local", config)
+    assert (target.host, target.config_json_raw()) == ("app.local", config)
 
 
 def test_scheme_cannot_smuggle_another_host(env):
@@ -211,7 +211,7 @@ def test_allowed_monitor_changes(env):
     same = _body(env, target, port=22)   # the default port, written out
     assert env.put(f"/api/targets/{target.id}", json=same, headers=_as("ed")).status_code == 200
     env.db.refresh(target)
-    assert target.config_json["password"] == "typed"
+    assert target.config_json_raw()["password"] == "typed"
 
     # An SSH key is never sent to the host, so it may follow the monitor.
     keyed = _monitor(env, "ssh", username="root", private_key="KEY")

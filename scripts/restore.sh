@@ -102,5 +102,6 @@ fi
 
 echo ""
 echo "Restore complete: $MONITORS monitors, $CHECKS checks, last check $LAST."
+echo "The credentials need the key file of the time of this backup. Test it: $COMPOSE exec api python -m app.vault status"
 echo "The previous database is still there as $OLD. Delete it when Snoomp is correct:"
 echo "  $COMPOSE exec db dropdb -U $PG_USER --force $OLD"

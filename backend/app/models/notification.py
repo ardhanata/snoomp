@@ -1,8 +1,9 @@
 import datetime
 import uuid
 from sqlalchemy import Column, String, Boolean, DateTime, JSON
+from app import vault
 from app.database import Base
-from app.redaction import REDACTED, is_secret_url_key
+from app.redaction import REDACTED, is_channel_secret
 
 class Notification(Base):
     """
@@ -21,18 +22,12 @@ class Notification(Base):
     created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow, nullable=False)
 
-    _SECRET_KEYS = frozenset({
-        "password", "smtpPassword", "telegramBotToken", "pushoverapptoken",
-        "pushoveruserkey", "gotifyapplicationToken", "webhookAdditionalHeaders",
-        "token", "secret", "key",
-    })
-
     def to_dict(self):
         # Redact secrets in API responses so credentials are never leaked
         raw_cfg = self.config_json or {}
         safe_cfg = {}
         for k, v in raw_cfg.items():
-            if v and (is_secret_url_key(k) or any(sec.lower() in k.lower() for sec in self._SECRET_KEYS)):
+            if v and is_channel_secret(k):
                 safe_cfg[k] = REDACTED
             else:
                 safe_cfg[k] = v
@@ -49,5 +44,8 @@ class Notification(Base):
         }
 
     def config_json_raw(self):
-        """Return unredacted config_json for internal alert dispatchers."""
-        return self.config_json or {}
+        """config_json with the credentials readable. Only to send alerts, never for the API."""
+        return vault.map_channel(self.config_json, self.id, vault.unseal)
+
+
+vault.protect(Notification, "config_json", vault.map_channel, new_id=lambda: str(uuid.uuid4()))

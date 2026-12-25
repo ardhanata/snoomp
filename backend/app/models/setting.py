@@ -2,6 +2,7 @@ import datetime
 
 from sqlalchemy import Column, String, JSON, DateTime
 
+from app import vault
 from app.database import Base
 
 
@@ -34,3 +35,6 @@ class Setting(Base):
             "value": self.value_json,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }
+
+
+vault.protect(Setting, "value_json", vault.map_setting, key="key")

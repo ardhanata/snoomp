@@ -1,3 +1,4 @@
+import hashlib
 import os
 import secrets
 import datetime
@@ -262,7 +263,7 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
         return {"message": generic_msg}
 
     token = secrets.token_urlsafe(32)
-    user.reset_token = token
+    user.reset_token = _token_hash(token)
     user.reset_token_expires = datetime.datetime.utcnow() + datetime.timedelta(hours=1)
     db.commit()
 
@@ -272,13 +273,19 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
 
     return {"message": generic_msg}
 
+
+def _token_hash(token: str) -> str:
+    """The database holds only this, so a dump has no link that still works. The token is random: no salt."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
 @router.get("/verify-reset-token")
 def verify_reset_token(token: str, db: Session = Depends(get_db)):
     clean_token = token.strip()
     if not clean_token:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The reset link is invalid or has already been used. Request a new one to continue.")
 
-    user = db.query(User).filter(User.reset_token == clean_token).first()
+    user = db.query(User).filter(User.reset_token == _token_hash(clean_token)).first()
     if not user or not user.reset_token_expires or user.reset_token_expires < datetime.datetime.utcnow():
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -292,7 +299,7 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
     _check_rate_limit(client_ip)
 
     clean_token = body.token.strip()
-    user = db.query(User).filter(User.reset_token == clean_token).first()
+    user = db.query(User).filter(User.reset_token == _token_hash(clean_token)).first()
     if not user or not user.reset_token_expires or user.reset_token_expires < datetime.datetime.utcnow():
         _record_failed_attempt(client_ip)
         raise HTTPException(

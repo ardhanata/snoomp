@@ -108,9 +108,9 @@ def create_notification(
     return notif.to_dict()
 
 
-def _merge_config(notif: Notification, submitted: Dict[str, Any]) -> Dict[str, Any]:
+def _merge_config(stored: Optional[Dict[str, Any]], submitted: Dict[str, Any]) -> Dict[str, Any]:
     """Submitted settings over the stored ones; a placeholder keeps the stored secret."""
-    return {**(notif.config_json or {}), **{k: v for k, v in submitted.items() if v != REDACTED}}
+    return {**(stored or {}), **{k: v for k, v in submitted.items() if v != REDACTED}}
 
 
 @router.put("/{notification_id}", response_model=Dict[str, Any])
@@ -134,7 +134,7 @@ def update_notification(
     if payload.active is not None:
         notif.active = payload.active
     if payload.config is not None:
-        notif.config_json = _merge_config(notif, payload.config)
+        notif.config_json = _merge_config(notif.config_json, payload.config)
 
     if payload.apply_existing:
         targets = db.query(Target).all()
@@ -190,7 +190,7 @@ def test_notification(
         saved = db.query(Notification).filter_by(id=payload.notification_id).first()
         if not saved:
             raise HTTPException(status_code=404, detail="Notification channel not found")
-        cfg = _merge_config(saved, cfg)
+        cfg = _merge_config(saved.config_json_raw(), cfg)
     result = test_notification_channel(
         notif_type=payload.type,
         name=payload.name,

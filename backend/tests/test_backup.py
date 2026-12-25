@@ -212,9 +212,8 @@ def test_backup_has_the_hcp_endpoints(client, admin_headers):
             files = {"file": ("b.json", io.BytesIO(body), "application/json")}
             return client.post(f"/api/backup/import?mode={mode}", files=files, headers=admin_headers).json()
 
-        db.query(HcpTenant).delete()
-        db.commit()
         assert load(content)["stats"]["hcp_endpoints"] == 1
+        db.expire_all()
         found = db.query(HcpTenant).one()
         assert (found.id, found.password, found.is_cluster, found.enabled) == ("h1", "p", True, False)
 

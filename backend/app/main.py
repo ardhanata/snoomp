@@ -6,9 +6,11 @@ import time
 import secrets
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
+from app import vault
 from app.database import init_db, SessionLocal, get_db
 from app.services.dashboard import compile_initial_data
 from app.models.user import User
@@ -49,6 +51,18 @@ async def lifespan(app: FastAPI):
     # Database & TimescaleDB initialization with retry for container orchestration
     _init_db_with_retry()
     
+    db = SessionLocal()
+    try:
+        vault.load(db)
+        plain = sum(count["plain"] for count in vault.survey(db, None).values())
+    except vault.VaultError as exc:
+        logger.critical("Snoomp cannot start: %s", exc)
+        raise
+    finally:
+        db.close()
+    if plain:
+        logger.warning("%d credentials are plain text in the database. Run: python -m app.vault encrypt-existing", plain)
+
     # Seed default admin user on first run if database is empty
     db = SessionLocal()
     try:
@@ -144,6 +158,12 @@ app.include_router(dashboard.router)
 app.include_router(status_pages.router)
 app.include_router(settings.router)
 app.include_router(notifications.router)
+@app.exception_handler(vault.VaultError)
+async def _credentials_unreadable(_request, exc: vault.VaultError):
+    logger.error("Credentials: %s", exc)
+    return JSONResponse(status_code=500, content={"detail": vault.UNREADABLE + "."})
+
+
 app.include_router(incidents.router)
 app.include_router(maintenance.router)
 app.include_router(backup.router)

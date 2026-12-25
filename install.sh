@@ -345,6 +345,7 @@ log_success "Environment configuration saved to .env."
 
 # 3. Build and launch containers
 echo ""
+sh scripts/create-key.sh || { log_error "The key for the stored credentials could not be made. Run this installer as root."; exit 1; }
 log_info "Building and launching Snoomp Docker stack..."
 $DOCKER_COMPOSE_CMD up -d --build
 

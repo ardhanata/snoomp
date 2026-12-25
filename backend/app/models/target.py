@@ -3,6 +3,7 @@ import uuid
 from typing import Any, List, Optional
 from sqlalchemy import Column, String, Integer, Boolean, DateTime, JSON
 from sqlalchemy.orm import validates
+from app import vault
 from app.database import Base
 from app.redaction import redact_target_config
 
@@ -77,6 +78,9 @@ class Target(Base):
         }
 
     def config_json_raw(self):
-        """Return the unredacted config_json — only for checker internals, never for API."""
-        return self.config_json or {}
+        """config_json with the credentials readable. Only for checks and alerts, never for the API."""
+        return vault.map_target(self.config_json, self.id, vault.unseal)
+
+
+vault.protect(Target, "config_json", vault.map_target, new_id=lambda: str(uuid.uuid4()))
 

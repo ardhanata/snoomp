@@ -162,7 +162,39 @@ sudo bash scripts/restore.sh data/backups/snoomp-YYYYMMDD-HHMM.dump    # restore
 ```
 
 The restore goes into a new database first; a failed one changes nothing. Put `SNOOMP_BACKUP_DIR` on
-another disk or a network share, and keep a copy of `.env`: the daily backup does not contain it.
+another disk or a network share. Keep a copy of `.env` and of the key file (next section) at another
+place: the daily backup contains neither, and without the key its credentials cannot be read.
+
+### Encryption of credentials
+
+Snoomp encrypts the credentials of monitored systems before they go to the database. The master key
+is the file `/etc/snoomp/kek` (`SNOOMP_KEK_PATH`). It is not in the database, in `.env` or in a backup.
+
+```bash
+sudo sh scripts/create-key.sh                                    # once, before the first start
+docker compose exec api python -m app.vault status               # what is encrypted
+docker compose exec api python -m app.vault encrypt-existing     # after the update from an older version
+```
+
+Keep a copy of the key away from this server and its backups, locked with a passphrase:
+
+```bash
+sudo openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in /etc/snoomp/kek -out snoomp-kek.enc
+# back to a key file:
+sudo openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in snoomp-kek.enc -out /etc/snoomp/kek
+sudo chown 10001:10001 /etc/snoomp/kek && sudo chmod 0400 /etc/snoomp/kek
+```
+
+- **Return to a version without encryption:** decrypt first, with the current version.
+  `docker compose stop api worker`, then `docker compose run --rm api python -m app.vault decrypt-all`,
+  then start the older version.
+- **New data key** (each year, or after a leak): `python -m app.vault rotate-key`, and follow its text.
+  After a leak, also change the passwords on the monitored systems.
+- **New master key:** `openssl rand -base64 32 > new`, then
+  `docker compose exec -T api python -m app.vault rewrap < new`, and replace the key file at once.
+- **Lost master key:** make a new one, then
+  `docker compose run --rm api python -m app.vault forget-credentials --yes`. Monitors and history
+  stay; enter the credentials again.
 
 ### Migrating from a previous Windows install
 

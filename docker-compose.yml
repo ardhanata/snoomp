@@ -5,6 +5,7 @@
 # the UI and API to drift out of sync: the image tag is the whole artifact.
 #
 #   cp .env.example .env && $EDITOR .env     # JWT_SECRET and POSTGRES_PASSWORD are required
+#   sudo sh scripts/create-key.sh            # master key of the stored credentials, once
 #   docker compose up -d --build
 #
 # Update:   docker compose build && docker compose up -d
@@ -30,6 +31,11 @@ x-app-env: &app_env
   # Proxy addresses whose X-Real-IP / X-Forwarded-For are believed (see backend/app/net.py).
   TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
   SNOOMP_API_DOCS: "${SNOOMP_API_DOCS:-false}"
+
+# Master key of the stored credentials. A file outside this folder, the database and the backups.
+secrets:
+  snoomp_kek:
+    file: "${SNOOMP_KEK_PATH:-/etc/snoomp/kek}"
 
 services:
   db:
@@ -74,6 +80,8 @@ services:
     image: snoomp:${SNOOMP_VERSION:-local}
     container_name: snoomp-api
     restart: unless-stopped
+    secrets:
+      - snoomp_kek
     environment:
       <<: *app_env
       # Core System TV dashboard (/dashboard/coresystem/). Only the API process polls AppMan,
@@ -110,14 +118,17 @@ services:
     container_name: snoomp-worker
     restart: unless-stopped
     command: ["celery", "-A", "worker.tasks", "worker", "--loglevel=info", "--concurrency=${CELERY_CONCURRENCY:-8}"]
+    secrets:
+      - snoomp_kek
     environment: *app_env
     # The worker executes every check — ping, SNMP, SSH, TCP, DNS — so it needs
     # the same network capability as the API.
     cap_add:
       - NET_RAW
     depends_on:
+      # The API makes the tables and the data key.
       api:
-        condition: service_started
+        condition: service_healthy
       db:
         condition: service_healthy
       redis:

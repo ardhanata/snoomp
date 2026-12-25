@@ -14,11 +14,12 @@ from app.database import get_db
 from app.auth.security import require_admin
 from app.models.hcp import HcpTenant
 from app.models.target import Target
+from app.redaction import REDACTED, redact_target_config, restore_target_config, reuses_secret_on_new_endpoint
 from app.models.notification import Notification
 from app.models.status_page import StatusPage
 from app.models.setting import Setting
 from app.scheduler.runner import sync_target_jobs
-from app.services import backups
+from app.services import backups, settings_store
 from app.websockets import publish_update
 
 logger = logging.getLogger(__name__)
@@ -38,10 +39,32 @@ def backup_status(_user=Depends(require_admin)):
     return backups.status()
 
 
+def _without_placeholders(cfg: Dict[str, Any], stored: Dict[str, Any]) -> Dict[str, Any]:
+    """A flat config with each placeholder replaced by the stored value, or left out."""
+    return {k: stored.get(k, "") if v == REDACTED else v for k, v in cfg.items()}
+
+
+def _covers(submitted: Dict[str, Any], stored: Dict[str, Any]) -> bool:
+    """True if every placeholder has a stored value."""
+    if any(v == REDACTED and not stored.get(k) for k, v in submitted.items()):
+        return False
+    headers, old_headers = submitted.get("headers"), stored.get("headers") or {}
+    return not isinstance(headers, dict) or all(v != REDACTED or old_headers.get(k) for k, v in headers.items())
+
+
+def _has_placeholder(value: Any) -> bool:
+    if isinstance(value, dict):
+        return any(_has_placeholder(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_has_placeholder(v) for v in value)
+    return value == REDACTED
+
+
 @router.get("/export")
 def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
     """
-    Export all Snoomp configurations (targets, notifications, status pages, HCP endpoints, settings) as JSON.
+    Export all Snoomp configurations (targets, notifications, status pages, HCP endpoints, settings) as JSON,
+    without credentials: they have the placeholder of the API. The daily database backup has them, encrypted.
     """
     targets = db.query(Target).all()
     notifications = db.query(Notification).all()
@@ -64,7 +87,7 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
                     "check_interval": t.check_interval,
                     "enabled": t.enabled,
                     "tags": t.tags or [],
-                    "config_json": t.config_json_raw(),
+                    "config_json": redact_target_config(t.config_json),
                 }
                 for t in targets
             ],
@@ -75,7 +98,7 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
                     "type": n.type,
                     "is_default": n.is_default,
                     "active": n.active,
-                    "config_json": n.config_json_raw(),
+                    "config_json": n.to_dict()["config"],
                 }
                 for n in notifications
             ],
@@ -92,11 +115,14 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
                 }
                 for sp in status_pages
             ],
-            "hcp_tenants": [{key: getattr(h, key) for key in _HCP_FIELDS} for h in db.query(HcpTenant)],
+            "hcp_tenants": [
+                {**{key: getattr(h, key) for key in _HCP_FIELDS if key != "password"}, "password": REDACTED}
+                for h in db.query(HcpTenant)
+            ],
             "settings": [
                 {
                     "key": s.key,
-                    "value_json": s.value_json,
+                    "value_json": settings_store.redact({s.key: s.value_json})[s.key],
                 }
                 for s in settings
             ],
@@ -146,6 +172,15 @@ async def import_backup(
     imported_counts = {"targets": 0, "notifications": 0, "status_pages": 0, "hcp_tenants": 0, "settings": 0}
 
     try:
+        # The file has no credentials, so those of the same monitor, channel or endpoint stay. They are
+        # still encrypted here, and stay valid because the id does not change.
+        old_targets = {t.id: Target(type=t.type, host=t.host, port=t.port, config_json=t.config_json or {}) for t in db.query(Target)}
+        old_channels = {n.id: n.config_json or {} for n in db.query(Notification)}
+        old_hcp = {h.id: (h.host, h.port, h.password_stored) for h in db.query(HcpTenant)}
+        old_settings = {s.key: s.value_json or {} for s in db.query(Setting)}
+        #: Without its credentials an item stays off, or it would report an outage and lock accounts
+        incomplete = []
+
         # Clean existing records if replace mode
         if mode == "replace":
             db.query(StatusPage).delete()
@@ -160,6 +195,11 @@ async def import_backup(
         # Restore notifications
         for n_data in data.get("notifications", []):
             nid = n_data.get("id")
+            submitted = n_data.get("config_json") or {}
+            n_config = _without_placeholders(submitted, old_channels.get(nid, {}))
+            if any(v == REDACTED and not n_config[k] for k, v in submitted.items()):
+                incomplete.append(n_data.get("name", "Restored Channel"))
+                n_data = {**n_data, "active": False}
             notif = db.query(Notification).filter_by(id=nid).first() if nid else None
             if not notif:
                 notif = Notification(
@@ -168,7 +208,7 @@ async def import_backup(
                     type=n_data.get("type", "apprise"),
                     is_default=bool(n_data.get("is_default", False)),
                     active=bool(n_data.get("active", True)),
-                    config_json=n_data.get("config_json") or {},
+                    config_json=n_config,
                 )
                 db.add(notif)
             else:
@@ -176,7 +216,7 @@ async def import_backup(
                 notif.type = n_data.get("type", notif.type)
                 notif.is_default = bool(n_data.get("is_default", notif.is_default))
                 notif.active = bool(n_data.get("active", notif.active))
-                notif.config_json = n_data.get("config_json") or {}
+                notif.config_json = n_config
             imported_counts["notifications"] += 1
 
         db.flush()
@@ -184,6 +224,14 @@ async def import_backup(
         # Restore targets
         for t_data in data.get("targets", []):
             tid = t_data.get("id")
+            submitted, old = t_data.get("config_json") or {}, old_targets.get(tid)
+            # A password goes only to the address it was entered for, also when a file says otherwise.
+            same = old is not None and not reuses_secret_on_new_endpoint(
+                old, t_data.get("type", old.type), t_data.get("host", old.host), t_data.get("port", old.port), submitted)
+            t_config = restore_target_config(submitted, old.config_json if same else {})
+            if _has_placeholder(submitted) and (not same or not _covers(submitted, old.config_json)):
+                incomplete.append(t_data.get("name", "Restored Target"))
+                t_data = {**t_data, "enabled": False}
             target = db.query(Target).filter_by(id=tid).first() if tid else None
             if not target:
                 target = Target(
@@ -196,7 +244,7 @@ async def import_backup(
                     check_interval=int(t_data.get("check_interval", 60)),
                     enabled=bool(t_data.get("enabled", True)),
                     tags=t_data.get("tags") or [],
-                    config_json=t_data.get("config_json") or {},
+                    config_json=t_config,
                 )
                 db.add(target)
             else:
@@ -208,7 +256,7 @@ async def import_backup(
                 target.check_interval = int(t_data.get("check_interval", target.check_interval))
                 target.enabled = bool(t_data.get("enabled", target.enabled))
                 target.tags = t_data.get("tags") or []
-                target.config_json = t_data.get("config_json") or {}
+                target.config_json = t_config
             imported_counts["targets"] += 1
 
         db.flush()
@@ -245,6 +293,12 @@ async def import_backup(
         # Restore HCP endpoints
         for h_data in data.get("hcp_tenants", []):
             values = {key: h_data[key] for key in _HCP_FIELDS if h_data.get(key) is not None}
+            if values.get("password") == REDACTED:
+                host, port, stored = old_hcp.get(values.get("id"), (None, None, ""))
+                values["password"] = stored if (host, port) == (values.get("host"), values.get("port")) else ""
+                if not values["password"]:
+                    incomplete.append(values.get("name", "HCP"))
+                    values["enabled"] = False
             hcp = db.query(HcpTenant).filter_by(id=values.get("id")).first()
             if hcp:
                 for key, value in values.items():
@@ -260,12 +314,15 @@ async def import_backup(
             key = s_data.get("key")
             if not key:
                 continue
+            value = s_data.get("value_json")
+            if isinstance(value, dict):
+                value = _without_placeholders(value, old_settings.get(key, {}))
             setting = db.query(Setting).filter_by(key=key).first()
             if not setting:
-                setting = Setting(key=key, value_json=s_data.get("value_json"))
+                setting = Setting(key=key, value_json=value)
                 db.add(setting)
             else:
-                setting.value_json = s_data.get("value_json")
+                setting.value_json = value
             imported_counts["settings"] += 1
 
         db.commit()
@@ -290,6 +347,7 @@ async def import_backup(
                 "hcp_endpoints": imported_counts["hcp_tenants"],
                 "settings": imported_counts["settings"],
             },
+            "incomplete": incomplete,
             "message": f"Successfully restored {imported_counts['targets']} target(s), {imported_counts['notifications']} notification(s), and {imported_counts['status_pages']} status page(s)."
         }
 

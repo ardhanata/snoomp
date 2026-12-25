@@ -1,4 +1,6 @@
+import base64
 import os
+import tempfile
 import pytest
 
 # CI provides both as service containers; locally testcontainers starts them if it is installed.
@@ -12,6 +14,11 @@ if TEST_REDIS_URL:
 
 # Its value decides the links in alerts and emails; tests that need one set it.
 os.environ.pop("APP_URL", None)
+# The same master key in each run: the test database can stay between runs.
+_KEY_FILE = tempfile.NamedTemporaryFile(prefix="snoomp-kek-", delete=False)
+_KEY_FILE.write(base64.b64encode(b"k" * 32))
+_KEY_FILE.close()
+os.environ["SNOOMP_KEK_FILE"] = _KEY_FILE.name
 os.environ.setdefault("JWT_SECRET", "test_secret_for_e2e_tests_123")
 os.environ.setdefault("DATABASE_URL", "postgresql://snoomp_admin:dummy@localhost:5432/snoomp_db")
 
@@ -31,6 +38,19 @@ import redis
 
 from app.database import Base, get_db
 # app.main is imported inside test_client to allow setting env vars first
+
+from app import vault
+
+
+_DATA_KEY = vault.new_data_key(b"k" * 32, 1)
+_VAULT = vault.Vault(b"k" * 32, {1: _DATA_KEY}, 1)
+
+
+@pytest.fixture(autouse=True)
+def _vault():
+    """Data keys without a database: most tests have their own SQLite database."""
+    vault.install(_VAULT)
+
 
 @pytest.fixture(scope="session")
 def database_url():
@@ -56,6 +76,11 @@ def redis_url():
 def db_engine(database_url):
     engine = create_engine(database_url)
     Base.metadata.create_all(bind=engine)
+    # The app opens this database at its start; it must find the key that the tests write with.
+    from app.models.vault_key import VaultKey
+    with engine.begin() as connection:
+        connection.execute(VaultKey.__table__.delete())
+        connection.execute(VaultKey.__table__.insert().values(version=1, wrapped=_DATA_KEY, active=True))
     yield engine
     Base.metadata.drop_all(bind=engine)
 
