@@ -334,10 +334,10 @@ def _deliver(url: str, payload: dict[str, Any], client: httpx.Client | None = No
                 return f"Discord refused the message (HTTP {resp.status_code})"
             return None
         logger.error("Discord webhook exhausted rate-limit retries")
-        return "Discord rate-limited the request. Try again in a minute."
+        return "Discord rate-limited the request; try again in a minute"
     except httpx.HTTPError as exc:
         logger.error("Discord webhook transport error: %s", describe_error(exc))
-        return "Could not reach Discord."
+        return "could not reach Discord"
     finally:
         if owns:
             client.close()

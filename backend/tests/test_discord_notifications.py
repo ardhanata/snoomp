@@ -464,7 +464,7 @@ def test_button_sends_to_both_webhooks(enabled, monkeypatch):
 def test_button_reports_each_failure_without_the_address(enabled, monkeypatch):
     answer(monkeypatch, {WEBHOOK: httpx.ConnectTimeout("timed out"), WEBHOOK_2: 404})
     results = discord.send_test("admin")
-    assert "could not be reached" in results["critical"]
+    assert "could not reach Discord" in results["critical"]
     assert "no longer exists" in results["warning"]
     assert "discord.com" not in str(results)
 
