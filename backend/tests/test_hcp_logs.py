@@ -301,23 +301,6 @@ def test_a_job_that_ends_during_the_query_is_not_interrupted(env, monkeypatch):
     assert job.status == "preparing"
 
 
-def test_upgrade_removes_the_wrong_figures_once(env):
-    from app.database import _ensure_hcp_log_columns
-
-    env.execute(text("DROP TABLE hcp_stream_aggregates"))
-    env.execute(text("CREATE TABLE hcp_stream_aggregates (id VARCHAR, hcp_id VARCHAR)"))
-    env.execute(text("INSERT INTO hcp_stream_aggregates VALUES ('old', 'h')"))
-    env.commit()
-    count = text("SELECT count(*) FROM hcp_stream_aggregates")
-    _ensure_hcp_log_columns()
-    assert env.execute(count).scalar() == 0
-    assert "duration_counts" in {c["name"] for c in inspect(env.get_bind()).get_columns("hcp_stream_aggregates")}
-    env.execute(text("INSERT INTO hcp_stream_aggregates (id, hcp_id) VALUES ('new', 'h')"))
-    env.commit()
-    _ensure_hcp_log_columns()
-    assert env.execute(count).scalar() == 1
-
-
 def _at(hour):
     return datetime.datetime.now(WIB).replace(hour=hour, minute=0, second=0, microsecond=0)
 

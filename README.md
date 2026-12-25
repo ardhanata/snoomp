@@ -122,20 +122,6 @@ docker compose logs api | grep -A5 FIRST-RUN
 
 Set `SNOOMP_ADMIN_PASSWORD` in `.env` beforehand to choose it yourself.
 
-### Users and the change log
-
-Give each person their own account in Preferences, Users. An administrator sets a temporary password,
-and the person must replace it at the next sign-in.
-
-| Role | Can |
-|---|---|
-| Viewer | See the data |
-| Editor | Also change monitors, HCP connections, status pages, incidents and maintenance |
-| Administrator | Also change settings, credentials and users, and read the change log |
-
-Preferences, Change log shows who changed what, when and from which address. Snoomp keeps entries for
-one year. Behind a reverse proxy, set `TRUSTED_PROXIES`, or each entry has the address of the proxy.
-
 ### Updating
 
 ```bash
@@ -159,59 +145,9 @@ two required values are `JWT_SECRET` and `POSTGRES_PASSWORD`. Set
   as a non-root user; this grants one capability rather than the root set.
 - **Postgres is not published** to the host — only the app containers reach it.
   Uncomment the `ports` block in `docker-compose.yml` to attach a SQL client.
-- **TimescaleDB** provides the `system_metrics` hypertable. The image includes
-  the extension and the privileges to create it.
 - **Outbound monitoring** (ping, SNMP, SSH, TCP, DNS) works over the default
   bridge network. `network_mode: host` is only needed if targets must reach
   Snoomp inbound on arbitrary ports.
-
-### Backup and restore
-
-The `backup` container writes a full database backup to `data/backups` every day at 01:00 WIB and
-keeps the newest 7. Snoomp shows the last one in Preferences and sends a warning when one is missing.
-
-```bash
-docker compose exec backup sh /db-backup.sh once                    # back up now
-sudo bash scripts/restore.sh data/backups/snoomp-YYYYMMDD-HHMM.dump    # restore
-```
-
-The restore goes into a new database first; a failed one changes nothing. Put `SNOOMP_BACKUP_DIR` on
-another disk or a network share. Keep a copy of `.env` and of the key file (next section) at another
-place: the daily backup contains neither, and without the key its credentials cannot be read.
-
-### Encryption of credentials
-
-Snoomp encrypts the credentials of monitored systems before they go to the database. The master key
-is the file `/etc/snoomp/kek` (`SNOOMP_KEK_PATH`). It is not in the database, in `.env` or in a backup.
-
-```bash
-sudo sh scripts/create-key.sh                                    # once, before the first start
-docker compose exec api python -m app.vault status               # what is encrypted
-docker compose exec api python -m app.vault encrypt-existing     # after the update from an older version
-```
-
-Keep a copy of the key away from this server and its backups, locked with a passphrase:
-
-```bash
-sudo openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in /etc/snoomp/kek -out snoomp-kek.enc
-# back to a key file:
-sudo openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in snoomp-kek.enc -out /etc/snoomp/kek
-sudo chown 10001:10001 /etc/snoomp/kek && sudo chmod 0400 /etc/snoomp/kek
-```
-
-- **Shared credentials** (Preferences, Credentials): one SSH or SNMP credential for many monitors. A
-  monitor that changes to one loses its own password. If you return to a version without shared
-  credentials, these monitors cannot sign in until you update again or enter passwords for them.
-- **Return to a version without encryption:** decrypt first, with the current version.
-  `docker compose stop api worker`, then `docker compose run --rm api python -m app.vault decrypt-all`,
-  then start the older version.
-- **New data key** (each year, or after a leak): `python -m app.vault rotate-key`, and follow its text.
-  After a leak, also change the passwords on the monitored systems.
-- **New master key:** `openssl rand -base64 32 > new`, then
-  `docker compose exec -T api python -m app.vault rewrap < new`, and replace the key file at once.
-- **Lost master key:** make a new one, then
-  `docker compose run --rm api python -m app.vault forget-credentials --yes`. Monitors and history
-  stay; enter the credentials again.
 
 ### Migrating from a previous Windows install
 
@@ -223,12 +159,13 @@ Compose is the only supported deployment. To carry existing data across:
 pg_dump -U snoomp_admin -d snoomp_db -Fc -f snoomp.dump
 
 # On the new Linux host, after `docker compose up -d`:
-bash scripts/restore.sh snoomp.dump
+docker compose cp snoomp.dump db:/tmp/snoomp.dump
+docker compose exec db pg_restore -U snoomp_admin -d snoomp_db --clean --if-exists /tmp/snoomp.dump
+docker compose restart api worker
 ```
 
-SQLite is no longer supported — the app refuses to start on a `sqlite://` URL
-rather than running with a schema that cannot host the metrics hypertable. A
-standalone SQLite deployment must be exported to PostgreSQL first.
+SQLite is no longer supported: Snoomp does not start with a `sqlite://` URL. Export such a
+database to PostgreSQL first.
 
 ---
 
@@ -257,6 +194,28 @@ pytest
 cd frontend
 npm ci
 npm run dev
+
+# Interface tests, in Google Chrome against a running Snoomp WITHOUT monitors (they make and delete data):
+cd ui-tests
+npm ci --ignore-scripts
+UI_TEST_URL=http://localhost:8008 UI_TEST_PASSWORD=<admin password> npx playwright test
+npm run lint
+```
+
+### Changing the database
+
+Snoomp changes its database itself at each start, all or nothing, with the numbered files in
+`backend/app/migrations/versions`. After a change of a model, make the next file and read it:
+
+```bash
+cd backend && alembic revision --autogenerate -m "what changes"
+```
+
+A migration only adds. Then the version before still works with the database after a rollback. CI
+fails when the models and the migrations differ. On the server, this shows the version of the database:
+
+```bash
+docker compose exec api python -m app.migrate status
 ```
 
 ### Updating dependencies

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app import vault
@@ -33,22 +34,21 @@ silence_request_urls()
 logger = logging.getLogger(__name__)
 
 
-# Retry database connection during container orchestration startup
 def _init_db_with_retry(max_retries: int = 10, base_delay: float = 2.0):
+    """The database can start later than Snoomp. Another fault does not go away, so it stops the start."""
     for attempt in range(1, max_retries + 1):
         try:
             init_db()
             return
-        except Exception as e:
+        except OperationalError as e:
             if attempt == max_retries:
                 raise
             delay = min(base_delay * attempt, 15)
-            logger.warning(f"DB not ready (attempt {attempt}/{max_retries}): {e} — retrying in {delay:.0f}s")
+            logger.warning("Database not ready (attempt %d of %d): %s. Next attempt in %.0f s", attempt, max_retries, e, delay)
             time.sleep(delay)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Database & TimescaleDB initialization with retry for container orchestration
     _init_db_with_retry()
     
     db = SessionLocal()
@@ -124,6 +124,16 @@ async def lifespan(app: FastAPI):
     except asyncio.CancelledError:
         pass
 
+def get_app_version() -> str:
+    """Read the version baked into the image at /VERSION (see Dockerfile)."""
+    for vf in ("/VERSION", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "VERSION")):
+        try:
+            with open(vf, "r") as f:
+                return f.read().strip()
+        except OSError:
+            continue
+    return "unknown"
+
 # Reset links and WebSocket sign-in carry tokens in the URL; keep them out of the server log.
 for _name in ("uvicorn.access", "uvicorn.error"):
     logging.getLogger(_name).addFilter(TokenLogFilter())
@@ -134,7 +144,7 @@ _api_docs = os.getenv("SNOOMP_API_DOCS", "false").lower() == "true"
 app = FastAPI(
     title="Snoomp API",
     description="Enterprise Health & Resource Monitoring Tool API",
-    version="1.0.0",
+    version=get_app_version(),
     lifespan=lifespan,
     docs_url="/docs" if _api_docs else None,
     redoc_url="/redoc" if _api_docs else None,
@@ -177,19 +187,9 @@ app.include_router(hcp.router)
 app.include_router(hcp_stream.router)
 app.include_router(coresystem_routes.router)
 
-def get_app_version() -> str:
-    """Read the version baked into the image at /VERSION (see Dockerfile)."""
-    for vf in ("/VERSION", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "VERSION")):
-        try:
-            with open(vf, "r") as f:
-                return f.read().strip()
-        except OSError:
-            continue
-    return "unknown"
-
 @app.get("/api/version")
 def get_version():
-    return {"version": get_app_version(), "release_date": "2026-09-06", "name": "Snoomp Enterprise Observability"}
+    return {"version": get_app_version(), "name": "Snoomp Enterprise Observability"}
 
 def _find_frontend_dist() -> str | None:
     """

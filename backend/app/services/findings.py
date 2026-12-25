@@ -24,9 +24,16 @@ _BEFORE = datetime.timedelta(minutes=15)
 _SITES = ("dc", "drc")
 _DATABASES = ("db", "mongodb", "redis")
 _LONGEST = 160
+#: Other servers with a problem at the same time, from which it is not a problem of one server.
+_WAVE = 5
 #: Older incidents began just after the check that opened them.
 _SAME_CHECK = datetime.timedelta(seconds=5)
 _LOADS = (("cpu_crit", "CPU", "Server"), ("mem_crit", "Memory", "Server"), ("disk_crit", "Disk", "Storage"))
+
+
+#: The slowest step of a slow answer, and what it points to.
+_STEPS = (("Server", "Application"), ("DNS", "Network"), ("TCP", "Network"), ("TLS", "Network"),
+          ("Remote Process", "Server"), ("PowerShell", "Server"))
 
 
 class Reading(NamedTuple):
@@ -34,6 +41,8 @@ class Reading(NamedTuple):
     cause: Optional[str] = None
     #: No answer at all: the other checks decide between the service, the server and the network.
     silent: bool = False
+    #: Slow answers: many at once point to what the monitors share.
+    slow: bool = False
 
 
 def _http(match: re.Match, _target: Target) -> Reading:
@@ -57,9 +66,14 @@ def _refused(_match: re.Match, target: Target) -> Reading:
 
 
 def _limit(match: re.Match, _target: Target) -> Reading:
-    what = match[1].split(", Phase Root Cause")[0]
+    # Older checks wrote "Phase Root Cause".
+    what, _, step = match[1].replace("Phase Root Cause: ", "Slowest step: ").partition(", Slowest step: ")
     first = what.split(" ")[0].lower()
-    return Reading(f"Above the limit: {what}.", {"disk": "Storage", "cpu": "Server", "memory": "Server"}.get(first))
+    text, cause = f"Above the limit: {what}.", {"disk": "Storage", "cpu": "Server", "memory": "Server"}.get(first)
+    if first == "latency" and step:
+        text += f" The slowest step was {step}."
+        cause = next((c for name, c in _STEPS if step.startswith(name)), None)
+    return Reading(text, cause, slow=first == "latency")
 
 
 #: The first pattern that fits wins, so the exact ones come first.
@@ -102,9 +116,10 @@ class _Context:
         self.db = db
         self.targets: Dict[str, Target] = {t.id: t for t in db.query(Target)}
         self.active = [t for t in self.targets.values() if t.enabled]
-        self.outages = db.query(Incident.target_id, Incident.started_at, Incident.resolved_at).filter(
-            Incident.to_status == "down", Incident.started_at <= max(moments) + TOGETHER,
+        self.problems = db.query(Incident.target_id, Incident.to_status, Incident.started_at, Incident.resolved_at).filter(
+            Incident.to_status.notin_(("up", "off")), Incident.started_at <= max(moments) + TOGETHER,
             or_(Incident.resolved_at.is_(None), Incident.resolved_at >= min(moments) - TOGETHER)).all()
+        self.outages = [p for p in self.problems if p.to_status == "down"]
         self.limits = get_section("thresholds", db)
 
     def down_at(self, moment: datetime.datetime) -> set:
@@ -113,6 +128,11 @@ class _Context:
 
     def began_with(self, moment: datetime.datetime) -> set:
         return {o.target_id for o in self.outages if abs(o.started_at - moment) <= TOGETHER}
+
+    def wave(self, target: Target, moment: datetime.datetime) -> List[Target]:
+        """Monitors of other servers with a problem of any kind that began at the same time."""
+        ids = {p.target_id for p in self.problems if abs(p.started_at - moment) <= TOGETHER}
+        return [t for t in self.active if t.id in ids and t.id != target.id and t.host != target.host]
 
     def errors(self, problems: List[Dict[str, Any]]) -> Dict[int, str]:
         """The first error of each problem, by its position."""
@@ -196,6 +216,17 @@ def _around(context: _Context, target: Target, moment: datetime.datetime, readin
     return found
 
 
+def _wave(context: _Context, target: Target, moment: datetime.datetime) -> Optional[Reading]:
+    """Many servers of more than one system at once: they share the path to Snoomp, not a server."""
+    others = context.wave(target, moment)
+    systems = {system_of(t.tags) for t in [target, *others]} - {None}
+    if len({t.host for t in others}) < _WAVE or len(systems) < 2:
+        return None
+    return Reading(
+        f"{len(others)} other monitors in {len(systems)} systems had a problem at the same time, so examine the network "
+        "between them and Snoomp, and the Snoomp server.", "Network")
+
+
 def explain(db: Session, problems: Iterable[Dict[str, Any]]) -> List[Optional[Dict[str, Optional[str]]]]:
     """
     A finding for each problem, in the same order. A problem has target_id, status, started_at and
@@ -213,7 +244,13 @@ def explain(db: Session, problems: Iterable[Dict[str, Any]]) -> List[Optional[Di
             result.append(None)
             continue
         reading = read_error(error, target) if error else Reading("The error of this check is not stored.")
-        evidence = [reading, *(_around(context, target, p["started_at"], reading, loads.get(n)) if p["status"] == "down" else [])]
+        wave = _wave(context, target, p["started_at"]) if reading.silent or reading.slow else None
+        if wave:
+            evidence = [reading, wave]
+        elif p["status"] == "down":
+            evidence = [reading, *_around(context, target, p["started_at"], reading, loads.get(n))]
+        else:
+            evidence = [reading]
         cause = next((r.cause for r in reversed(evidence) if r.cause), None)
         result.append({"cause": cause, "text": " ".join(r.text for r in evidence)})
     return result

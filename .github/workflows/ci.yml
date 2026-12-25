@@ -64,6 +64,12 @@ jobs:
           node-version: "20"
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
+      # The compiler does not see a React hook in a wrong place, and such a hook stops the page.
+      - name: Lint
+        working-directory: ui-tests
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint
 
   # Builds the real image and requires one check to travel the whole way: API, scheduler, Redis,
   # worker, database. Unit tests cannot see a worker that fails to start.
@@ -90,6 +96,17 @@ jobs:
           docker compose up -d
       - name: One check, end to end
         run: python3 scripts/smoke-test.py --url http://localhost:8008 --target api:8000
+      - name: The database agrees with the code
+        run: docker compose exec -T api python -m app.migrate status
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+      # In the Google Chrome of the runner, so there is no browser to download.
+      - name: Interface tests
+        working-directory: ui-tests
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          UI_TEST_PASSWORD="$SMOKE_PASSWORD" npx playwright test
       - name: Logs
         if: failure()
         run: docker compose ps -a; docker compose logs --tail 150 api worker

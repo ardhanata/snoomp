@@ -151,14 +151,16 @@ def evaluate(
             breaches.append(f"Latency {v_lat:.1f}ms ≥ {warn_lat:g}ms")
             latency_breached = True
 
-    # If latency is exceeded and connection phase timings exist, append root cause analysis
+    # A slow answer: name the step that took the time.
     timing = details.get("timing") if isinstance(details, dict) else None
     if latency_breached and isinstance(timing, dict) and "bottleneck" in timing:
         c_ms = timing.get("connect_ms")
         e_ms = timing.get("exec_ms")
         b_label = timing.get("bottleneck")
         if c_ms is not None and e_ms is not None:
-            breaches.append(f"Phase Root Cause: {b_label} (connect: {c_ms}ms, exec: {e_ms}ms)")
+            breaches.append(f"Slowest step: {b_label} (connect: {c_ms}ms, exec: {e_ms}ms)")
+        elif timing.get("bottleneck_pct") is not None:
+            breaches.append(f"Slowest step: {b_label} ({timing['bottleneck_pct']:.0f}% of the time)")
 
     reason = "Threshold exceeded: " + ", ".join(breaches) if breaches else None
 

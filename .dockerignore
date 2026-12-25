@@ -37,3 +37,4 @@ graphify-out/
 .agents/
 .codegraph/
 .superpowers/
+ui-tests/

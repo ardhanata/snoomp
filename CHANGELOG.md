@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-25
+
 ### Security
 - **Names of HCP tenants and buckets** are examined before Snoomp uses them. A viewer could send a request with the HCP account to another address of the HCP management API.
 - **An account change needs the current password.** An open screen is no longer enough to change the password or the reset address.
@@ -16,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Password reset links** are stored as a hash.
 
 ### Added
-- **Snoomp names the probable cause of a problem** and gives the evidence: the error in plain words, the other checks of the same server, the monitors that failed at the same time, and the CPU, memory and disk just before. It shows on the Cockpit, the Incidents page, the Executive summary, monitor pages and PDF reports. In the window to set a cause it is filled in, and a person confirms or corrects it.
+- **Snoomp names the probable cause of a problem** and gives the evidence: the error in plain words, the other checks of the same server, the monitors that failed at the same time, and the CPU, memory and disk just before. Slow answers name the slowest step. When many servers of different systems have a problem at once, Snoomp points to the network between them and itself. It shows on the Cockpit, the Incidents page, the Executive summary, monitor pages and PDF reports. In the window to set a cause it is filled in, and a person confirms or corrects it.
 - **90 days** in the Executive summary and its PDF.
 - **Users** (Preferences, Users): administrators add people, change roles, stop access and set a temporary password, which the person must replace at the next sign-in. At least one administrator always stays.
 - **Change log** (Preferences, Change log): who changed what, when and from which address, with the old and new values, and all sign-ins. Secrets are named but never shown. It has a search, filters and a CSV download, and keeps entries for one year.
@@ -27,7 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Certificates:** one message a day at 08:00 WIB names the HTTPS monitors whose certificate expires in 30 days or less, and again at 7 days. Monitors that ignore certificate errors are not included.
 - **HTTP monitors:** the request timeout is a field in the form.
 
+### Changed
+- **The database has numbered versions** (Alembic). Snoomp changes an older database at its start, all of it or nothing. Before, a failed change could be passed over with only a line in the log. After a rollback the version before works with the changed database. `python -m app.migrate status` shows the state.
+- **The interface is tested in CI** in a real browser: each page, period, filter and form, the rights of a viewer, a telephone screen and accessibility.
+- **`App.tsx` is divided** from 4,159 lines into one file for each part of the page.
+
 ### Fixed
+- **The report of a monitor** could show the figures of the period selected before, when that answer came last.
+- **The Back button** could pass over the first page after a quick click.
+- **A monitor page** showed the checks of the monitor before it until its own arrived.
 - **The page of a monitor follows each change.** After Pause or Edit it kept the old state, so a second edit could write old values back.
 - **An old failure no longer confirms a new one.** After a pause, maintenance or a stop of Snoomp, the count of failed checks starts again. An incident could begin days too early.
 - **Utilization reports of databases** had no connections, and MongoDB had no operations.
