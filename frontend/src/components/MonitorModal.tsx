@@ -1,9 +1,11 @@
+import '../styles/incidents.css';
 import React, { useState, useEffect } from 'react';
 import { plural } from '../utils/plural';
 import { Bell, Plus, X } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
 import NotificationDialog, { NotificationItem } from './NotificationDialog';
+import { permits, SharedCredential } from '../lib/credentials';
 import { DEFAULT_SETTINGS, DefaultsSettings, FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, isFailedChecks } from '../lib/settings';
 import { formatDuration } from '../utils/time';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, SITE_TAGS, isSiteTag } from '../utils/tags';
@@ -56,6 +58,9 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [sshPassword, setSshPassword] = useState('');
   const [sshKey, setSshKey] = useState('');
   const [snmpCommunity, setSnmpCommunity] = useState('public');
+  /** Shared credential in place of the own fields. '' is none. */
+  const [credentialId, setCredentialId] = useState('');
+  const [credentials, setCredentials] = useState<SharedCredential[]>([]);
   const [dnsType, setDnsType] = useState('A');
   const [dnsServer, setDnsServer] = useState('');
   const [dbConnStr, setDbConnStr] = useState('');
@@ -182,6 +187,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setSshPassword(cfg.password || '');
       setSshKey(cfg.private_key || '');
       setSnmpCommunity(cfg.community || 'public');
+      setCredentialId(editingMonitor.credential_id || '');
       setDnsType(cfg.resolve_type || 'A');
       setDnsServer(cfg.dns_server || '');
       setDbConnStr(cfg.connection_string || '');
@@ -218,6 +224,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setSshPassword('');
       setSshKey('');
       setSnmpCommunity('public');
+      setCredentialId('');
       setDnsType('A');
       setDnsServer('');
       setDbConnStr('');
@@ -233,6 +240,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     setCsvLoadedInfo(null);
 
     if (isOpen) {
+      fetch(`${(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}/api/credentials`, { headers: { Authorization: `Bearer ${token}` } })
+        .then(res => (res.ok ? res.json() : [])).then(setCredentials).catch(() => setCredentials([]));
       loadNotifications().then((notifs) => {
         if (editingMonitor) {
           const cfg = editingMonitor.config_json || {};
@@ -412,7 +421,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       check_interval: Number(checkInterval),
       enabled,
       tags: normalizeTags(tagsStr),
-      config_json
+      config_json,
+      credential_id: shared?.id ?? null
     };
     const controller = new AbortController();
     const timeoutTimer = setTimeout(() => controller.abort(), 20000);
@@ -446,6 +456,9 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   };
 
   /** What the form does not show, such as headers set through the API: an edit must not delete it. */
+  const usable = credentials.filter(c => c.kind === type);
+  const shared = csvMonitors.length ? undefined : usable.find(c => c.id === credentialId);
+
   const keptConfig = () => {
     if (!editingMonitor || editingMonitor.type !== type) return {};
     return Object.fromEntries(Object.entries(editingMonitor.config_json || {}).filter(
@@ -537,7 +550,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         check_interval: Number(checkInterval),
         enabled,
         tags: sharedTags,
-        config_json: base_config_json
+        config_json: base_config_json,
+        credential_id: shared?.id ?? null
       };
       onSave(payload);
     }
@@ -764,7 +778,18 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             </div>
           )}
 
-          {type === 'snmp' && (
+          {(type === 'ssh' || type === 'snmp') && usable.length > 0 && !csvMonitors.length ? (
+            <div className="form-group">
+              <label htmlFor="monitor-credential">Credential</label>
+              <select id="monitor-credential" value={shared?.id ?? ''} onChange={(e) => setCredentialId(e.target.value)}>
+                <option value="">Only for this monitor</option>
+                {usable.map(c => <option key={c.id} value={c.id}>{c.name}{c.username ? ` (${c.username})` : ''}</option>)}
+              </select>
+              {shared && getEffectiveHost() && !permits(shared.allowed_hosts, getEffectiveHost()) ? <p className="inc-error" role="alert">This credential does not permit the address {getEffectiveHost()}. An administrator can add it.</p> : null}
+            </div>
+          ) : null}
+
+          {type === 'snmp' && !shared && (
             <div className="form-group" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <label htmlFor="monitor-snmp">SNMP Community String</label>
               <input 
@@ -779,7 +804,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             </div>
           )}
 
-          {type === 'ssh' && (
+          {type === 'ssh' && !shared && (
             <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
               <div className="form-row">
                 <div className="form-group">

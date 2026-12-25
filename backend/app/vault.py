@@ -39,6 +39,16 @@ UNREADABLE = "Snoomp cannot read the stored credentials of this monitor. Enter t
 
 class VaultError(RuntimeError):
     """The text is safe for logs and pages: it never has a key or a value in it."""
+    #: For the people who use Snoomp
+    public = UNREADABLE
+
+
+class CredentialRefused(VaultError):
+    """A shared credential must not go to this address, or it is missing."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.public = message
 
 
 # -- keys --------------------------------------------------------------------------------------
@@ -218,6 +228,10 @@ def map_password(value: Any, row_id: str, change: Change) -> Any:
     return change(value, f"hcp_tenants/{row_id}/password")
 
 
+def map_credential(secrets: Optional[dict], row_id: str, change: Change) -> dict:
+    return {k: change(v, f"credentials/{row_id}/{k}") for k, v in (secrets or {}).items()}
+
+
 def map_setting(value: Any, section: str, change: Change) -> Any:
     secrets = SETTING_SECRETS.get(section)
     if not secrets or not isinstance(value, dict):
@@ -242,14 +256,17 @@ def protect(model, attribute: str, mapper: Callable, key: str = "id", new_id: Op
 # -- all stored values ---------------------------------------------------------------------------
 def _stores():
     """(table, id column, value column, mapper) of everything that holds a credential."""
+    from app.models.credential import Credential
     from app.models.hcp import HcpTenant
     from app.models.notification import Notification
     from app.models.setting import Setting
     from app.models.target import Target
 
-    targets, channels, hcp, settings = (m.__table__ for m in (Target, Notification, HcpTenant, Setting))
+    targets, shared, channels, hcp, settings = (
+        m.__table__ for m in (Target, Credential, Notification, HcpTenant, Setting))
     return (
         (targets, targets.c.id, targets.c.config_json, map_target),
+        (shared, shared.c.id, shared.c.secret_json, map_credential),
         (channels, channels.c.id, channels.c.config_json, map_channel),
         (hcp, hcp.c.id, hcp.c.password, map_password),
         (settings, settings.c.key, settings.c.value_json, map_setting),

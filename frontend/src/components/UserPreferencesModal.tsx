@@ -1,3 +1,4 @@
+import CredentialsTab from './CredentialsTab';
 import DatabaseBackup from './DatabaseBackup';
 import { confirmAction } from './ConfirmDialog';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
@@ -5,7 +6,7 @@ import {
   Shield, Palette, Bell, Gear, Tag,
   CheckCircle, Warning, WarningCircle, FloppyDisk, Info, PaperPlaneTilt, CircleNotch,
   Plus, PencilSimple, Database, DownloadSimple, UploadSimple, ArrowCircleUp, ArrowSquareOut,
-  TerminalWindow, Copy, Check, ArrowsClockwise, User
+  TerminalWindow, Copy, Check, ArrowsClockwise, User, Key
 } from '@phosphor-icons/react';
 import '../styles/preferences.css';
 import { setUrlParams, useUrlParam } from '../utils/urlState';
@@ -46,7 +47,7 @@ interface PreferencesPageProps {
   isLight?: boolean;
 }
 
-type TabId = 'account' | 'sla' | 'appearance' | 'notifications' | 'defaults' | 'tags' | 'backup' | 'updates';
+type TabId = 'account' | 'sla' | 'appearance' | 'notifications' | 'defaults' | 'tags' | 'credentials' | 'backup' | 'updates';
 
 const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'account', label: 'Account', icon: User },
@@ -55,6 +56,7 @@ const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'defaults', label: 'Defaults', icon: Gear },
   { id: 'tags', label: 'Tags', icon: Tag },
+  { id: 'credentials', label: 'Credentials', icon: Key },
   { id: 'backup', label: 'Backup & Restore', icon: Database },
   { id: 'updates', label: 'Updates', icon: ArrowCircleUp },
 ];
@@ -74,7 +76,9 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
   monitors = [], allTags = [], onRenameTag, onDeleteTag, onAddTag, isLight,
 }) => {
   const wantedTab = useUrlParam('section', 'sla');
-  const activeTab: TabId = TABS.find(t => t.id === wantedTab)?.id ?? 'sla';
+  // Only administrators manage the shared credentials.
+  const tabs = role === 'admin' ? TABS : TABS.filter(t => t.id !== 'credentials');
+  const activeTab: TabId = tabs.find(t => t.id === wantedTab)?.id ?? 'sla';
   const setActiveTab = (id: TabId) => setUrlParams({ section: id === 'sla' ? null : id });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -490,7 +494,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
         <div className="prefs-layout">
           <div role="tablist" aria-label="Preference sections" aria-orientation="vertical" className="prefs-tabs">
-            {TABS.map(tab => {
+            {tabs.map(tab => {
               const Icon = tab.icon;
               return (
                 <button key={tab.id} type="button" role="tab" id={`pref-tab-${tab.id}`} className={`prefs-tab ${activeTab === tab.id ? 'is-active' : ''}`}
@@ -1199,6 +1203,12 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     onSaved(saved);
                   }}
                 />
+              </div>
+            )}
+
+            {activeTab === 'credentials' && (
+              <div id="pref-panel-credentials" role="tabpanel" aria-labelledby="pref-tab-credentials" style={{ marginBottom: 'var(--space-4)' }}>
+                <CredentialsTab apiUrl={apiUrl} token={token} monitors={monitors} onToast={onToast} />
               </div>
             )}
 

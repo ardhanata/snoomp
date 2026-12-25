@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth.security import require_admin
+from app.models.credential import Credential
 from app.models.hcp import HcpTenant
 from app.models.target import Target
 from app.redaction import REDACTED, redact_target_config, restore_target_config, reuses_secret_on_new_endpoint
@@ -88,9 +89,15 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
                     "enabled": t.enabled,
                     "tags": t.tags or [],
                     "config_json": redact_target_config(t.config_json),
+                    "credential_id": t.credential_id,
                 }
                 for t in targets
             ],
+            # Which secrets exist, but not the secrets
+            "credentials": [{
+                "id": c.id, "name": c.name, "kind": c.kind, "username": c.username,
+                "allowed_hosts": c.allowed_hosts or [], "secrets": {k: REDACTED for k, v in (c.secret_json or {}).items() if v},
+            } for c in db.query(Credential)],
             "notifications": [
                 {
                     "id": n.id,
@@ -174,7 +181,9 @@ async def import_backup(
     try:
         # The file has no credentials, so those of the same monitor, channel or endpoint stay. They are
         # still encrypted here, and stay valid because the id does not change.
-        old_targets = {t.id: Target(type=t.type, host=t.host, port=t.port, config_json=t.config_json or {}) for t in db.query(Target)}
+        old_targets = {t.id: Target(type=t.type, host=t.host, port=t.port, config_json=t.config_json or {},
+                                    credential_id=t.credential_id) for t in db.query(Target)}
+        old_credentials = {c.id: (c.secret_json or {}, c.allowed_hosts or []) for c in db.query(Credential)}
         old_channels = {n.id: n.config_json or {} for n in db.query(Notification)}
         old_hcp = {h.id: (h.host, h.port, h.password_stored) for h in db.query(HcpTenant)}
         old_settings = {s.key: s.value_json or {} for s in db.query(Setting)}
@@ -185,6 +194,8 @@ async def import_backup(
         if mode == "replace":
             db.query(StatusPage).delete()
             db.query(Target).delete()
+            if "credentials" in data:
+                db.query(Credential).delete()
             db.query(Notification).delete()
             db.query(Setting).delete()
             # Backups from before 1.7 have no HCP endpoints; keep the current ones then.
@@ -221,6 +232,32 @@ async def import_backup(
 
         db.flush()
 
+        # Restore shared credentials
+        credential_ids = {}
+        for c_data in data.get("credentials", []):
+            cid, name = c_data.get("id"), c_data.get("name", "Restored credential")
+            hosts = [h for h in c_data.get("allowed_hosts") or [] if isinstance(h, str)]
+            stored, permitted = old_credentials.get(cid, ({}, []))
+            # A file must not send a stored password to more addresses than the administrator permitted.
+            if not set(hosts) <= set(permitted):
+                stored = {}
+            wanted = c_data.get("secrets") or {}
+            secrets = {k: v for k, v in _without_placeholders(wanted, stored).items() if v}
+            if set(secrets) != set(wanted) or not secrets:
+                incomplete.append(name)
+            c = db.query(Credential).filter((Credential.id == cid) | (Credential.name == name)).first()
+            if c is None:
+                c = Credential(id=cid)
+                db.add(c)
+            elif c.id != cid:
+                # The same name with another id: another credential, which stays as it is.
+                credential_ids[cid] = c.id
+                continue
+            c.name, c.kind, c.username = name, c_data.get("kind", "ssh"), c_data.get("username")
+            c.allowed_hosts, c.secret_json = hosts, secrets
+            db.flush()
+            credential_ids[cid] = c.id
+
         # Restore targets
         for t_data in data.get("targets", []):
             tid = t_data.get("id")
@@ -228,6 +265,13 @@ async def import_backup(
             # A password goes only to the address it was entered for, also when a file says otherwise.
             same = old is not None and not reuses_secret_on_new_endpoint(
                 old, t_data.get("type", old.type), t_data.get("host", old.host), t_data.get("port", old.port), submitted)
+            shared_id = t_data["credential_id"] if "credential_id" in t_data else old.credential_id if old else None
+            shared_id = credential_ids.get(shared_id, shared_id)
+            shared = db.get(Credential, shared_id) if shared_id else None
+            if shared_id and not (shared and shared.secret_json and shared.kind == t_data.get("type") and shared.permits(t_data.get("host"))):
+                incomplete.append(t_data.get("name", "Restored Target"))
+                t_data = {**t_data, "enabled": False}
+                shared = None
             t_config = restore_target_config(submitted, old.config_json if same else {})
             if _has_placeholder(submitted) and (not same or not _covers(submitted, old.config_json)):
                 incomplete.append(t_data.get("name", "Restored Target"))
@@ -245,6 +289,7 @@ async def import_backup(
                     enabled=bool(t_data.get("enabled", True)),
                     tags=t_data.get("tags") or [],
                     config_json=t_config,
+                    credential_id=shared.id if shared else None,
                 )
                 db.add(target)
             else:
@@ -257,6 +302,7 @@ async def import_backup(
                 target.enabled = bool(t_data.get("enabled", target.enabled))
                 target.tags = t_data.get("tags") or []
                 target.config_json = t_config
+                target.credential_id = shared.id if shared else None
             imported_counts["targets"] += 1
 
         db.flush()
@@ -347,7 +393,7 @@ async def import_backup(
                 "hcp_endpoints": imported_counts["hcp_tenants"],
                 "settings": imported_counts["settings"],
             },
-            "incomplete": incomplete,
+            "incomplete": list(dict.fromkeys(incomplete)),
             "message": f"Successfully restored {imported_counts['targets']} target(s), {imported_counts['notifications']} notification(s), and {imported_counts['status_pages']} status page(s)."
         }
 

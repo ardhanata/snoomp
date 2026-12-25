@@ -29,7 +29,7 @@ def _erase_old_versions() -> None:
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
         try:
             connection.execute(text("SET lock_timeout = '20s'"))
-            for table in ("targets", "notifications", "hcp_tenants", "settings"):
+            for table in ("targets", "credentials", "notifications", "hcp_tenants", "settings"):
                 connection.execute(text(f"VACUUM FULL {table}"))
             connection.execute(text("CHECKPOINT"))
         except Exception as exc:  # noqa: BLE001 — the values are encrypted already

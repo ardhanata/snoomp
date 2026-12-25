@@ -83,9 +83,9 @@ def _attach_icmp_ping_latency(res, host: str | None) -> None:
         except Exception:
             pass
 
-async def execute_checker(target: Target) -> dict:
+async def execute_checker(target: Target, credential=None) -> dict:
     """Executes the correct check based on target type and custom config."""
-    cfg = target.config_json_raw()
+    cfg = target.check_config(credential)
     t_type = target.type.lower()
     
     if t_type == "http":
@@ -363,7 +363,9 @@ def run_check_task(target_id: str):
             if overdue is None:
                 return
             res_dict = {"status": "down", "response_time_ms": 0.0, "error": overdue, "details": {}}
+            refused = None
         else:
+            refused = None
             # As Celery runs in a sync execution block, we run the async method executing
             # checkers in a new event loop.
             loop = asyncio.new_event_loop()
@@ -373,7 +375,8 @@ def run_check_task(target_id: str):
             except vault.VaultError as exc:
                 # A fault of Snoomp, not an outage of the monitored system.
                 logger.error("Credentials of %s: %s", target.name, exc)
-                res_dict = {"status": "warning", "response_time_ms": 0.0, "error": vault.UNREADABLE}
+                res_dict = {"status": "warning", "response_time_ms": 0.0, "error": exc.public}
+                refused = exc.public
             finally:
                 loop.close()
             
@@ -391,7 +394,7 @@ def run_check_task(target_id: str):
         try:
             from app.services import thresholds as _thresholds
             from app.services.settings_store import get_section as _get_section
-            escalated, breach = (status, error) if error == vault.UNREADABLE else _thresholds.apply(
+            escalated, breach = (status, error) if refused else _thresholds.apply(
                 target, status, response_time_ms, details,
                 global_thresholds=_get_section("thresholds", db),
             )

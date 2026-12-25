@@ -185,6 +185,9 @@ sudo openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in snoomp-kek.enc -out /e
 sudo chown 10001:10001 /etc/snoomp/kek && sudo chmod 0400 /etc/snoomp/kek
 ```
 
+- **Shared credentials** (Preferences, Credentials): one SSH or SNMP credential for many monitors. A
+  monitor that changes to one loses its own password. If you return to a version without shared
+  credentials, these monitors cannot sign in until you update again or enter passwords for them.
 - **Return to a version without encryption:** decrypt first, with the current version.
   `docker compose stop api worker`, then `docker compose run --rm api python -m app.vault decrypt-all`,
   then start the older version.

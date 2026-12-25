@@ -182,6 +182,16 @@ def _ensure_hcp_log_columns():
         db.close()
 
 
+def _ensure_target_columns():
+    """Not caught: without this column no monitor can be read."""
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        connection.execute(text(
+            "ALTER TABLE targets ADD COLUMN IF NOT EXISTS credential_id VARCHAR REFERENCES credentials (id) ON DELETE RESTRICT"))
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_targets_credential_id ON targets (credential_id)"))
+
+
 def _ensure_incident_columns():
     """Cause, note and owner of a problem, and the checks per hour that were in planned maintenance."""
     if engine.dialect.name != "postgresql":
@@ -239,6 +249,7 @@ def init_db():
     from app.models.heartbeat_hour import HeartbeatHour  # noqa: F401
     from app.models.certificate import CertificateWarning  # noqa: F401
     from app.models.maintenance import Maintenance, MaintenanceTarget  # noqa: F401
+    from app.models.credential import Credential  # noqa: F401
     from app.models.vault_key import VaultKey  # noqa: F401
     from app.models.setting import Setting
     from app.models.notification import Notification
@@ -254,6 +265,7 @@ def init_db():
     logger.info("Database tables created successfully.")
 
     _ensure_indexes()
+    _ensure_target_columns()
     _ensure_user_columns()
     _ensure_hcp_columns()
     _ensure_hcp_log_columns()

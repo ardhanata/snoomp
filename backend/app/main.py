@@ -24,7 +24,7 @@ from app.services.watchdog import Watchdog
 from app.scheduler import start_scheduler, stop_scheduler
 from app.routes import auth, targets, dashboard
 from app.routes import status_pages, settings, notifications, backup, reports, system, hcp, hcp_stream
-from app.routes import incidents, maintenance
+from app.routes import credentials, incidents, maintenance
 from app import websockets
 from app.coresystem import routes as coresystem_routes, service as coresystem_service
 
@@ -161,10 +161,11 @@ app.include_router(notifications.router)
 @app.exception_handler(vault.VaultError)
 async def _credentials_unreadable(_request, exc: vault.VaultError):
     logger.error("Credentials: %s", exc)
-    return JSONResponse(status_code=500, content={"detail": vault.UNREADABLE + "."})
+    return JSONResponse(status_code=500, content={"detail": exc.public + "."})
 
 
 app.include_router(incidents.router)
+app.include_router(credentials.router)
 app.include_router(maintenance.router)
 app.include_router(backup.router)
 app.include_router(reports.router)

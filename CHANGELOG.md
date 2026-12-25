@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Password reset links** are stored as a hash.
 
 ### Added
+- **Shared credentials:** one SSH or SNMP credential for many monitors (Preferences, Credentials). An administrator changes a password in one place. Each credential has a list of permitted addresses, and Snoomp sends it to no other address. Editors can choose a credential for a monitor, but cannot read or change it.
 - **Planned maintenance:** checks in this time do not count for the availability on any page or report, and problems send no alerts. A monitor that is still down afterwards is a new problem with its own alert. Maintenance must be entered before it starts; only an administrator can add it later (up to 7 days), with a reason that Snoomp records. Public status pages announce it 14 days ahead.
 - **Incidents page:** every problem with its length, cause, note and owner. One action can give the same cause to all problems that began at the same time. The Cockpit, Executive summary, monitor pages and PDF reports show the cause and lead to this page.
 - **Daily database backup:** a new `backup` container writes a full backup at 01:00 WIB to `data/backups` and keeps the newest 7 (`SNOOMP_BACKUP_DIR`, `SNOOMP_BACKUP_KEEP`). It stops before the disk is full. Preferences, Backup & Restore shows the last one, and Snoomp sends a warning at 06:00 WIB when a day is missing.

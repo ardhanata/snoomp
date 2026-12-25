@@ -274,7 +274,7 @@ def test_create_edit_and_test_a_monitor(db, api, monkeypatch):
     assert made["config_json"]["password"] == REDACTED
     seen = []
 
-    async def checker(target):
+    async def checker(target, _shared=None):
         seen.append(target.config_json_raw()["password"])
         return {"status": "up"}
 

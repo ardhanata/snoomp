@@ -9,10 +9,12 @@ from typing import List, Optional, Dict, Any
 
 from app.database import get_db
 from app.models.status_page import StatusPage
+from app.models.credential import Credential
 from app.models.target import Target, normalize_tags
 from app.auth.security import require_editor, require_viewer
 from app.redaction import restore_target_config, reuses_secret_on_new_endpoint
 from app.scheduler.runner import add_target_job, remove_target_job
+from app.routes.credentials import usable, without_login
 from app.services.dashboard import compile_initial_data
 from app.services.incidents import end_open
 from app.websockets import publish_update
@@ -30,6 +32,8 @@ class TargetCreateUpdate(BaseModel):
     enabled: bool = True
     tags: List[str] = []
     config_json: Dict[str, Any] = {}
+    #: Shared credential. An update without this field keeps the current one.
+    credential_id: Optional[str] = None
 
     @field_validator("tags", mode="before")
     @classmethod
@@ -62,8 +66,10 @@ def create_target(target_in: TargetCreateUpdate, request: Request, db: Session =
         if default_notifs:
             cfg["notification_ids"] = [n.id for n in default_notifs]
 
+    cfg = _with_credential(target_in, target_in.credential_id, cfg, db)
     target = Target(
         id=str(uuid.uuid4()),
+        credential_id=target_in.credential_id or None,
         name=target_in.name,
         type=target_in.type,
         host=target_in.host,
@@ -86,6 +92,18 @@ def create_target(target_in: TargetCreateUpdate, request: Request, db: Session =
 
     return target.to_dict()
 
+def _with_credential(target_in: TargetCreateUpdate, credential_id: Optional[str], cfg: Dict[str, Any], db: Session) -> Dict[str, Any]:
+    """The config without its own sign-in, if the monitor uses a shared credential that permits its address."""
+    if not credential_id:
+        return cfg
+    usable(db, credential_id, target_in.type, target_in.host)
+    return without_login(cfg, target_in.type)
+
+
+def _wanted_credential(target_in: TargetCreateUpdate, existing: Target) -> Optional[str]:
+    return (target_in.credential_id if "credential_id" in target_in.model_fields_set else existing.credential_id) or None
+
+
 def _merge_secrets(existing: Target, target_in: TargetCreateUpdate, stored: Dict[str, Any]) -> Dict[str, Any]:
     """Submitted config with placeholders replaced by the stored secrets."""
     if reuses_secret_on_new_endpoint(existing, target_in.type, target_in.host, target_in.port, target_in.config_json):
@@ -102,6 +120,8 @@ def update_target(target_id: str, target_in: TargetCreateUpdate, request: Reques
     if not target:
         raise HTTPException(status_code=404, detail="Target monitor not found")
 
+    credential_id = _wanted_credential(target_in, target)
+    target_in.config_json = _with_credential(target_in, credential_id, target_in.config_json, db)
     new_cfg = _merge_secrets(target, target_in, target.config_json)
 
     target.name = target_in.name
@@ -114,6 +134,7 @@ def update_target(target_id: str, target_in: TargetCreateUpdate, request: Reques
     target.tags = normalize_tags(target_in.tags)
 
     target.config_json = new_cfg
+    target.credential_id = credential_id
     if not target.enabled:
         end_open(db, target.id)
 
@@ -158,9 +179,14 @@ async def test_target_connection(
 ):
     """Executes a one-off immediate test connection without saving to the DB."""
     # Merge redacted secrets if testing an existing saved target
+    credential_id = target_in.credential_id or None
+    existing = db.query(Target).filter(Target.id == target_id).first() if target_id else None
+    if existing:
+        credential_id = _wanted_credential(target_in, existing)
+    target_in.config_json = _with_credential(target_in, credential_id, target_in.config_json, db)
+    shared = db.get(Credential, credential_id) if credential_id else None
     cfg = dict(target_in.config_json or {})
     if target_id:
-        existing = db.query(Target).filter(Target.id == target_id).first()
         if existing:
             cfg = _merge_secrets(existing, target_in, existing.config_json_raw())
 
@@ -177,7 +203,7 @@ async def test_target_connection(
     
     try:
         # Cap test timeout to prevent long-running probes from hanging the request
-        res = await asyncio.wait_for(execute_checker(temp_target), timeout=18.0)
+        res = await asyncio.wait_for(execute_checker(temp_target, shared), timeout=18.0)
         return res
     except asyncio.TimeoutError:
         return {
