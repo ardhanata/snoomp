@@ -104,6 +104,10 @@ def _ensure_user_columns():
                 db.execute(text("ALTER TABLE users ADD COLUMN reset_token_expires TIMESTAMP;"))
             if "token_version" not in cols:
                 db.execute(text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0;"))
+            if "password_temporary" not in cols:
+                db.execute(text("ALTER TABLE users ADD COLUMN password_temporary BOOLEAN NOT NULL DEFAULT false;"))
+            if "last_login_at" not in cols:
+                db.execute(text("ALTER TABLE users ADD COLUMN last_login_at TIMESTAMP;"))
             # Older versions stored the token itself; now it is a SHA-256 hash of 64 characters.
             db.execute(text("UPDATE users SET reset_token = NULL WHERE length(reset_token) <> 64;"))
             db.commit()
@@ -250,6 +254,7 @@ def init_db():
     from app.models.certificate import CertificateWarning  # noqa: F401
     from app.models.maintenance import Maintenance, MaintenanceTarget  # noqa: F401
     from app.models.credential import Credential  # noqa: F401
+    from app.models.audit import AuditEntry  # noqa: F401
     from app.models.vault_key import VaultKey  # noqa: F401
     from app.models.setting import Setting
     from app.models.notification import Notification

@@ -2,15 +2,15 @@ import os
 import datetime
 import jwt
 from typing import Optional, List
-from fastapi import Depends, HTTPException, status
 import bcrypt
-from typing import Optional, List
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.database import get_db
 from app.models.user import User
+from app.net import client_ip
 
 JWT_SECRET = os.environ.get("JWT_SECRET")
 if not JWT_SECRET:
@@ -66,7 +66,11 @@ def set_password(user: User, new_password: str) -> None:
     user.hashed_password = get_password_hash(new_password)
     user.token_version = (user.token_version or 0) + 1
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+#: What a person with a temporary password can do: see and replace it
+_OWN_ACCOUNT = "/api/auth/me"
+
+
+def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -75,6 +79,9 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     user = user_from_token(token, db)
     if user is None:
         raise credentials_exception
+    if user.password_temporary and request.url.path != _OWN_ACCOUNT:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Choose your own password first.")
+    audit.set_actor(db, user.username, client_ip(request))
     return user
 
 class RoleChecker:

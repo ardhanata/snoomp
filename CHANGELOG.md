@@ -8,11 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- **An account change needs the current password.** An open screen is no longer enough to change the password or the reset address.
+- **Open pages close** within a minute when the account is disabled, its role changes or its sign-in expires. Before, they continued to receive data. A token of a deleted user no longer works for a new user with the same name.
 - **Credentials of monitored systems are encrypted in the database** (AES-256-GCM): passwords, private keys, communities, connection strings, HTTP headers, HCP passwords and webhooks. The master key is a file outside the database and the backups. A value that is copied to another monitor does not open. See "Encryption of credentials" in the README for the first deployment, a rollback and the change of keys.
 - **The JSON export has no credentials.** An import keeps those of the same monitor and address. Items without their credentials stay off, and Snoomp names them.
 - **Password reset links** are stored as a hash.
 
 ### Added
+- **Users** (Preferences, Users): administrators add people, change roles, stop access and set a temporary password, which the person must replace at the next sign-in. At least one administrator always stays.
+- **Change log** (Preferences, Change log): who changed what, when and from which address, with the old and new values, and all sign-ins. Secrets are named but never shown. It has a search, filters and a CSV download, and keeps entries for one year.
 - **Shared credentials:** one SSH or SNMP credential for many monitors (Preferences, Credentials). An administrator changes a password in one place. Each credential has a list of permitted addresses, and Snoomp sends it to no other address. Editors can choose a credential for a monitor, but cannot read or change it.
 - **Planned maintenance:** checks in this time do not count for the availability on any page or report, and problems send no alerts. A monitor that is still down afterwards is a new problem with its own alert. Maintenance must be entered before it starts; only an administrator can add it later (up to 7 days), with a reason that Snoomp records. Public status pages announce it 14 days ahead.
 - **Incidents page:** every problem with its length, cause, note and owner. One action can give the same cause to all problems that began at the same time. The Cockpit, Executive summary, monitor pages and PDF reports show the cause and lead to this page.

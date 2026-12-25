@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status, Query, U
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.database import get_db
 from app.auth.security import require_admin
 from app.models.credential import Credential
@@ -140,6 +141,8 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
     date_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     filename = f"snoomp-backup-{date_str}.json"
 
+    audit.record(db, "exported", "Backup", filename)
+    db.commit()
     logger.info("Admin '%s' generated backup archive (%d targets, %d notifications)",
                 _user.username, len(targets), len(notifications))
 
@@ -176,6 +179,7 @@ async def import_backup(
     if not isinstance(data, dict):
         raise HTTPException(status_code=400, detail="Invalid backup file: missing root 'data' object")
 
+    audit.pause(db)
     imported_counts = {"targets": 0, "notifications": 0, "status_pages": 0, "hcp_tenants": 0, "settings": 0}
 
     try:
@@ -371,6 +375,8 @@ async def import_backup(
                 setting.value_json = value
             imported_counts["settings"] += 1
 
+        audit.record(db, "imported", "Backup", file.filename or "Backup", [
+            audit.fact("Mode", mode), *(audit.fact(k.replace("_", " ").capitalize(), n) for k, n in imported_counts.items() if n)])
         db.commit()
         if hasattr(request.app.state, "scheduler"):
             sync_target_jobs(request.app.state.scheduler, db)

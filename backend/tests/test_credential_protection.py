@@ -102,10 +102,10 @@ def test_changing_the_password_revokes_other_sessions(env):
     assert env.get("/api/auth/me", headers=legacy).status_code == 200
 
     # Changing only the email keeps the session.
-    assert env.put("/api/auth/me", json={"email": "new@x.id"}, headers=old).json()["access_token"] is None
+    assert env.put("/api/auth/me", json={"email": "new@x.id", "current_password": "Lama12345"}, headers=old).json()["access_token"] is None
     assert env.get("/api/auth/me", headers=old).status_code == 200
 
-    fresh = env.put("/api/auth/me", json={"password": "Baru12345"}, headers=old).json()["access_token"]
+    fresh = env.put("/api/auth/me", json={"password": "Baru12345", "current_password": "Lama12345"}, headers=old).json()["access_token"]
     assert env.get("/api/auth/me", headers=old).status_code == 401
     assert env.get("/api/auth/me", headers=legacy).status_code == 401
     assert env.get("/api/auth/me", headers={"Authorization": f"Bearer {fresh}"}).status_code == 200

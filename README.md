@@ -122,6 +122,20 @@ docker compose logs api | grep -A5 FIRST-RUN
 
 Set `SNOOMP_ADMIN_PASSWORD` in `.env` beforehand to choose it yourself.
 
+### Users and the change log
+
+Give each person their own account in Preferences, Users. An administrator sets a temporary password,
+and the person must replace it at the next sign-in.
+
+| Role | Can |
+|---|---|
+| Viewer | See the data |
+| Editor | Also change monitors, HCP connections, status pages, incidents and maintenance |
+| Administrator | Also change settings, credentials and users, and read the change log |
+
+Preferences, Change log shows who changed what, when and from which address. Snoomp keeps entries for
+one year. Behind a reverse proxy, set `TRUSTED_PROXIES`, or each entry has the address of the proxy.
+
 ### Updating
 
 ```bash

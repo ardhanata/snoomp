@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, startTransition, useMe
 
 import './styles/dashboard.css';
 import './styles/toast.css';
+import { request } from './lib/api';
 import FleetDashboard from './components/FleetDashboard';
 import { StatusPageState } from './components/StatusPageState';
 import Dialog from './components/Dialog';
@@ -275,6 +276,8 @@ function App() {
   const [forgotNotice, setForgotNotice] = useState('');
   const [forgotError, setForgotError] = useState('');
 
+  /** Signed in with a temporary password: the token works only to replace it. */
+  const [firstSignIn, setFirstSignIn] = useState<{ token: string; role: string; password: string } | null>(null);
   const [resetToken, setResetToken] = useState('');
   const [resetTokenValid, setResetTokenValid] = useState<boolean | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -797,6 +800,13 @@ function App() {
       });
       if (res.ok) {
         const d = await res.json();
+        if (d.password_temporary) {
+          setFirstSignIn({ token: d.access_token, role: d.role, password });
+          setPassword(''); setNewPassword(''); setConfirmPassword(''); setResetError(''); setResetNotice('');
+          setLoginStatus('idle');
+          setAuthMode('reset');
+          return;
+        }
         setLoginStatus('success');
         setTimeout(() => {
           localStorage.setItem('snoomp_token', d.access_token);
@@ -852,7 +862,7 @@ function App() {
     e.preventDefault();
     setResetError('');
     setResetNotice('');
-    if (!resetToken.trim()) {
+    if (!firstSignIn && !resetToken.trim()) {
       setResetError('The reset link is not valid. Request a new link.');
       return;
     }
@@ -865,6 +875,21 @@ function App() {
       return;
     }
     setResetSubmitting(true);
+    if (firstSignIn) {
+      try {
+        const account = await request({ apiUrl: API_URL, token: firstSignIn.token }, 'PUT', '/auth/me', { password: newPassword, current_password: firstSignIn.password });
+        localStorage.setItem('snoomp_token', account.access_token);
+        localStorage.setItem('snoomp_role', firstSignIn.role);
+        setToken(account.access_token);
+        setRole(firstSignIn.role);
+        setFirstSignIn(null); setNewPassword(''); setConfirmPassword('');
+        setAuthMode('login');
+      } catch (err: any) {
+        setResetError(err.message);
+      }
+      setResetSubmitting(false);
+      return;
+    }
     try {
       const res = await fetch(`${API_URL}/api/auth/reset-password`, {
         method: 'POST',
@@ -1969,6 +1994,7 @@ function App() {
                             setAuthMode('login');
                             setResetError('');
                             setResetNotice('');
+                            setFirstSignIn(null);
                           }}
                         >
                           Cancel
@@ -2684,6 +2710,7 @@ function App() {
             {preferencesOpened.current ? (
               <React.Suspense fallback={<ChartSkeleton height={360} />}>
                 <PreferencesPage
+                onOpenMonitor={openMonitor}
                 isOpen={view === 'preferences'}
                 onToast={showToast}
                 apiUrl={API_URL}

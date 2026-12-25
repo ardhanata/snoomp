@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.auth.security import require_admin, require_editor
 from app.database import get_db
 from app.models.credential import LOGIN_FIELDS, Credential, permits
@@ -201,9 +202,11 @@ def use_for_monitors(
     if wrong or not targets:
         raise HTTPException(status_code=400, detail=(
             f"Nothing changed. The credential does not permit: {_names(wrong)}." if wrong else "Select at least one monitor."))
-    for target in targets:
-        target.config_json = without_login(target.config_json, target.type)
-        target.credential_id = c.id
+    names = [audit.fact("Used for", [t.name for t in targets])]
+    with audit.summary(db, "changed", "Credential", c.name, names, c.id):
+        for target in targets:
+            target.config_json = without_login(target.config_json, target.type)
+            target.credential_id = c.id
     db.commit()
     logger.info("Credential '%s' set for %d monitors by %s", c.name, len(targets), user.username)
     publish_update({"type": "reload"})

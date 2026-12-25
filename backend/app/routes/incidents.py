@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import case, func, not_, or_
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.auth.security import require_editor, require_viewer
 from app.database import get_db
 from app.models.incident import CAUSES, Incident
@@ -99,8 +100,13 @@ def update_incidents(body: IncidentsUpdate, db: Session = Depends(get_db), user:
         raise HTTPException(status_code=422, detail="This user does not exist.")
     updated = db.query(Incident).filter(Incident.id.in_(body.ids)).update(
         {**changes, "updated_by": user.username, "updated_at": datetime.datetime.utcnow()}, synchronize_session=False)
-    db.commit()
     if not updated:
         raise HTTPException(status_code=404, detail="These incidents do not exist.")
+    names = [name for (name,) in db.query(Target.name).filter(
+        Target.id.in_(db.query(Incident.target_id).filter(Incident.id.in_(body.ids)))).order_by(Target.name)]
+    audit.record(db, "changed", "Incident", names[0] if updated == 1 and names else f"{updated} incidents", [
+        *(audit.fact(k.capitalize(), v) for k, v in changes.items()),
+        *([audit.fact("Monitors", names)] if updated > 1 else [])], body.ids[0] if updated == 1 else None)
+    db.commit()
     history.clear_cache()
     return {"updated": updated}

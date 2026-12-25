@@ -134,7 +134,7 @@ def test_update_user_email_endpoint():
     headers = {"Authorization": f"Bearer {token}"}
 
     try:
-        res = client.put("/api/auth/me", json={"email": "new_email@company.com"}, headers=headers)
+        res = client.put("/api/auth/me", json={"email": "new_email@company.com", "current_password": "password123"}, headers=headers)
         assert res.status_code == 200
         assert user.email == "new_email@company.com"
     finally:

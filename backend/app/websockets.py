@@ -14,6 +14,7 @@ REDIS_URL = os.getenv("REDIS_URL")
 
 _RECONNECT_MIN_SECONDS = 1.0
 _RECONNECT_MAX_SECONDS = 30.0
+_SESSION_CHECK_SECONDS = 60
 
 class ConnectionManager:
     def __init__(self):
@@ -151,24 +152,45 @@ async def redis_listener():
         await asyncio.sleep(delay)
         delay = min(delay * 2, _RECONNECT_MAX_SECONDS)
 
+def _may_listen(token: str) -> bool:
+    from app.auth.security import user_from_token
+
+    db = SessionLocal()
+    try:
+        user = user_from_token(token, db)
+        return user is not None and not user.password_temporary
+    finally:
+        db.close()
+
+
+async def _close_when_revoked(websocket: WebSocket, token: str) -> None:
+    """An open page must not get data after its account is disabled, its role changes or its sign-in expires."""
+    while True:
+        await asyncio.sleep(_SESSION_CHECK_SECONDS)
+        try:
+            allowed = await asyncio.to_thread(_may_listen, token)
+        except Exception as exc:  # noqa: BLE001 — the database is away for a moment
+            logger.warning("Session check of a WebSocket failed: %s", exc)
+            continue
+        if not allowed:
+            manager.disconnect(websocket)
+            await websocket.close(code=1008)
+            return
+
+
 @router.websocket("/api/ws")
 async def websocket_endpoint(websocket: WebSocket):
     token = websocket.query_params.get("token")
     if not token:
         await websocket.close(code=1008)
         return
-    from app.auth.security import user_from_token
-    db = SessionLocal()
-    try:
-        user = user_from_token(token, db)
-    finally:
-        db.close()
-    if user is None:
+    if not _may_listen(token):
         await websocket.close(code=1008)
         return
 
     await manager.connect(websocket)
-    
+    guard = asyncio.create_task(_close_when_revoked(websocket, token))
+
     db = SessionLocal()
     try:
         initial_data = compile_initial_data(db)
@@ -191,3 +213,5 @@ async def websocket_endpoint(websocket: WebSocket):
     except Exception as e:
         logger.error(f"WebSocket connection error: {e}")
         manager.disconnect(websocket)
+    finally:
+        guard.cancel()

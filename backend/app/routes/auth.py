@@ -1,9 +1,10 @@
 import hashlib
-import os
+import re
 import secrets
 import datetime
 from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from typing import List, Optional
@@ -11,6 +12,7 @@ import time as _time
 from collections import defaultdict
 import logging
 
+from app import audit
 from app.database import get_db
 from app.models.user import User
 from app.auth.security import (
@@ -47,6 +49,27 @@ _DUMMY_HASH = get_password_hash(secrets.token_urlsafe(16))
 
 PASSWORD_MIN = 8
 PASSWORD_MAX = 128
+
+
+_USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]*$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
+
+
+def _check_username(value: str) -> str:
+    value = value.strip()
+    if not _USERNAME.match(value):
+        raise ValueError("Use only letters, numbers, dots, hyphens and underscores in the username")
+    return value
+
+
+def _check_email(value: Optional[str]) -> Optional[str]:
+    """None is "do not change", an empty text is "no address"."""
+    if value is None:
+        return None
+    value = value.strip().lower()
+    if value and not _EMAIL.match(value):
+        raise ValueError("The email address is not valid")
+    return value
 
 
 def _check_password_rules(value: Optional[str]) -> Optional[str]:
@@ -117,12 +140,27 @@ class UserCreate(BaseModel):
     password: str = Field(..., min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
     role: str = Field("viewer", pattern="^(admin|editor|viewer)$")
 
+    _username_rules = field_validator("username")(_check_username)
+    _email_rules = field_validator("email")(_check_email)
     _password_rules = field_validator("password")(_check_password_rules)
 
 class UserUpdate(BaseModel):
     email: Optional[str] = Field(None, max_length=255)
     password: Optional[str] = Field(None, min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+    #: Needed for each change: an open screen must not be enough to take over an account.
+    current_password: Optional[str] = Field(None, max_length=PASSWORD_MAX)
 
+    _email_rules = field_validator("email")(_check_email)
+    _password_rules = field_validator("password")(_check_password_rules)
+
+class UserChange(BaseModel):
+    """What an administrator can change. Only the fields that are sent change."""
+    email: Optional[str] = Field(None, max_length=255)
+    role: Optional[str] = Field(None, pattern="^(admin|editor|viewer)$")
+    is_active: Optional[bool] = None
+    password: Optional[str] = Field(None, min_length=PASSWORD_MIN, max_length=PASSWORD_MAX)
+
+    _email_rules = field_validator("email")(_check_email)
     _password_rules = field_validator("password")(_check_password_rules)
 
 class UserResponse(BaseModel):
@@ -131,6 +169,9 @@ class UserResponse(BaseModel):
     email: Optional[str] = None
     role: str
     is_active: bool
+    password_temporary: Optional[bool] = False
+    last_login_at: Optional[datetime.datetime] = None
+    created_at: Optional[datetime.datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -142,6 +183,8 @@ class Token(BaseModel):
     access_token: str
     token_type: str
     role: str
+    #: The person must choose a password before Snoomp shows anything.
+    password_temporary: bool = False
 
 class ForgotPasswordRequest(BaseModel):
     identifier: str = Field(..., min_length=1, max_length=255)
@@ -163,12 +206,15 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     if not user or not password_ok:
         _record_failed_attempt(client_ip)
         _record_user_failure(form_data.username)
+        # A name that does not exist is not recorded: people sometimes type their password there.
+        _log_sign_in(db, "sign-in failed", user.username if user else "unknown user", client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_active:
+        _log_sign_in(db, "sign-in refused", user.username, client_ip)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Inactive user"
@@ -178,37 +224,41 @@ def login(request: Request, form_data: OAuth2PasswordRequestForm = Depends(), db
     _user_failures.pop(_user_key(form_data.username), None)
 
     access_token = create_access_token(data=token_claims(user))
-    return {"access_token": access_token, "token_type": "bearer", "role": user.role}
+    user.last_login_at = datetime.datetime.utcnow()
+    _log_sign_in(db, "signed in", user.username, client_ip)
+    return {"access_token": access_token, "token_type": "bearer", "role": user.role, "password_temporary": bool(user.password_temporary)}
+
+def _log_sign_in(db: Session, action: str, username: str, ip: str) -> None:
+    audit.set_actor(db, username, ip)
+    audit.record(db, action, "Session", username)
+    db.commit()
 
 @router.post("/register", response_model=UserResponse, dependencies=[Depends(require_admin)])
 def register_user(user_in: UserCreate, db: Session = Depends(get_db)):
-    existing = db.query(User).filter(User.username == user_in.username).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username already registered"
-        )
-        
-    clean_email = user_in.email.strip().lower() if user_in.email else None
-    if clean_email:
-        existing_email = db.query(User).filter(User.email == clean_email).first()
-        if existing_email:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Email already registered to another account"
-            )
+    """The administrator gives the password to the person, who must replace it at the first sign-in."""
+    if db.query(User.id).filter(func.lower(User.username) == user_in.username.lower()).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another user has this username.")
+    clean_email = user_in.email or None
+    _check_email_is_free(db, clean_email, None)
 
     hashed_password = get_password_hash(user_in.password)
     user = User(
         username=user_in.username,
         email=clean_email,
         hashed_password=hashed_password,
-        role=user_in.role
+        role=user_in.role,
+        password_temporary=True,
+        # Not 0: a token of a deleted user with the same name must not work again.
+        token_version=int(_time.time()),
     )
     db.add(user)
     db.commit()
     db.refresh(user)
     return user
+
+def _check_email_is_free(db: Session, email: Optional[str], own_id: Optional[int]) -> None:
+    if email and db.query(User).filter(User.email == email, User.id != (own_id or 0)).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Another user has this email address.")
 
 @router.get("/me", response_model=UserResponse)
 def read_current_user(current_user: User = Depends(get_current_user)):
@@ -216,19 +266,21 @@ def read_current_user(current_user: User = Depends(get_current_user)):
 
 @router.put("/me", response_model=AccountUpdateResponse)
 def update_current_user(user_in: UserUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _check_user_limit(current_user.username)
+    if not verify_password(user_in.current_password or "", current_user.hashed_password):
+        _record_user_failure(current_user.username)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The current password is not correct.")
+
     if user_in.email is not None:
-        clean_email = user_in.email.strip().lower() or None
-        if clean_email:
-            existing = db.query(User).filter(User.email == clean_email, User.id != current_user.id).first()
-            if existing:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Email already in use by another account"
-                )
+        clean_email = user_in.email or None
+        _check_email_is_free(db, clean_email, current_user.id)
         current_user.email = clean_email
 
     if user_in.password:
+        if user_in.password == user_in.current_password:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="The new password must be different.")
         set_password(current_user, user_in.password)
+        current_user.password_temporary = False
 
     db.commit()
     db.refresh(current_user)
@@ -307,7 +359,9 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
             detail="The reset link is invalid or has already been used. Request a new one to continue."
         )
 
+    audit.set_actor(db, user.username, client_ip)
     set_password(user, body.new_password)
+    user.password_temporary = False
     user.reset_token = None
     user.reset_token_expires = None
     db.commit()
@@ -317,20 +371,47 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
 
 @router.get("/users", response_model=List[UserResponse], dependencies=[Depends(require_admin)])
 def list_users(db: Session = Depends(get_db)):
-    return db.query(User).all()
+    return db.query(User).order_by(func.lower(User.username)).all()
 
-@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_admin)])
-def delete_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def _other_user(db: Session, user_id: int, current_user: User) -> User:
+    """The user to change. An administrator cannot lock themselves out, so one administrator always stays."""
     if current_user.id == user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot delete your own account"
-        )
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found"
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot change your own access. Another administrator can.")
+    # Locked: two administrators could remove each other at the same moment.
+    admins = db.query(User).filter(User.role == "admin", User.is_active.is_(True)).order_by(User.id).with_for_update().populate_existing().all()
+    if current_user.id not in {a.id for a in admins}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You are no longer an administrator.")
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This user does not exist.")
+    return user
+
+@router.put("/users/{user_id}", response_model=UserResponse)
+def change_user(user_id: int, body: UserChange, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    user = _other_user(db, user_id, current_user)
+    if body.email is not None:
+        _check_email_is_free(db, body.email or None, user.id)
+        user.email = body.email or None
+    if body.password:
+        set_password(user, body.password)
+        user.password_temporary = True
+        # An administrator helps someone who is locked out.
+        _user_failures.pop(_user_key(user.username), None)
+    if (body.role or user.role) != user.role or (body.is_active is not None and body.is_active != user.is_active):
+        # Open sessions end, because pages keep the role they signed in with.
+        user.token_version = (user.token_version or 0) + 1
+        user.role = body.role or user.role
+        user.is_active = user.is_active if body.is_active is None else body.is_active
+    if not user.is_active or body.password:
+        user.reset_token = user.reset_token_expires = None
+    db.commit()
+    db.refresh(user)
+    logger.info("User '%s' changed by %s", user.username, current_user.username)
+    return user
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(user_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_admin)):
+    user = _other_user(db, user_id, current_user)
     db.delete(user)
     db.commit()
+    logger.info("User %s deleted by %s", user_id, current_user.username)

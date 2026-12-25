@@ -23,10 +23,12 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     el.setAttribute('readonly', '');
     el.style.position = 'fixed';
     el.style.top = '-9999px';
-    document.body.appendChild(el);
+    // Behind an open dialog nothing can be selected.
+    const parent = [...document.querySelectorAll('dialog[open]')].pop() ?? document.body;
+    parent.appendChild(el);
     el.select();
     const ok = document.execCommand('copy');
-    document.body.removeChild(el);
+    parent.removeChild(el);
     return ok;
   } catch {
     return false;

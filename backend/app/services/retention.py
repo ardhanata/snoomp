@@ -63,6 +63,25 @@ def purge_hcp_history(now: datetime.datetime | None = None) -> int:
     return removed
 
 
+#: The change log
+AUDIT_RETENTION = datetime.timedelta(days=365)
+
+
+def purge_audit_log(now: datetime.datetime | None = None) -> int:
+    """Delete entries of the change log after a year. Never raises."""
+    from app.models.audit import AuditEntry
+
+    db = SessionLocal()
+    try:
+        return _prune_model(db, AuditEntry, (now or datetime.datetime.utcnow()) - AUDIT_RETENTION, AuditEntry.at)
+    except Exception as exc:  # noqa: BLE001 — housekeeping must never be fatal
+        db.rollback()
+        logger.error("Change log purge failed: %s: %s", type(exc).__name__, exc)
+        return 0
+    finally:
+        db.close()
+
+
 def _cutoff_for(model, days: int) -> datetime.datetime:
     """
     Cutoff matching the column's awareness.

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.auth.security import require_editor, require_viewer
 from app.database import get_db
 from app.models.maintenance import Maintenance, MaintenanceTarget
@@ -83,6 +84,18 @@ def _check_length(starts_at: datetime.datetime, ends_at: datetime.datetime) -> N
         raise HTTPException(status_code=422, detail="Maintenance can be 30 days at most.")
 
 
+def _facts(db: Session, m: Maintenance) -> Dict[str, Any]:
+    """What the change log compares."""
+    names = [n for (n,) in db.query(Target.name).filter(Target.id.in_(_members(db, m.id))).order_by(Target.name)]
+    return {"Reason": m.reason, "Start": m.starts_at, "End": m.ends_at, "Monitors": names}
+
+
+def _log(db: Session, action: str, m: Maintenance, before: Dict[str, Any], after: Dict[str, Any]) -> None:
+    changes = [audit.change(k, before.get(k), after.get(k)) if before else audit.fact(k, after[k])
+               for k in {**before, **after} if before.get(k) != after.get(k)]
+    audit.record(db, action, "Maintenance", m.reason, changes, m.id)
+
+
 def _changed() -> None:
     history.clear_cache()
     publish_update({"type": "reload"})
@@ -124,6 +137,7 @@ def create_maintenance(body: MaintenanceIn, db: Session = Depends(get_db), user:
         for window in maintenance.windows(db, m.starts_at, m.ends_at):
             if window.id == m.id:
                 maintenance.end_problems(db, window, now)
+    _log(db, "created", m, {}, {**_facts(db, m), **({"Added after the start": m.late_reason} if late else {})})
     db.commit()
     if late:
         history.recount(db, m.starts_at, min(now, m.ends_at))
@@ -141,6 +155,7 @@ def update_maintenance(
     m = _get(db, maintenance_id)
     if m.ends_at <= now:
         raise HTTPException(status_code=409, detail="This maintenance has ended.")
+    before = _facts(db, m)
     if m.starts_at <= now:
         if body.ends_at < now:
             raise HTTPException(status_code=422, detail="The new end must be in the future.")
@@ -152,6 +167,7 @@ def update_maintenance(
         _check_length(body.starts_at, body.ends_at)
         m.reason, m.starts_at, m.ends_at = body.reason, body.starts_at, body.ends_at
         _set_members(db, m, body.target_ids)
+    _log(db, "changed", m, before, _facts(db, m))
     db.commit()
     logger.info("Maintenance %s changed by %s", m.id, user.username)
     _changed()
@@ -165,6 +181,7 @@ def end_maintenance(maintenance_id: int, db: Session = Depends(get_db), user: Us
     m = _get(db, maintenance_id)
     if not m.starts_at <= now < m.ends_at:
         raise HTTPException(status_code=409, detail="This maintenance is not active.")
+    _log(db, "ended", m, {"End": m.ends_at}, {"End": now})
     m.ends_at = now
     db.commit()
     logger.info("Maintenance %s ended by %s", m.id, user.username)
@@ -180,6 +197,7 @@ def delete_maintenance(maintenance_id: int, db: Session = Depends(get_db), user:
     started, starts_at, ends_at = m.starts_at <= now, m.starts_at, m.ends_at
     if started and user.role != "admin":
         raise HTTPException(status_code=403, detail="Only an administrator can delete maintenance that has started.")
+    _log(db, "deleted", m, _facts(db, m), {})
     db.query(MaintenanceTarget).filter_by(maintenance_id=m.id).delete()
     db.delete(m)
     db.commit()

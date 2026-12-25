@@ -1,4 +1,6 @@
+import ChangeLogTab from './ChangeLogTab';
 import CredentialsTab from './CredentialsTab';
+import UsersTab from './UsersTab';
 import DatabaseBackup from './DatabaseBackup';
 import { confirmAction } from './ConfirmDialog';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
@@ -6,7 +8,7 @@ import {
   Shield, Palette, Bell, Gear, Tag,
   CheckCircle, Warning, WarningCircle, FloppyDisk, Info, PaperPlaneTilt, CircleNotch,
   Plus, PencilSimple, Database, DownloadSimple, UploadSimple, ArrowCircleUp, ArrowSquareOut,
-  TerminalWindow, Copy, Check, ArrowsClockwise, User, Key
+  TerminalWindow, Copy, Check, ArrowsClockwise, User, Users, Key, ClockCounterClockwise
 } from '@phosphor-icons/react';
 import '../styles/preferences.css';
 import { setUrlParams, useUrlParam } from '../utils/urlState';
@@ -40,6 +42,7 @@ interface PreferencesPageProps {
   accent: string;
   onAccentChange: (color: string) => void;
   monitors?: any[];
+  onOpenMonitor: (monitor: any) => void;
   allTags?: string[];
   onRenameTag?: (oldTag: string, newTag: string) => void;
   onDeleteTag?: (tagToDelete: string) => void;
@@ -47,7 +50,7 @@ interface PreferencesPageProps {
   isLight?: boolean;
 }
 
-type TabId = 'account' | 'sla' | 'appearance' | 'notifications' | 'defaults' | 'tags' | 'credentials' | 'backup' | 'updates';
+type TabId = 'account' | 'sla' | 'appearance' | 'notifications' | 'defaults' | 'tags' | 'credentials' | 'users' | 'log' | 'backup' | 'updates';
 
 const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'account', label: 'Account', icon: User },
@@ -57,9 +60,13 @@ const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'defaults', label: 'Defaults', icon: Gear },
   { id: 'tags', label: 'Tags', icon: Tag },
   { id: 'credentials', label: 'Credentials', icon: Key },
+  { id: 'users', label: 'Users', icon: Users },
+  { id: 'log', label: 'Change log', icon: ClockCounterClockwise },
   { id: 'backup', label: 'Backup & Restore', icon: Database },
   { id: 'updates', label: 'Updates', icon: ArrowCircleUp },
 ];
+
+const ADMIN_ONLY = new Set<TabId>(['credentials', 'users', 'log']);
 
 /** Percentages are entered as text so a half-typed "99." isn't clobbered. */
 type SlaDraft = { normal: string; warning: string; critical: string };
@@ -73,11 +80,10 @@ function toDraft(n: number | null | undefined): string {
 
 const PreferencesPage: React.FC<PreferencesPageProps> = ({
   isOpen, onToast, apiUrl, token, onTokenChange, role, onSaved, accent, onAccentChange,
-  monitors = [], allTags = [], onRenameTag, onDeleteTag, onAddTag, isLight,
+  onOpenMonitor, monitors = [], allTags = [], onRenameTag, onDeleteTag, onAddTag, isLight,
 }) => {
   const wantedTab = useUrlParam('section', 'sla');
-  // Only administrators manage the shared credentials.
-  const tabs = role === 'admin' ? TABS : TABS.filter(t => t.id !== 'credentials');
+  const tabs = role === 'admin' ? TABS : TABS.filter(t => !ADMIN_ONLY.has(t.id));
   const activeTab: TabId = tabs.find(t => t.id === wantedTab)?.id ?? 'sla';
   const setActiveTab = (id: TabId) => setUrlParams({ section: id === 'sla' ? null : id });
   const [loading, setLoading] = useState(false);
@@ -118,6 +124,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
   const [accountEmail, setAccountEmail] = useState('');
   const [accountPassword, setAccountPassword] = useState('');
   const [accountConfirmPassword, setAccountConfirmPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [savingAccount, setSavingAccount] = useState(false);
   const [accountError, setAccountError] = useState('');
 
@@ -148,10 +155,15 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
       setAccountError('The two passwords are different.');
       return;
     }
+    if (!currentPassword) {
+      setAccountError('Enter your current password.');
+      return;
+    }
     setSavingAccount(true);
     try {
-      const payload: { email?: string | null; password?: string } = {
-        email: accountEmail.trim() || null,
+      const payload: { email: string; password?: string; current_password: string } = {
+        email: accountEmail.trim(),
+        current_password: currentPassword,
       };
       if (accountPassword) {
         payload.password = accountPassword;
@@ -171,10 +183,11 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
         if (updated.access_token) onTokenChange(updated.access_token);
         setAccountPassword('');
         setAccountConfirmPassword('');
+        setCurrentPassword('');
         onToast('Account saved');
       } else {
         const err = await res.json().catch(() => ({}));
-        setAccountError(err.detail || 'The account is not saved.');
+        setAccountError(typeof err.detail === 'string' ? err.detail : 'The account is not saved.');
       }
     } catch {
       setAccountError('Snoomp cannot connect to the server. Try again.');
@@ -645,6 +658,11 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                           />
                         </div>
                       </div>
+                    </div>
+
+                    <div className="account-current">
+                      <label htmlFor="account-current">Current password</label>
+                      <input id="account-current" type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
                     </div>
 
                     <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--space-2)' }}>
@@ -1209,6 +1227,18 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
             {activeTab === 'credentials' && (
               <div id="pref-panel-credentials" role="tabpanel" aria-labelledby="pref-tab-credentials" style={{ marginBottom: 'var(--space-4)' }}>
                 <CredentialsTab apiUrl={apiUrl} token={token} monitors={monitors} onToast={onToast} />
+              </div>
+            )}
+
+            {activeTab === 'users' && (
+              <div id="pref-panel-users" role="tabpanel" aria-labelledby="pref-tab-users" style={{ marginBottom: 'var(--space-4)' }}>
+                <UsersTab apiUrl={apiUrl} token={token} self={userProfile?.username ?? ''} onToast={onToast} />
+              </div>
+            )}
+
+            {activeTab === 'log' && (
+              <div id="pref-panel-log" role="tabpanel" aria-labelledby="pref-tab-log" style={{ marginBottom: 'var(--space-4)' }}>
+                <ChangeLogTab apiUrl={apiUrl} token={token} monitors={monitors} onOpenMonitor={onOpenMonitor} onToast={onToast} />
               </div>
             )}
 

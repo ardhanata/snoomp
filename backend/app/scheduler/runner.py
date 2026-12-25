@@ -45,9 +45,10 @@ def _flush_discord_alerts() -> None:
 def _purge_old_data() -> None:
     """Apply the retention window. Housekeeping: never fatal."""
     try:
-        from app.services.retention import purge_hcp_history, purge_old_data
+        from app.services.retention import purge_audit_log, purge_hcp_history, purge_old_data
         purge_old_data()
         purge_hcp_history()
+        purge_audit_log()
     except Exception as e:
         logger.error(f"Retention purge failed: {e}")
 

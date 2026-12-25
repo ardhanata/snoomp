@@ -5,13 +5,12 @@ import '../styles/incidents.css';
 import { confirmAction } from './ConfirmDialog';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
+import { Access, request } from '../lib/api';
 import { permits, SharedCredential } from '../lib/credentials';
 import { plural } from '../utils/plural';
 import { formatDateTime } from '../utils/time';
 
-interface Props {
-  apiUrl: string;
-  token: string | null;
+interface Props extends Access {
   monitors: any[];
   onToast: (text: string, tone?: 'success' | 'error') => void;
 }
@@ -19,19 +18,8 @@ interface Props {
 const KIND_LABEL = { ssh: 'SSH', snmp: 'SNMP' };
 const HIDDEN = 'Saved. Type to replace it';
 
-/** One request with the text of the server as the error. */
-const send = async (props: Pick<Props, 'apiUrl' | 'token'>, method: string, path: string, body?: unknown) => {
-  const res = await fetch(`${props.apiUrl}/api/credentials${path}`, {
-    method, headers: { 'Content-Type': 'application/json', ...(props.token ? { Authorization: `Bearer ${props.token}` } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) {
-    const detail = data?.detail;
-    throw new Error(typeof detail === 'string' ? detail : detail?.[0]?.msg?.replace(/^Value error, /, '') ?? `HTTP ${res.status}`);
-  }
-  return data;
-};
+/** A request to the credentials of the server. */
+const send = (access: Access, method: string, path: string, body?: unknown) => request(access, method, `/credentials${path}`, body);
 
 /* ── Add or edit ──────────────────────────────────────────────────────── */
 const Editor = ({ item, monitors, onClose, onSaved, ...access }: Omit<Props, 'onToast'> & { item?: SharedCredential; onClose: () => void; onSaved: (text: string) => void }) => {

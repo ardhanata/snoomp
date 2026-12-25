@@ -49,11 +49,12 @@ def test_password_rules():
 @pytest.fixture
 def login_db(monkeypatch):
     from app.database import Base
+    from app.models.audit import AuditEntry
     from app.models.user import User
     from app.routes import auth
 
     engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine, tables=[User.__table__])
+    Base.metadata.create_all(engine, tables=[User.__table__, AuditEntry.__table__])
     session = sessionmaker(bind=engine)()
     session.add(User(username="admin", hashed_password=auth.get_password_hash("Monitor2026"), role="admin", is_active=True))
     session.commit()

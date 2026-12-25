@@ -48,3 +48,36 @@ textarea.credential-key { font-family: var(--font-mono); font-size: 12px; }
 .credential-test select { flex: 1; min-width: 0; }
 .credential-result { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
 .credential-result svg { flex: none; }
+
+/* Users */
+.user-active { margin-bottom: 16px; color: var(--text); }
+.user-active input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.credential-list small.tone-warn { color: var(--warn); }
+.credential-list small.tone-down { color: var(--down); }
+
+/* Change log */
+.log-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+.log-filters .inc-search { flex: 1 1 100%; }
+.log-filters select, .log-filters input[type="date"] { width: auto; min-height: 0; height: 36px; padding: 0 12px; }
+.log-filters label { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 400; color: var(--muted); text-transform: none; letter-spacing: 0; }
+.log-filters .secondary { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.log-list { list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.log-list li { display: grid; grid-template-columns: 144px minmax(0, 1fr); gap: 4px 24px; padding: 12px 16px; border-top: 1px solid var(--border); font-size: 14px; }
+.log-list li:first-child { border-top: 0; }
+.log-list .tone-warn { color: var(--warn); }
+.log-when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.log-when small { display: block; font-size: 12px; }
+.log-changes { margin-top: 4px; font-size: 12px; color: var(--text); overflow-wrap: anywhere; }
+.log-changes p { padding: 2px 0; }
+.log-changes span { color: var(--muted); }
+.log-changes .link-button { font-size: 12px; }
+.log-note { margin: 12px 0 16px; }
+@media (max-width: 760px) {
+  .log-list li { grid-template-columns: minmax(0, 1fr); }
+  .log-when small { display: inline; padding-left: 8px; }
+  .log-filters .secondary { margin-left: 0; }
+}
+
+.account-current { padding-top: 16px; border-top: 1px solid var(--border); }
+.account-current label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.account-current input { width: 100%; }
