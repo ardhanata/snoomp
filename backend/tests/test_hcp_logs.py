@@ -284,6 +284,23 @@ def test_only_one_ingest_at_a_time_and_restart(env, monkeypatch):
     logs._running.clear()
 
 
+def test_a_job_that_ends_during_the_query_is_not_interrupted(env, monkeypatch):
+    monkeypatch.setattr(logs, "_run", lambda *a: None)
+    job = logs.start(env, env.get(HcpTenant, "h"))
+
+    class EndsWhileReading:
+        def __getattr__(self, name):
+            return getattr(env, name)
+
+        def query(self, *a):
+            result = env.query(*a).filter(HcpLogIngestJob.id == job.id).all()
+            logs._running.discard(job.id)
+            return type("Q", (), {"filter": lambda self, *a: result})()
+
+    logs._close_interrupted(EndsWhileReading(), "h")
+    assert job.status == "preparing"
+
+
 def test_upgrade_removes_the_wrong_figures_once(env):
     from app.database import _ensure_hcp_log_columns
 

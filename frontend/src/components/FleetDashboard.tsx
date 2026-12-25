@@ -14,7 +14,7 @@ interface MonitorHistory extends History {
   checks: number;
   failed: number;
 }
-interface Problem { target_id: string; status: string; started_at: string; ended_at: string | null }
+interface Problem { target_id: string; status: string; cause: string | null; started_at: string; ended_at: string | null }
 interface Reading { value: number; warn: number | null; crit: number | null }
 type Resource = 'disk' | 'mem' | 'cpu';
 export interface HcpEndpoint { id: string; name: string; problems: { state: 'critical' | 'warning'; name: string; text: string }[] }
@@ -37,6 +37,7 @@ interface FleetDashboardProps {
   filtered: boolean;
   onSelect: (monitor: any) => void;
   onOpenHcp: (endpointId: string) => void;
+  onOpenIncidents: () => void;
   /** Downloads the report of the same period. */
   onDownload: (hours: string) => void;
   downloading: boolean;
@@ -46,13 +47,14 @@ const PERIODS: [string, string, string][] = [['24', '24 h', 'the last 24 hours']
 const SLOW_MS = 1000;
 const LIMIT_STATES = ['warning', 'degraded', 'critical'];
 
-type State = 'down' | 'critical' | 'warning' | 'slow' | 'up' | 'paused';
-const STATE_LABEL: Record<State, string> = { down: 'Down', critical: 'Critical', warning: 'Warning', slow: 'Slow', up: 'Up', paused: 'Paused' };
-const STATE_ORDER: State[] = ['down', 'critical', 'warning', 'slow', 'up', 'paused'];
+type State = 'down' | 'critical' | 'warning' | 'slow' | 'up' | 'maintenance' | 'paused';
+const STATE_LABEL: Record<State, string> = { down: 'Down', critical: 'Critical', warning: 'Warning', slow: 'Slow', up: 'Up', maintenance: 'In maintenance', paused: 'Paused' };
+const STATE_ORDER: State[] = ['down', 'critical', 'warning', 'slow', 'up', 'maintenance', 'paused'];
 const LIST_SIZE = 8;
 
 const stateOf = (m: any): State => {
   if (!m.enabled || m.status === 'off') return 'paused';
+  if (m.status === 'maintenance') return 'maintenance';
   if (m.status === 'down') return 'down';
   if (m.status === 'critical') return 'critical';
   if (LIMIT_STATES.includes(m.status)) return 'warning';
@@ -76,13 +78,13 @@ const average = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / va
 const combine = (items: MonitorHistory[], count: number): MonitorHistory => {
   const slots = Array.from({ length: count }, (_, i) => {
     const known = items.filter(item => item.down[i] !== null);
-    if (!known.length) return { down: null, warn: null };
+    if (!known.length) return { down: null, warn: null, planned: items.some(item => item.planned?.[i]) };
     const down = known.filter(item => (item.down[i] as number) > 0).length;
     const warn = known.filter(item => item.down[i] === 0 && (item.warn[i] ?? 0) > 0).length;
-    return { down: down / known.length, warn: warn / known.length };
+    return { down: down / known.length, warn: warn / known.length, planned: false };
   });
   return {
-    down: slots.map(s => s.down), warn: slots.map(s => s.warn), ms: Array(count).fill(null),
+    down: slots.map(s => s.down), warn: slots.map(s => s.warn), planned: slots.map(s => s.planned), ms: Array(count).fill(null),
     checks: items.reduce((sum, h) => sum + h.checks, 0), failed: items.reduce((sum, h) => sum + h.failed, 0),
   };
 };
@@ -134,7 +136,7 @@ const States = ({ byState }: { byState: Record<State, any[]> }) => {
 const Now = ({ byState, total, hcpProblems, facts }: { byState: Record<State, any[]>; total: number; hcpProblems: number; facts: React.ReactNode }) => {
   const count = (state: State) => byState[state].length;
   const limited = count('critical') + count('warning');
-  const active = total - count('paused');
+  const active = total - count('paused') - count('maintenance');
   const [state, text]: [State, string] = count('down') ? ['down', `${count('down')} of ${plural(active, 'monitor')} ${count('down') === 1 ? 'is' : 'are'} down`]
     : limited ? [count('critical') ? 'critical' : 'warning', `${plural(limited, 'monitor')} ${limited === 1 ? 'is' : 'are'} above a limit`]
       : count('slow') ? ['slow', `${plural(count('slow'), 'monitor')} ${count('slow') === 1 ? 'is' : 'are'} slow`]
@@ -293,7 +295,7 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
       <>
         {when}
         <span>{row.name}</span>
-        {down === null ? <span>No data</span> : <span>{down > 0 ? `${(down * 100).toFixed(down < 0.1 ? 1 : 0)}% of checks failed` : 'No failed checks'}</span>}
+        {down === null ? <span>{row.history.planned?.[hover] ? 'Planned maintenance' : 'No data'}</span> : <span>{down > 0 ? `${(down * 100).toFixed(down < 0.1 ? 1 : 0)}% of checks failed` : 'No failed checks'}</span>}
         {(row.history.warn[hover] ?? 0) > 0 ? <span>{Math.round((row.history.warn[hover] as number) * 100) || '<1'}% above a limit</span> : null}
         {row.monitor && row.history.ms[hover] !== null ? <span>Response time {ms(row.history.ms[hover])}</span> : null}
       </>
@@ -485,13 +487,13 @@ const Resources = ({ fleet, monitors, onSelect }: { fleet: Fleet; monitors: any[
 };
 
 /* ── Earlier problems ─────────────────────────────────────────────────── */
-const Earlier = ({ problems, monitors, onSelect }: { problems: Problem[]; monitors: any[]; onSelect: (m: any) => void }) => {
+const Earlier = ({ problems, monitors, onSelect, onOpenIncidents }: { problems: Problem[]; monitors: any[]; onSelect: (m: any) => void; onOpenIncidents: () => void }) => {
   const [all, setAll] = useState(false);
   const byId = new Map(monitors.map(m => [m.id, m]));
   const items = problems.filter(p => p.ended_at && byId.has(p.target_id));
   return (
     <section className="fleet-panel" aria-labelledby="fleet-earlier">
-      <h2 id="fleet-earlier">Earlier problems</h2>
+      <div className="fleet-panel-head"><h2 id="fleet-earlier">Earlier problems</h2><button type="button" className="link-button" onClick={onOpenIncidents}>All incidents</button></div>
       {items.length ? (
         <ul className="fleet-list">
           {(all ? items : items.slice(0, LIST_SIZE)).map(p => {
@@ -502,7 +504,7 @@ const Earlier = ({ problems, monitors, onSelect }: { problems: Problem[]; monito
                 <button type="button" className="fleet-problem is-past" onClick={() => onSelect(m)}>
                   <StateIcon state={state} />
                   <span className="fleet-name" title={m.name}>{m.name}</span>
-                  <span className="fleet-reason">{STATE_LABEL[state]}, {formatMoment(p.started_at)}</span>
+                  <span className="fleet-reason">{STATE_LABEL[state]}, {formatMoment(p.started_at)}{p.cause ? `, ${p.cause}` : ''}</span>
                   <span className="fleet-number">{formatDuration(new Date(p.ended_at as string).getTime() - new Date(p.started_at).getTime())}</span>
                 </button>
               </li>
@@ -515,7 +517,7 @@ const Earlier = ({ problems, monitors, onSelect }: { problems: Problem[]; monito
   );
 };
 
-export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token, apiUrl, filtered, onSelect, onOpenHcp, onDownload, downloading }) => {
+export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token, apiUrl, filtered, onSelect, onOpenHcp, onOpenIncidents, onDownload, downloading }) => {
   const asked = useUrlParam('period', '24');
   const period = PERIODS.find(p => p[0] === asked) ?? PERIODS[0];
   const { fleet, error } = useFleet(apiUrl, token, period[0]);
@@ -533,7 +535,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
   const hcp = filtered ? [] : fleet?.hcp ?? [];
   const known = fleet ? active.map(m => fleet.monitors[m.id]).filter(Boolean) : [];
   const up = availability(known);
-  const current = active.filter(m => m.status !== 'down' && m.response_time_ms > 0).map(m => m.response_time_ms).sort((a, b) => a - b);
+  const current = active.filter(m => m.status !== 'down' && m.status !== 'maintenance' && m.response_time_ms > 0).map(m => m.response_time_ms).sort((a, b) => a - b);
   const shownPeriod = PERIODS.find(p => Number(p[0]) === fleet?.hours) ?? period;
   const shared = fleet ? { fleet, hover: hover !== null && hover < fleet.bucket_count ? hover : null, setHover, onSelect } : null;
 
@@ -564,7 +566,7 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({ monitors, token,
             <ResponseTimes {...shared} monitors={active} />
             <div className="fleet-column">
               <Resources fleet={shared.fleet} monitors={active} onSelect={onSelect} />
-              <Earlier problems={shared.fleet.problems} monitors={monitors} onSelect={onSelect} />
+              <Earlier problems={shared.fleet.problems} monitors={monitors} onSelect={onSelect} onOpenIncidents={onOpenIncidents} />
             </div>
           </div>
         </>

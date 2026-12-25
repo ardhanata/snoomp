@@ -5,13 +5,14 @@ import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-from sqlalchemy import Integer, and_, case, cast, delete, func, insert, select
+from sqlalchemy import Integer, and_, case, cast, delete, func, insert, literal, not_, select
 from sqlalchemy.orm import Session
 
 from app.models.heartbeat import Heartbeat
 from app.models.heartbeat_hour import HeartbeatHour
 from app.models.incident import Incident
 from app.models.target import Target
+from app.services import maintenance
 
 logger = logging.getLogger(__name__)
 
@@ -43,17 +44,26 @@ def _count(condition):
     return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
 
 
-def _heartbeat_columns() -> tuple:
-    answered = and_(Heartbeat.status != "down", Heartbeat.response_time_ms > 0)
+def _heartbeat_columns(windows: List[maintenance.Window]) -> tuple:
+    """Checks that count, down, warnings, sum and number of response times, and checks in maintenance."""
+    if windows:
+        planned = maintenance.condition(windows, Heartbeat.target_id, Heartbeat.checked_at)
+        counts = not_(planned)
+        checks, planned_checks = _count(counts), _count(planned)
+    else:
+        counts, checks, planned_checks = literal(True), func.count(), literal(0)
+    answered = and_(counts, Heartbeat.status != "down", Heartbeat.response_time_ms > 0)
     return (
-        func.count(), _count(Heartbeat.status == "down"), _count(Heartbeat.status.in_(WARN)),
+        checks, _count(and_(counts, Heartbeat.status == "down")), _count(and_(counts, Heartbeat.status.in_(WARN))),
         func.coalesce(func.sum(case((answered, Heartbeat.response_time_ms), else_=0.0)), 0.0), _count(answered),
+        planned_checks,
     )
 
 
 def _hour_columns() -> tuple:
     return tuple(func.sum(c) for c in (
-        HeartbeatHour.checks, HeartbeatHour.down, HeartbeatHour.warn, HeartbeatHour.ms_sum, HeartbeatHour.ms_count))
+        HeartbeatHour.checks, HeartbeatHour.down, HeartbeatHour.warn, HeartbeatHour.ms_sum, HeartbeatHour.ms_count,
+        HeartbeatHour.planned))
 
 
 # -- hourly counts ---------------------------------------------------------------------------
@@ -68,13 +78,20 @@ def update_hours(db: Session, now: Optional[datetime.datetime] = None) -> int:
     start = last - HOUR if last else db.execute(select(func.min(Heartbeat.checked_at))).scalar()
     if start is None:
         return 0
+    written = _count_hours(db, start, now)
+    db.execute(delete(HeartbeatHour).where(HeartbeatHour.hour < now - KEEP))
+    db.commit()
+    return written
+
+
+def _count_hours(db: Session, start: datetime.datetime, now: datetime.datetime) -> int:
     start = start.replace(minute=0, second=0, microsecond=0)
     written = 0
     while start <= now:
         end = start + datetime.timedelta(days=1)
         bucket = _bucket(db, Heartbeat.checked_at, start, 3600).label("bucket")
         rows = db.execute(
-            select(Heartbeat.target_id, bucket, *_heartbeat_columns())
+            select(Heartbeat.target_id, bucket, *_heartbeat_columns(maintenance.windows(db, start, end)))
             .where(Heartbeat.checked_at >= start, Heartbeat.checked_at < end)
             .group_by(Heartbeat.target_id, bucket)
         ).all()
@@ -82,13 +99,23 @@ def update_hours(db: Session, now: Optional[datetime.datetime] = None) -> int:
         if rows:
             db.execute(insert(HeartbeatHour), [
                 {"target_id": r[0], "hour": start + HOUR * r[1], "checks": r[2], "down": r[3], "warn": r[4],
-                 "ms_sum": float(r[5]), "ms_count": r[6]} for r in rows])
+                 "ms_sum": float(r[5]), "ms_count": r[6], "planned": r[7]} for r in rows])
         db.commit()
         written += len(rows)
         start = end
-    db.execute(delete(HeartbeatHour).where(HeartbeatHour.hour < now - KEEP))
-    db.commit()
     return written
+
+
+def recount(db: Session, start: datetime.datetime, end: datetime.datetime) -> None:
+    """Count these hours again, because maintenance was added or deleted after the fact."""
+    # Hours whose heartbeats are deleted cannot be counted again; they stay as they are.
+    oldest = db.execute(select(func.min(Heartbeat.checked_at))).scalar()
+    if oldest is None:
+        return
+    if oldest > start:
+        start = oldest.replace(minute=0, second=0, microsecond=0) + HOUR
+    if start < end:
+        _count_hours(db, start, end)
 
 
 def update_hours_job() -> None:
@@ -112,10 +139,12 @@ def buckets(
 ) -> Dict[str, Dict[str, Any]]:
     """
     Per monitor: share of checks that were down and share with a warning in each bucket (None
-    without checks), average response time, and the totals of the whole period.
+    without checks), average response time, and the totals of the whole period. Checks in planned
+    maintenance do not count; `planned` marks the buckets that have nothing else.
     """
     model, column, columns = (
-        (Heartbeat, Heartbeat.checked_at, _heartbeat_columns()) if from_heartbeats
+        (Heartbeat, Heartbeat.checked_at, _heartbeat_columns(
+            maintenance.windows(db, start, start + datetime.timedelta(seconds=seconds * count)))) if from_heartbeats
         else (HeartbeatHour, HeartbeatHour.hour, _hour_columns())
     )
     bucket = _bucket(db, column, start, seconds).label("bucket")
@@ -124,9 +153,13 @@ def buckets(
     if target_ids is not None:
         query = query.where(model.target_id.in_(list(target_ids)))
     found: Dict[str, Dict[str, Any]] = {}
-    for target, index, checks, down, warn, ms_sum, ms_count in db.execute(query.group_by(model.target_id, bucket)):
+    for target, index, checks, down, warn, ms_sum, ms_count, planned in db.execute(query.group_by(model.target_id, bucket)):
         item = found.setdefault(target, {
-            "down": [None] * count, "warn": [None] * count, "ms": [None] * count, "checks": 0, "failed": 0})
+            "down": [None] * count, "warn": [None] * count, "ms": [None] * count, "planned": [False] * count,
+            "checks": 0, "failed": 0})
+        if not checks:
+            item["planned"][index] = bool(planned)
+            continue
         item["down"][index] = round(down / checks, 3)
         item["warn"][index] = round(warn / checks, 3)
         item["ms"][index] = round(float(ms_sum) / ms_count, 1) if ms_count else None
@@ -196,8 +229,9 @@ def problems(
     Problems that began after `since` or are still open, newest first.
 
     Only the last of several problems in a row gets an end when the monitor recovers. The others
-    ended when the next one began.
+    ended when the next one began. Problems in planned maintenance are not in the list.
     """
+    planned = maintenance.windows(db, since)
     newest = select(func.max(Incident.id)).group_by(Incident.target_id)
     query = select(Incident).where(
         (Incident.started_at >= since) | (Incident.resolved_at.is_(None) & Incident.id.in_(newest)))
@@ -209,10 +243,10 @@ def problems(
         ends = [e for e in (incident.resolved_at, later.get(incident.target_id)) if e]
         end = min(ends) if ends else None
         later[incident.target_id] = incident.started_at
-        if incident.to_status in ("up", "off"):
+        if incident.to_status in ("up", "off") or maintenance.covers(planned, incident.target_id, incident.started_at):
             continue
         found.append({
-            "target_id": incident.target_id, "status": incident.to_status,
+            "target_id": incident.target_id, "status": incident.to_status, "cause": incident.cause,
             "started_at": incident.started_at.isoformat() + "Z", "ended_at": end.isoformat() + "Z" if end else None,
         })
     return found
@@ -224,11 +258,17 @@ _locks: Dict[Any, threading.Lock] = {}
 _guard = threading.Lock()
 
 
+def clear_cache() -> None:
+    """After a change that the pages must show at once."""
+    with _guard:
+        _cache.clear()
+
+
 def cached(key: Any, seconds: float, load: Callable[[], Any]) -> Any:
     """Many open pages ask for the same history; one of them reads it and the others wait."""
     with _guard:
-        for old in [k for k, (until, _) in _cache.items() if until < time.monotonic()]:
-            del _cache[old]
+        for old in [k for k, (until, _) in list(_cache.items()) if until < time.monotonic()]:
+            _cache.pop(old, None)
         lock = _locks.setdefault(key, threading.Lock())
     with lock:
         hit = _cache.get(key)

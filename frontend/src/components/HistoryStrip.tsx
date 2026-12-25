@@ -12,6 +12,8 @@ export interface History {
   /** Share of checks that failed in each time slot, from 0 to 1. null: no checks. */
   down: (number | null)[];
   warn: (number | null)[];
+  /** Slots with only planned maintenance. Their checks do not count. */
+  planned?: boolean[];
 }
 
 /**
@@ -23,10 +25,12 @@ export const HistoryStrip: React.FC<{ history?: History; count: number; label: s
   let down = '';
   let warn = '';
   let none = '';
+  let planned = '';
   for (let i = 0; i < count; i++) {
     const failed = history?.down[i];
     if (failed === null || failed === undefined) {
-      none += box(i, HEIGHT - 2, 2);
+      if (history?.planned?.[i]) planned += box(i, HEIGHT / 4, HEIGHT / 2);
+      else none += box(i, HEIGHT - 2, 2);
       continue;
     }
     quiet += box(i, 0, HEIGHT);
@@ -39,6 +43,7 @@ export const HistoryStrip: React.FC<{ history?: History; count: number; label: s
   return (
     <svg className="strip" viewBox={`0 0 ${count * CELL} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={label}>
       <path className="strip-none" d={none} />
+      {planned ? <path className="strip-planned" d={planned} /> : null}
       <path className="strip-quiet" d={quiet} />
       <path className="strip-warn" d={warn} />
       <path className="strip-down" d={down} />
@@ -51,6 +56,7 @@ export const StripLegend: React.FC<{ warn: string }> = ({ warn }) => (
     <li><i className="key-quiet" />No failed checks</li>
     <li><i className="key-warn" />{warn}</li>
     <li><i className="key-down" />Down</li>
+    <li><i className="key-planned" />Maintenance</li>
     <li><i className="key-none" />No data</li>
   </ul>
 );

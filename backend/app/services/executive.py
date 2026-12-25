@@ -92,7 +92,7 @@ def _outages(db: Session, period: Period, names: Dict[str, str], systems: Dict[s
         ended = moment(p["ended_at"]) if p["ended_at"] else None
         found.append({
             "target_id": p["target_id"], "name": names[p["target_id"]], "system": systems[p["target_id"]],
-            "started_at": p["started_at"], "open": ended is None,
+            "started_at": p["started_at"], "cause": p["cause"], "open": ended is None,
             "minutes": round(((ended or period.now) - began).total_seconds() / 60, 1),
         })
     closed = [o["minutes"] for o in found if not o["open"]]
@@ -140,6 +140,12 @@ def summary(db: Session, name: str, now: Optional[datetime.datetime] = None) -> 
         "hcp": hcp_sync.overview(db),
         "core_systems": _core_systems(),
     }
+
+
+def outages(db: Session, name: str) -> Dict[str, Any]:
+    """Outages of the active monitors in a period, for the report."""
+    targets = db.query(Target).filter(Target.enabled.is_(True)).all()
+    return _outages(db, period_of(name), {t.id: t.name for t in targets}, {t.id: system_of(t.tags) or "" for t in targets})
 
 
 def monitor_availability(db: Session, name: str) -> Dict[str, float]:

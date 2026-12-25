@@ -27,6 +27,7 @@ import {
   Pulse,
   PencilSimple,
   Trash,
+  Wrench,
   Eye,
   EyeSlash,
   Sun,
@@ -53,7 +54,8 @@ import { downloadPdf } from './lib/downloadPdf';
 import { copyToClipboard } from './utils/clipboard';
 import { plural } from './utils/plural';
 import { formatDateTime } from './utils/time';
-import { HCP_PARAMS } from './utils/urlState';
+import { maintenanceNow, withMaintenance } from './utils/maintenance';
+import { HCP_PARAMS, INCIDENT_PARAMS } from './utils/urlState';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, mergeTags, removeTags, SITE_TAGS, isSiteTag } from './utils/tags';
 
 const PublicStatusPage = React.lazy(() => import('./components/PublicStatusPage'));
@@ -69,6 +71,8 @@ const HcpStorageDashboard = React.lazy(() => import('./components/HcpStorageDash
 /* Every recharts consumer is lazy so the library (~110KB gzipped) stays out of
    the entry chunk. Adding a top-level recharts import to this file would undo
    the split for all four of them. */
+const IncidentsPage = React.lazy(() => import('./components/IncidentsPage'));
+const MonitorIncidents = React.lazy(() => import('./components/IncidentsPage').then(m => ({ default: m.MonitorIncidents })));
 const ExecutiveDashboard = React.lazy(() => import('./components/ExecutiveDashboard'));
 const DatabaseMetricsChart = React.lazy(() => import('./components/DatabaseMetricsChart'));
 const ResourceHistoryChart = React.lazy(() =>
@@ -342,7 +346,7 @@ function App() {
 
   const searchParams = new URLSearchParams(window.location.search);
 
-  const [view, setView] = useState<'dashboard' | 'status-pages' | 'executive' | 'hcp' | 'preferences'>(
+  const [view, setView] = useState<'dashboard' | 'status-pages' | 'executive' | 'incidents' | 'hcp' | 'preferences'>(
     (searchParams.get('view') as any) || 'dashboard'
   );
   const [initialLoading, setInitialLoading] = useState(true);
@@ -350,7 +354,7 @@ function App() {
   const preferencesOpened = useRef(false);
   if (view === 'preferences') preferencesOpened.current = true;
   /** Pages without the list of monitors. */
-  const fullWidth = view === 'executive' || view === 'preferences';
+  const fullWidth = view === 'executive' || view === 'incidents' || view === 'preferences';
   const [showUpdateModal, setShowUpdateModal] = useState(false);
   const [hasUpdate, setHasUpdate] = useState(false);
   const [latestVersion, setLatestVersion] = useState('');
@@ -537,6 +541,7 @@ function App() {
   useEffect(() => {
     if (view === 'executive') document.title = 'Executive Dashboard - Snoomp';
     else if (view === 'status-pages') document.title = 'Status Pages - Snoomp';
+    else if (view === 'incidents') document.title = 'Incidents - Snoomp';
     else if (view === 'preferences') document.title = 'Preferences - Snoomp';
     else if (view === 'hcp') document.title = 'HCP Storage - Snoomp';
     else if (view === 'dashboard' && selectedMonitor) document.title = `${selectedMonitor.name} - Snoomp`;
@@ -620,6 +625,7 @@ function App() {
       setOrDelete('monitor', selectedMonitor?.id);
       if (view !== 'executive') url.searchParams.delete('execPeriod');
       if (view !== 'preferences') url.searchParams.delete('section');
+      if (view !== 'incidents') INCIDENT_PARAMS.forEach(key => url.searchParams.delete(key));
       if (view !== 'hcp') HCP_PARAMS.forEach(key => url.searchParams.delete(key));
 
       if (url.toString() !== window.location.href) {
@@ -1555,7 +1561,7 @@ function App() {
   const isEnvTagHelper = (tag: string) => ENV_KEYWORDS.includes(tag.toLowerCase());
 
   // Safe list to ensure no non-array can crash the dashboard
-  const safeMonitors = Array.isArray(monitors) ? monitors : [];
+  const safeMonitors = useMemo(() => (Array.isArray(monitors) ? monitors.map(withMaintenance) : []), [monitors]);
 
   const { allTags, groupTags, envTags, filteredMonitors, sidebarCounts } = useMemo(() => {
     const all = normalizeTags(safeMonitors.map(m => normalizeTags(m?.tags)).flat());
@@ -1637,9 +1643,14 @@ function App() {
     window.history.pushState({}, '', `/?view=hcp&hcp=${encodeURIComponent(endpointId)}`);
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, []);
+  const openIncidents = useCallback((params = '') => {
+    window.history.pushState({}, '', `/?view=incidents${params}`);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, []);
+  const openAllIncidents = useCallback(() => openIncidents(), [openIncidents]);
   /** Names of the status pages that show any of these monitors. */
   const pagesWith = (ids: string[]) => statusPages.filter(p => p.monitor_ids.some(id => ids.includes(id))).map(p => p.name);
-  const openMonitor = useCallback((m: any) => { setSelectedMonitor(m); setView('dashboard'); }, []);
+  const openMonitor = useCallback((m: any) => { setSelectedMonitor(monitorsRef.current.find(x => x.id === m.id) ?? m); setView('dashboard'); }, []);
   const sm = selectedMonitor;
   const isHostMetricType = sm && ['snmp', 'ssh', 'push'].includes(sm.type?.toLowerCase());
   const isDatabaseType = sm && ['db', 'mongodb', 'redis'].includes(sm.type?.toLowerCase());
@@ -2055,6 +2066,14 @@ function App() {
             onClick={() => setView('executive')}
           >
             Executive summary
+          </button>
+
+          <button
+            type="button"
+            className={`top-nav-link ${view === 'incidents' ? 'active' : ''}`}
+            onClick={() => { setSelectedMonitor(null); setView('incidents'); }}
+          >
+            Incidents
           </button>
 
           <button
@@ -2689,15 +2708,20 @@ function App() {
             {view === 'preferences' ? null : view === 'executive' ? (
               <React.Suspense fallback={<ChartSkeleton height={360} />}>
                 <ExecutiveDashboard
-                  monitors={monitors}
+                  monitors={safeMonitors}
                   token={token}
                   apiUrl={API_URL}
+                  onOpenIncidents={openAllIncidents}
                   onOpenSystem={openSystem}
                   onOpenMonitor={openMonitor}
                   onOpenHcp={openHcp}
                   onDownload={downloadExecutive}
                   downloading={downloadingPdf === 'executive'}
                 />
+              </React.Suspense>
+            ) : view === 'incidents' ? (
+              <React.Suspense fallback={<ChartSkeleton height={360} />}>
+                <IncidentsPage monitors={safeMonitors} token={token} apiUrl={API_URL} role={role ?? 'viewer'} onOpenMonitor={openMonitor} onToast={showToast} />
               </React.Suspense>
             ) : view === 'status-pages' ? (
               <div className="status-pages-view anim-fade-in">
@@ -2743,7 +2767,7 @@ function App() {
                           <div className="sp-card-desc">{page.description}</div>
                         )}
 
-                        <StatusPageState page={page} monitors={monitors} onSelect={openMonitor} />
+                        <StatusPageState page={page} monitors={safeMonitors} onSelect={openMonitor} />
 
                         {/* Public URL copy row */}
                         <div className="sp-url-row">
@@ -2826,10 +2850,10 @@ function App() {
                     <div className="detail-title-row" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                       {/* Status chip (dot + capitalized status e.g. "Up") */}
                       {(() => {
-                        const rawStatus = (sm.status || 'off').toLowerCase();
-                        const statusKey = rawStatus === 'up' ? 'up' : rawStatus === 'down' ? 'down' : (rawStatus === 'warning' || rawStatus === 'warn') ? 'warn' : 'off';
-                        const dotColor = statusKey === 'up' ? 'var(--up)' : statusKey === 'down' ? 'var(--down)' : statusKey === 'warn' ? 'var(--warn)' : 'var(--muted)';
-                        const statusLabel = statusKey === 'up' ? 'Up' : statusKey === 'down' ? 'Down' : statusKey === 'warn' ? 'Warn' : 'Off';
+                        const rawStatus = maintenanceNow(sm) ? 'maintenance' : !sm.enabled ? 'off' : (sm.status || 'off').toLowerCase();
+                        const statusKey = rawStatus === 'up' ? 'up' : rawStatus === 'down' ? 'down' : ['warning', 'warn', 'degraded'].includes(rawStatus) ? 'warn' : rawStatus === 'critical' ? 'critical' : rawStatus === 'maintenance' ? 'maintenance' : 'off';
+                        const dotColor = statusKey === 'up' ? 'var(--up)' : statusKey === 'down' || statusKey === 'critical' ? 'var(--down)' : statusKey === 'warn' ? 'var(--warn)' : statusKey === 'maintenance' ? 'var(--c1)' : 'var(--muted)';
+                        const statusLabel = statusKey === 'up' ? 'Up' : statusKey === 'down' ? 'Down' : statusKey === 'warn' ? 'Warn' : statusKey === 'critical' ? 'Critical' : statusKey === 'maintenance' ? 'Maintenance' : 'Off';
                         return (
                           <div
                             style={{
@@ -3018,6 +3042,18 @@ function App() {
                                 <span>Edit monitor</span>
                               </button>
 
+                              <button
+                                type="button"
+                                className="dropdown-item"
+                                onClick={() => {
+                                  setDetailMenuOpen(false);
+                                  openIncidents(`&incTab=maintenance&incPlan=${encodeURIComponent(sm.id)}`);
+                                }}
+                              >
+                                <Icon icon={Wrench} size={16} />
+                                <span>Plan maintenance</span>
+                              </button>
+
                               <div className="dropdown-divider" />
 
                               <button
@@ -3046,6 +3082,15 @@ function App() {
                     <p style={{ fontSize: '14px', color: 'var(--muted)' }}>
                       On {plural(pagesWith([sm.id]).length, 'status page')}: {pagesWith([sm.id]).join(', ')}{' '}
                       <button type="button" className="link-button" onClick={() => { setSelectedMonitor(null); setView('status-pages'); }}>Open status pages</button>
+                    </p>
+                  ) : null}
+
+                  {maintenanceNow(sm) ? (
+                    <p className="work-now">
+                      <Wrench size={20} weight="fill" aria-hidden="true" />
+                      <strong>{maintenanceNow(sm)?.reason}</strong>
+                      <span>Until {formatDateTime(maintenanceNow(sm)?.ends_at as string)}. Checks do not count, and problems send no alerts.</span>
+                      <button type="button" className="link-button" onClick={() => openIncidents('&incTab=maintenance')}>Open maintenance</button>
                     </p>
                   ) : null}
 
@@ -3089,6 +3134,10 @@ function App() {
                     </div>
                   );
                 })()}
+
+                <React.Suspense fallback={null}>
+                  <MonitorIncidents monitorId={sm.id} status={sm.status} token={token} apiUrl={API_URL} onShowAll={() => openIncidents(`&incPeriod=2160&incMonitor=${encodeURIComponent(sm.id)}`)} />
+                </React.Suspense>
 
                 {/* Host Resource Metrics (snmp, ssh, push) */}
                 {isHostMetricType && sm.metrics && (
@@ -3694,6 +3743,7 @@ curl -X POST -H "Content-Type: application/json" \\
                 monitors={filteredMonitors}
                 filtered={filteredMonitors.length !== monitors.length}
                 onOpenHcp={openHcp}
+                onOpenIncidents={openAllIncidents}
                 token={token}
                 apiUrl={API_URL}
                 onSelect={openMonitor}

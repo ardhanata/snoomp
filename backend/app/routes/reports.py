@@ -29,7 +29,7 @@ from app.reports import (
     build_utilization_report,
 )
 from app.routes.dashboard import get_sla_trend, get_target_report
-from app.services import executive, hcp_sync, history
+from app.services import executive, hcp_sync, history, maintenance
 from app.services.dashboard import compile_initial_data
 from app.services.hcp_service import query_hcp_cluster_mapi, query_hcp_tenant_mapi
 from app.services.utilization_report import get_target_utilization_report
@@ -41,7 +41,7 @@ _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 def _filename(*parts: str) -> str:
     """Filesystem-safe, sortable filename: leading date, then the subject."""
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    stamp = (datetime.datetime.utcnow() + history.WIB).strftime("%Y%m%d-%H%M")
     slug = "-".join(_SAFE.sub("-", p).strip("-") for p in parts if p).strip("-")
     return f"snoomp-{slug}-{stamp}.pdf"[:120]
 
@@ -114,6 +114,14 @@ def _with_availability(monitors: List[Dict[str, Any]], db: Session, hours: int) 
     return monitors
 
 
+def _mark_maintenance(monitors: List[Dict[str, Any]], db: Session) -> None:
+    now = datetime.datetime.utcnow()
+    windows = maintenance.windows(db, now, now)
+    for m in monitors:
+        if m.get("enabled") is not False and maintenance.covers(windows, m["id"], now):
+            m["status"] = "maintenance"
+
+
 @router.get("/fleet.pdf", dependencies=[Depends(require_viewer)])
 def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session = Depends(get_db)):
     """Health report of all monitors, of the monitors in `ids`, or of those on one status page."""
@@ -134,6 +142,7 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
         if not page:
             scope = f"{len(monitors)} of {total} monitors"
     _with_availability(monitors, db, hours)
+    _mark_maintenance(monitors, db)
 
     names = {m["id"]: m["name"] for m in monitors}
     since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
@@ -142,12 +151,14 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
         .filter(Incident.target_id.in_(names), Incident.started_at >= since)
         .order_by(Incident.started_at.desc(), Incident.id.desc()).limit(25).all()
     )
+    planned = maintenance.windows(db, since)
     incident_rows = [{
         "target_name": names[i.target_id],
         "from_status": i.from_status,
         "to_status": i.to_status,
+        "cause": i.cause,
         "started_at": i.started_at.isoformat() + "Z" if i.started_at else None,
-    } for i in incidents]
+    } for i in incidents if not maintenance.covers(planned, i.target_id, i.started_at)]
 
     pdf = build_fleet_report(
         monitors, incident_rows, _sla_target(db), scope, period=_PERIOD_NAMES[hours],
@@ -166,7 +177,9 @@ def executive_report_pdf(months: int = 6, period: str = "30d", db: Session = Dep
     monitors: List[Dict[str, Any]] = compile_initial_data(db)
     for m in monitors:
         m["availability"] = found.get(m["id"]) if m.get("enabled") is not False else None
-    pdf = build_executive_report(monitors, get_sla_trend(months=months, db=db), _sla_target(db), label)
+    _mark_maintenance(monitors, db)
+    pdf = build_executive_report(
+        monitors, get_sla_trend(months=months, db=db), _sla_target(db), label, executive.outages(db, period))
     return _pdf(pdf, _filename("executive-summary"))
 
 

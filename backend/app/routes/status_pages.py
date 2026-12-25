@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models.status_page import StatusPage
 from app.models.target import Target, normalize_tags
 from app.auth.security import require_viewer, require_editor, get_current_user
-from app.services import history
+from app.services import history, maintenance
 from app.services.dashboard import recent_heartbeats, uptime_24h
 
 router = APIRouter(prefix="/api/status-pages", tags=["Status Pages"])
@@ -114,6 +114,8 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
     ids = [t.id for t in shown]
     recent = recent_heartbeats(db, ids)
     uptime = uptime_24h(db, ids)
+    moment = datetime.datetime.utcnow()
+    planned = {t for w in maintenance.windows(db, moment, moment) if w.starts_at <= moment for t in w.targets}
     monitors = []
     for target in shown:
         beats = recent.get(target.id, [])
@@ -124,7 +126,8 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
             "type": target.type,
             "tags": normalize_tags(target.tags),
             # F10: host intentionally omitted — internal IPs must not leak to public pages
-            "status": "paused" if not target.enabled else latest.status if latest else "unknown",
+            "status": "paused" if not target.enabled else "maintenance" if target.id in planned
+            else latest.status if latest else "unknown",
             "response_time_ms": latest.response_time_ms if latest else 0,
             "uptime_24h": uptime.get(target.id, 0.0),
             "recent_heartbeats": [
@@ -142,6 +145,8 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
 #: Days of history on a public page, and days of the outage list.
 _HISTORY_DAYS = 90
 _OUTAGE_DAYS = 14
+#: How far ahead a public page announces maintenance
+_MAINTENANCE_DAYS = 14
 
 
 def _public_history(monitor_ids: List[str], db: Session) -> dict:
@@ -157,11 +162,21 @@ def _public_history(monitor_ids: List[str], db: Session) -> dict:
             "days": {
                 target: {
                     "down": item["down"], "warn": item["warn"],
-                    "uptime": round((1 - item["failed"] / item["checks"]) * 100, 2),
+                    "planned": item["planned"],
+                    "uptime": round((1 - item["failed"] / item["checks"]) * 100, 2) if item["checks"] else None,
                 } for target, item in found.items()
             },
             "outage_days": _OUTAGE_DAYS,
-            "outages": [p for p in history.problems(db, since, monitor_ids) if p["status"] == "down"],
+            "outages": [
+                {k: v for k, v in p.items() if k != "cause"}  # the cause is for the team, not for the public
+                for p in history.problems(db, since, monitor_ids) if p["status"] == "down"
+            ],
+            "maintenance": [
+                {"id": w.id, "reason": w.reason, "target_ids": [m for m in monitor_ids if m in w.targets],
+                 "starts_at": w.starts_at.isoformat() + "Z", "ends_at": w.ends_at.isoformat() + "Z"}
+                for w in maintenance.windows(db, now, now + datetime.timedelta(days=_MAINTENANCE_DAYS))
+                if w.targets.intersection(monitor_ids)
+            ],
         }
 
     return history.cached(("public", tuple(monitor_ids)), 60, load)

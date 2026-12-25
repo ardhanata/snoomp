@@ -22,6 +22,7 @@ from app.services.watchdog import Watchdog
 from app.scheduler import start_scheduler, stop_scheduler
 from app.routes import auth, targets, dashboard
 from app.routes import status_pages, settings, notifications, backup, reports, system, hcp, hcp_stream
+from app.routes import incidents, maintenance
 from app import websockets
 from app.coresystem import routes as coresystem_routes, service as coresystem_service
 
@@ -143,6 +144,8 @@ app.include_router(dashboard.router)
 app.include_router(status_pages.router)
 app.include_router(settings.router)
 app.include_router(notifications.router)
+app.include_router(incidents.router)
+app.include_router(maintenance.router)
 app.include_router(backup.router)
 app.include_router(reports.router)
 app.include_router(websockets.router)

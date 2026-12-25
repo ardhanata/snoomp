@@ -405,7 +405,7 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
     visual quota saturation gauge, quota threshold watchlist (>85%),
     and the complete tenant directory.
     """
-    now = datetime.datetime.now()
+    now = datetime.datetime.utcnow() + datetime.timedelta(hours=7)  # Jakarta
     timestamp_str = now.strftime("%d %b %Y, %H:%M:%S")
 
     cluster = cluster_data.get("cluster", {})
@@ -584,7 +584,7 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
     remaining free capacity, top storage buckets, and a comprehensive breakdown
     of all S3 namespaces with inline progress bars.
     """
-    now = datetime.datetime.now()
+    now = datetime.datetime.utcnow() + datetime.timedelta(hours=7)  # Jakarta
     timestamp_str = now.strftime("%d %b %Y, %H:%M:%S")
 
     tenant_info = tenant_data.get("tenant", {})

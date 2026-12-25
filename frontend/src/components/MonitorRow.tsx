@@ -63,7 +63,7 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
           </div>
         )}
         <div
-          className={`status-dot ${m.status || 'off'}`}
+          className={`status-dot ${m.enabled === false ? 'off' : m.status || 'off'}`}
           style={{ width: '8px', height: '8px', borderRadius: '50%', flexShrink: 0 }}
         />
         <span

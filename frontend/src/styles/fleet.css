@@ -6,10 +6,12 @@
 .strip-down { fill: var(--down); }
 .strip-warn { fill: var(--warn); }
 .strip-none { fill: var(--field); }
+.strip-planned { fill: var(--c1); opacity: 0.72; }
 .tone-up { color: var(--up); }
 .tone-down { color: var(--down); }
 .tone-warn { color: var(--warn); }
 .tone-muted { color: var(--muted); }
+.tone-work { color: var(--c1); }
 
 .strip-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; list-style: none; font-size: 12px; color: var(--muted); }
 .strip-legend li { display: inline-flex; align-items: center; gap: 8px; }
@@ -19,6 +21,7 @@
 .strip-legend .key-down { background: linear-gradient(to top, var(--down) 66%, rgba(var(--up-rgb), 0.28) 66%); }
 .strip-legend .key-warn { background: linear-gradient(to top, var(--warn) 34%, rgba(var(--up-rgb), 0.28) 34%); }
 .strip-legend .key-none { background: linear-gradient(to top, var(--field) 2px, transparent 2px); }
+.strip-legend .key-planned { height: 8px; background: var(--c1); opacity: 0.72; }
 .strip-legend .key-line { height: 2px; background: var(--c1); }
 .strip-legend .key-band { background: var(--c1); opacity: 0.24; }
 .strip-legend .key-limit { width: 2px; background: var(--text); }
@@ -28,6 +31,7 @@
 .fill-warning { background: var(--warn); }
 .fill-slow { background: repeating-linear-gradient(135deg, var(--warn) 0 4px, var(--panel) 4px 6px); }
 .fill-up { background: rgba(var(--up-rgb), 0.72); }
+.fill-maintenance { background: var(--c1); opacity: 0.72; }
 .fill-paused { background: var(--field); }
 
 .chart-tip {

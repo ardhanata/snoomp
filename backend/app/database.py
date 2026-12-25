@@ -180,6 +180,24 @@ def _ensure_hcp_log_columns():
         db.close()
 
 
+def _ensure_incident_columns():
+    """Cause, note and owner of a problem, and the checks per hour that were in planned maintenance."""
+    if engine.dialect.name != "postgresql":
+        return
+    db = SessionLocal()
+    try:
+        for column, kind in (("cause", "VARCHAR"), ("note", "VARCHAR"), ("owner", "VARCHAR"),
+                             ("updated_by", "VARCHAR"), ("updated_at", "TIMESTAMP")):
+            db.execute(text(f"ALTER TABLE incidents ADD COLUMN IF NOT EXISTS {column} {kind}"))
+        db.execute(text("ALTER TABLE heartbeat_hours ADD COLUMN IF NOT EXISTS planned INTEGER NOT NULL DEFAULT 0"))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.error("Incident columns could not be added: %s", e)
+    finally:
+        db.close()
+
+
 def _close_replaced_incidents():
     """
     Give an end to problems that never got one: those replaced by a later problem of the same
@@ -218,6 +236,7 @@ def init_db():
     from app.models.incident import Incident
     from app.models.heartbeat_hour import HeartbeatHour  # noqa: F401
     from app.models.certificate import CertificateWarning  # noqa: F401
+    from app.models.maintenance import Maintenance, MaintenanceTarget  # noqa: F401
     from app.models.setting import Setting
     from app.models.notification import Notification
     from app.models.hcp import HcpTenant
@@ -236,6 +255,7 @@ def init_db():
     _ensure_hcp_columns()
     _ensure_hcp_log_columns()
     _repair_push_statuses()
+    _ensure_incident_columns()
     _close_replaced_incidents()
     _migrate_lowercase_tags()
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle, Warning, XCircle } from '@phosphor-icons/react';
+import { CheckCircle, Warning, Wrench, XCircle } from '@phosphor-icons/react';
 import '../styles/fleet.css';
 import '../styles/status.css';
 import { HistoryStrip, StripLegend } from './HistoryStrip';
@@ -8,7 +8,7 @@ import { SnoompLogo, SnoompLoader } from './SnoompLogo';
 import { plural } from '../utils/plural';
 import { systemOf } from '../utils/tags';
 import { percent } from '../utils/percent';
-import { formatDate, formatDuration, formatTime, formatTimeWithSeconds } from '../utils/time';
+import { formatDate, formatDuration, formatMoment, formatTime, formatTimeWithSeconds } from '../utils/time';
 
 const API_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
 const REFRESH_MS = 30_000;
@@ -16,18 +16,19 @@ const DAY_MS = 86_400_000;
 /** A new page starts with this many days, also if most of them have no data yet. */
 const MIN_DAYS = 30;
 
-type State = 'down' | 'degraded' | 'up' | 'unknown';
-const LABEL: Record<State, string> = { down: 'Down', degraded: 'Degraded', up: 'Operational', unknown: 'No data' };
+type State = 'down' | 'degraded' | 'up' | 'maintenance' | 'unknown';
+const LABEL: Record<State, string> = { down: 'Down', degraded: 'Degraded', up: 'Operational', maintenance: 'Maintenance', unknown: 'No data' };
 const stateOf = (status: string): State => (
-  status === 'up' || status === 'down' ? status : ['warning', 'degraded', 'critical'].includes(status) ? 'degraded' : 'unknown'
+  status === 'up' || status === 'down' || status === 'maintenance' ? status : ['warning', 'degraded', 'critical'].includes(status) ? 'degraded' : 'unknown'
 );
 
 interface Service { id: string; name: string; tags: string[]; status: string }
 interface Outage { target_id: string; started_at: string; ended_at: string | null }
+interface Work { id: number; reason: string; target_ids: string[]; starts_at: string; ends_at: string }
 interface StatusData {
   page: { name: string; description?: string; logo_url?: string };
   monitors: Service[];
-  history: { start: string; days: Record<string, History & { uptime: number }>; outage_days: number; outages: Outage[] };
+  history: { start: string; days: Record<string, History & { uptime: number | null }>; outage_days: number; outages: Outage[]; maintenance: Work[] };
 }
 
 /** Reads a public address again every 30 seconds. `missing` means that the page does not exist. */
@@ -59,6 +60,7 @@ function usePublic<T>(path: string) {
 const StateIcon = ({ state, size = 20 }: { state: State; size?: number }) => (
   state === 'down' ? <XCircle size={size} weight="fill" className="tone-down" aria-hidden="true" />
     : state === 'up' ? <CheckCircle size={size} weight="fill" className="tone-up" aria-hidden="true" />
+      : state === 'maintenance' ? <Wrench size={size} weight="fill" className="tone-work" aria-hidden="true" />
       : <Warning size={size} weight="fill" className={state === 'degraded' ? 'tone-warn' : 'tone-muted'} aria-hidden="true" />
 );
 
@@ -83,11 +85,11 @@ const Message = ({ problem }: { problem: 'missing' | 'offline' | null }) => (
 );
 
 /* ── One service ──────────────────────────────────────────────────────── */
-const ServiceRow = ({ service, history, start, skip, count }: { service: Service; history?: History & { uptime: number }; start: number; skip: number; count: number }) => {
+const ServiceRow = ({ service, history, start, skip, count }: { service: Service; history?: History & { uptime: number | null }; start: number; skip: number; count: number }) => {
   const track = useRef<HTMLDivElement>(null);
   const [day, setDay] = useState<number | null>(null);
   const state = stateOf(service.status);
-  const shown = history ? { down: history.down.slice(skip), warn: history.warn.slice(skip) } : undefined;
+  const shown = history ? { down: history.down.slice(skip), warn: history.warn.slice(skip), planned: history.planned?.slice(skip) } : undefined;
   const down = day === null ? null : shown?.down[day] ?? null;
   const move = useCallback((event: React.PointerEvent) => {
     const area = track.current?.getBoundingClientRect();
@@ -98,15 +100,15 @@ const ServiceRow = ({ service, history, start, skip, count }: { service: Service
       <h3>{service.name}</h3>
       <span className="status-state"><StateIcon state={state} size={16} />{LABEL[state]}</span>
       <div className="status-track" ref={track} onPointerMove={move} onPointerLeave={() => setDay(null)}>
-        <HistoryStrip history={shown} count={count} label={history ? `${percent(history.uptime)} available in the last ${count} days` : 'No history'} />
+        <HistoryStrip history={shown} count={count} label={history && history.uptime !== null ? `${percent(history.uptime)} available in the last ${count} days` : 'No history'} />
         {day !== null ? (
           <div className="chart-tip" style={{ left: `clamp(96px, ${((day + 0.5) / count) * 100}%, calc(100% - 96px))`, top: '100%', marginTop: '4px' }}>
             <strong>{formatDate(start + (skip + day) * DAY_MS)}</strong>
-            <span>{down === null ? 'No data' : down > 0 ? `Down ${formatDuration(down * DAY_MS)}` : 'No outage'}</span>
+            <span>{down === null ? (shown?.planned?.[day] ? 'Planned maintenance' : 'No data') : down > 0 ? `Down ${formatDuration(down * DAY_MS)}` : 'No outage'}</span>
           </div>
         ) : null}
       </div>
-      <span className="status-uptime">{history ? percent(history.uptime) : 'n/a'}</span>
+      <span className="status-uptime">{history && history.uptime !== null ? percent(history.uptime) : 'n/a'}</span>
     </li>
   );
 };
@@ -168,10 +170,11 @@ const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
 
   const known = services.map(s => history.days[s.id]).filter(Boolean);
   const total = known[0]?.down.length ?? MIN_DAYS;
-  const firstDay = Math.min(total, ...known.map(h => h.down.findIndex(v => v !== null)).filter(i => i >= 0));
+  const firstDay = Math.min(total, ...known.map(h => h.down.findIndex((v, i) => v !== null || h.planned?.[i])).filter(i => i >= 0));
   const count = Math.max(MIN_DAYS, total - firstDay);
   const skip = Math.max(0, total - count);
-  const mean = known.length ? known.reduce((sum, h) => sum + h.uptime, 0) / known.length : null;
+  const shares = known.map(h => h.uptime).filter((v): v is number => v !== null);
+  const mean = shares.length ? shares.reduce((sum, v) => sum + v, 0) / shares.length : null;
 
   const groups = new Map<string, Service[]>();
   for (const s of services) {
@@ -189,11 +192,23 @@ const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
 
       <section className={`status-now is-${state}`}>
         <h1><StateIcon state={state} size={32} />{sentence}</h1>
-        {(['down', 'degraded'] as State[]).map(wanted => (namesOf(wanted) ? <p key={wanted}>{namesOf(wanted)}</p> : null))}
+        {(['down', 'degraded', 'maintenance'] as State[]).map(wanted => (namesOf(wanted) ? <p key={wanted}>{namesOf(wanted)}</p> : null))}
         <p className="status-updated" role="status">
           {problem === 'offline' ? `The update did not complete. This is the status of ${updated ? formatTime(updated) : 'earlier'}.` : updated ? `Updated ${formatTimeWithSeconds(updated)}. This page updates every 30 seconds.` : null}
         </p>
       </section>
+
+      {history.maintenance.length ? (
+        <section className="status-section">
+          <h2>Planned maintenance</h2>
+          {history.maintenance.map(w => (
+            <div key={w.id} className="status-day">
+              <h3>{formatMoment(w.starts_at)} to {formatMoment(w.ends_at)}</h3>
+              <ul><li><strong>{w.reason}</strong><span>{services.filter(s => w.target_ids.includes(s.id)).map(s => s.name).join(', ')}</span></li></ul>
+            </div>
+          ))}
+        </section>
+      ) : null}
 
       <section className="status-section">
         <div className="status-section-head">

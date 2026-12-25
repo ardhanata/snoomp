@@ -518,10 +518,12 @@ def _run(hcp_id: str, job_id: str) -> None:
 
 def _close_interrupted(db: Session, hcp_id: str) -> None:
     """A job whose thread is gone was cut off by a restart."""
+    # Read before the query: a job that ends in between is still active in the result of the query.
+    running = set(_running)
     for job in db.query(HcpLogIngestJob).filter(
         HcpLogIngestJob.hcp_id == hcp_id, HcpLogIngestJob.status.in_(ACTIVE),
     ):
-        if job.id not in _running:
+        if job.id not in running and job.id not in _running:
             job.status = "failed"
             job.error_message = "Snoomp restarted during this task"
             job.completed_at = datetime.datetime.utcnow()

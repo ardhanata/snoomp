@@ -1,11 +1,12 @@
 import datetime as dt
 from typing import Any, Iterable
 
-from sqlalchemy import case, func, select, union_all
+from sqlalchemy import case, func, not_, select, union_all
 from sqlalchemy.orm import Session
 from app.models.target import Target
 from app.models.heartbeat import Heartbeat
 from app.models.metrics import SystemMetrics
+from app.services import maintenance
 
 _METRIC_TYPES = frozenset({"snmp", "ssh", "db", "mongodb", "redis", "http"})
 
@@ -47,15 +48,20 @@ def recent_heartbeats(db: Session, target_ids: Iterable[str], limit: int = 30) -
 
 
 def uptime_24h(db: Session, target_ids: Iterable[str]) -> dict[str, float]:
-    """Percentage of checks in the last 24 hours that were not down. Monitors without checks are absent."""
+    """
+    Percentage of checks in the last 24 hours that were not down. Checks in planned maintenance do
+    not count, and monitors without checks are absent.
+    """
     cutoff = dt.datetime.utcnow() - dt.timedelta(hours=24)
+    windows = maintenance.windows(db, cutoff)
+    counts = [not_(maintenance.condition(windows, Heartbeat.target_id, Heartbeat.checked_at))] if windows else []
     rows = db.execute(
         select(
             Heartbeat.target_id,
             func.count().label("checks"),
             func.sum(case((Heartbeat.status != "down", 1), else_=0)).label("up"),
         )
-        .where(Heartbeat.target_id.in_(list(target_ids)), Heartbeat.checked_at >= cutoff)
+        .where(Heartbeat.target_id.in_(list(target_ids)), Heartbeat.checked_at >= cutoff, *counts)
         .group_by(Heartbeat.target_id)
     )
     return {row.target_id: round(row.up / row.checks * 100, 2) for row in rows}
@@ -95,6 +101,7 @@ def compile_initial_data(db: Session) -> list:
     targets_list = db.query(Target).all()
     ids = [t.id for t in targets_list]
     recent = recent_heartbeats(db, ids)
+    planned = maintenance.ahead(db)
     uptime = uptime_24h(db, ids)
     metric_rows = _latest_rows(
         db, [t.id for t in targets_list if t.type.lower() in _METRIC_TYPES], SystemMetrics,
@@ -124,6 +131,8 @@ def compile_initial_data(db: Session) -> list:
         item["response_time_ms"] = latest_hb.response_time_ms if latest_hb else 0.0
         item["error"] = latest_hb.error if latest_hb else None
         item["metrics"] = metrics
+        # Current and coming; the page compares the times itself, so it needs no message at the start.
+        item["maintenance"] = planned.get(t.id, [])
         item["uptime_24h"] = uptime.get(t.id, 0.0)
         # Recent 30 heartbeats for sidebar mini bars
         item["recent_heartbeats"] = [{"status": h.status} for h in reversed(beats)]

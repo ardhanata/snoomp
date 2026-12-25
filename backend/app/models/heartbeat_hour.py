@@ -14,9 +14,11 @@ class HeartbeatHour(Base):
 
     target_id = Column(String, primary_key=True)
     hour = Column(DateTime, primary_key=True, index=True)
+    #: Checks that count. Those in planned maintenance are only in `planned`.
     checks = Column(Integer, nullable=False)
     down = Column(Integer, nullable=False)
     #: warning, degraded and critical: the monitor answered, but a limit was crossed
     warn = Column(Integer, nullable=False)
     ms_sum = Column(Float, nullable=False)
     ms_count = Column(Integer, nullable=False)
+    planned = Column(Integer, default=0, server_default="0", nullable=False)

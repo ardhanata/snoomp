@@ -3,11 +3,13 @@ import datetime
 import logging
 from typing import Any, NamedTuple, Optional
 
+from sqlalchemy import not_
 from sqlalchemy.orm import Session
 
 from app.models.heartbeat import Heartbeat
 from app.models.incident import Incident
 from app.models.target import Target
+from app.services import maintenance
 
 logger = logging.getLogger(__name__)
 
@@ -50,12 +52,19 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
     Open or close the incident for the check that was just recorded. Returns what to alert, or None.
 
     Call it after the heartbeat is flushed. A problem counts when `retries` + 1 checks in a row were
-    at least as bad as this one. A recovery counts at once.
+    at least as bad as this one. A recovery counts at once. Checks in planned maintenance open no
+    incident: a monitor that is still down afterwards is a new problem from that moment.
     """
+    now = datetime.datetime.utcnow()
+    # The checks before a problem are at most this old: as many as `retries`, once a day at the slowest.
+    windows = maintenance.windows(db, now - datetime.timedelta(days=30), now, target.id)
+    if status != "up" and maintenance.covers(windows, target.id, now):
+        return None
+    beats = db.query(Heartbeat.status, Heartbeat.checked_at).filter(Heartbeat.target_id == target.id)
+    if windows:
+        beats = beats.filter(not_(maintenance.condition(windows, Heartbeat.target_id, Heartbeat.checked_at)))
     beats = (
-        db.query(Heartbeat.status, Heartbeat.checked_at)
-        .filter(Heartbeat.target_id == target.id)
-        .order_by(Heartbeat.checked_at.desc(), Heartbeat.id.desc())
+        beats.order_by(Heartbeat.checked_at.desc(), Heartbeat.id.desc())
         .limit(retries + 1)
         .all()
     )
@@ -68,7 +77,6 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
     if status == known:
         return None
 
-    now = datetime.datetime.utcnow()
     if status == "up":
         opened = (
             db.query(Incident)

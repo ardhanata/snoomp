@@ -2,6 +2,11 @@ import datetime
 from sqlalchemy import Column, String, DateTime, Integer
 from app.database import Base
 
+#: What people can choose as the cause of a problem
+CAUSES = ("Network", "Server", "Storage", "Database", "Application", "Power", "Change or release", "External service",
+          "False alarm", "Other")
+
+
 class Incident(Base):
     __tablename__ = "incidents"
 
@@ -11,6 +16,12 @@ class Incident(Base):
     to_status = Column(String, nullable=False)
     started_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     resolved_at = Column(DateTime, nullable=True)
+    cause = Column(String, nullable=True)
+    note = Column(String, nullable=True)
+    #: Username of the person who works on it
+    owner = Column(String, nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime, nullable=True)
 
     def to_dict(self):
         return {

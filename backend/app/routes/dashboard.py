@@ -16,7 +16,7 @@ from app.models.metrics import SystemMetrics
 from app.models.incident import Incident
 from app.auth.security import require_viewer, require_editor
 from app.services import thresholds as threshold_service
-from app.services import executive, hcp_sync, history, incidents, watchdog
+from app.services import executive, hcp_sync, history, incidents, maintenance, watchdog
 from app.services.dashboard import latest_resources, recent_heartbeats
 from app.services.push import PUSH_RECEIVED_MSG, read_metric
 from app.services.settings_store import get_section
@@ -42,9 +42,13 @@ def get_stats(db: Session = Depends(get_db)):
     warning_count = 0
     critical_count = 0
     
+    now = datetime.datetime.utcnow()
+    planned = maintenance.windows(db, now, now)
+    in_maintenance = {t.id for t in targets if t.enabled and maintenance.covers(planned, t.id, now)}
+
     latest = recent_heartbeats(db, [t.id for t in targets if t.enabled], limit=1)
     for t in targets:
-        if not t.enabled:
+        if not t.enabled or t.id in in_maintenance:
             continue
 
         if t.id in latest:
@@ -69,7 +73,8 @@ def get_stats(db: Session = Depends(get_db)):
             "up": up_count,
             "down": down_count,
             "warning": warning_count,
-            "critical": critical_count
+            "critical": critical_count,
+            "maintenance": len(in_maintenance),
         },
         "monitoring": watchdog.status(db).to_dict(),
     }
@@ -80,7 +85,6 @@ _MAX_HEARTBEAT_ROWS = 5000
 # points the browser pays far more than the extra detail is worth. A 24h window
 # at a 10s check interval is 8,640 rows.
 _MAX_METRIC_POINTS = 500
-_MAX_INCIDENTS = 500
 
 
 @router.get("/targets/{target_id}/heartbeats", dependencies=[Depends(require_viewer)])
@@ -197,7 +201,8 @@ def get_sla_trend(months: int = 6, db: Session = Depends(get_db)):
             "covered_months": sum(1 for b in buckets if b["checks"] > 0),
             "last_30_days": {
                 "availability": None if current is None else round(current, 3),
-                "monitors": {t: round(history.availability({t: item}), 3) for t, item in recent.items()},
+                "monitors": {
+                    t: round(history.availability({t: item}), 3) for t, item in recent.items() if item["checks"]},
             },
             "mttr": _fleet_mttr(db, now - datetime.timedelta(days=30)),
             "hcp": hcp_sync.overview(db, now),
@@ -214,15 +219,16 @@ def _fleet_mttr(db: Session, since: datetime.datetime) -> Dict[str, Any]:
     caller must render that as "no data", not as zero. A dashboard claiming
     0-minute recovery is worse than one admitting it doesn't know yet.
     """
-    resolved = (
-        db.query(Incident.started_at, Incident.resolved_at)
+    planned = maintenance.windows(db, since)
+    resolved = [r for r in (
+        db.query(Incident.target_id, Incident.started_at, Incident.resolved_at)
         .filter(
             Incident.resolved_at.isnot(None),
             Incident.started_at >= since,
             Incident.to_status == "down",
         )
         .all()
-    )
+    ) if not maintenance.covers(planned, r.target_id, r.started_at)]
     if not resolved:
         return {"minutes": None, "sample_size": 0}
 
@@ -292,8 +298,18 @@ def get_target_report(target_id: str, hours: int = 168, db: Session = Depends(ge
     outages: List[Dict[str, Any]] = []
     current: Optional[Dict[str, Any]] = None
     prev_down = False
+    windows = maintenance.windows(db, window_start, now, target_id)
+    planned_checks = 0
 
     for checked_at, status, response_ms, error in rows:
+        if windows and maintenance.covers(windows, target_id, checked_at):
+            planned_checks += 1
+            if current is not None:
+                current["ended"] = checked_at
+                outages.append(current)
+                current = None
+            prev_down = False
+            continue
         is_down = (status or "").lower() in _DOWN_STATUSES
 
         if is_down:
@@ -322,7 +338,7 @@ def get_target_report(target_id: str, hours: int = 168, db: Session = Depends(ge
     if current is not None:
         outages.append(current)
 
-    total = len(rows)
+    total = len(rows) - planned_checks
     uptime_pct = ((total - down_checks) / total * 100) if total else 100.0
     total_downtime_sec = down_checks * interval_sec
 
@@ -346,6 +362,7 @@ def get_target_report(target_id: str, hours: int = 168, db: Session = Depends(ge
         "target_id": target_id,
         "range_hours": hours,
         "total_checks": total,
+        "maintenance_checks": planned_checks,
         "uptime_pct": round(uptime_pct, 4),
         "downtime_pct": round(100 - uptime_pct, 4),
         "total_downtime_sec": total_downtime_sec,
@@ -411,27 +428,6 @@ def get_executive(period: str = "30d", db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return history.cached(("executive", period), 45, lambda: executive.summary(db, period))
 
-
-@router.get("/incidents", dependencies=[Depends(require_viewer)])
-def get_recent_incidents(limit: int = 20, db: Session = Depends(get_db)):
-    """Returns the most recent incidents and outages."""
-    incidents = (
-        db.query(Incident)
-        .order_by(Incident.started_at.desc())
-        .limit(max(1, min(limit, _MAX_INCIDENTS)))
-        .all()
-    )
-    
-    # Map target names to incidents
-    ids = {inc.target_id for inc in incidents}
-    names = dict(db.query(Target.id, Target.name).filter(Target.id.in_(ids)).all())
-    result = []
-    for inc in incidents:
-        item = inc.to_dict()
-        item["target_name"] = names.get(inc.target_id, "Unknown Target")
-        result.append(item)
-        
-    return result
 
 # F9: Payload allowlist and size cap for push endpoint
 _PUSH_ALLOWED_KEYS = frozenset({

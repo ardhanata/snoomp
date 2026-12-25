@@ -46,6 +46,8 @@ from reportlab.platypus import (
 from app.models.target import system_of
 from app.reports.brand import Logo
 
+WIB = datetime.timedelta(hours=7)
+
 # Color palette constants
 INK = colors.HexColor("#111418")
 MUTED = colors.HexColor("#57606a")
@@ -134,11 +136,16 @@ def fmt_num(v: Optional[float], suffix: str = "", dp: int = 0) -> str:
     return f"{v:,.{dp}f}{suffix}"
 
 
+def _now() -> datetime.datetime:
+    return datetime.datetime.utcnow() + WIB
+
+
 def _parse(ts: Optional[str]) -> Optional[datetime.datetime]:
+    """A UTC time of the API as the time in Jakarta, which all reports show."""
     if not ts:
         return None
     try:
-        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).replace(tzinfo=None)
+        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).replace(tzinfo=None) + WIB
     except ValueError:
         return None
 
@@ -750,7 +757,7 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
         f"{getattr(target, 'host', '')}"
         f"{':' + str(target.port) if getattr(target, 'port', None) else ''}"
         f" · {str(getattr(target, 'type', '')).upper()}",
-        [f"{period.title()}", f"Generated {datetime.datetime.now():%d %b %Y, %H:%M}"],
+        [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
     )
 
     story += [VerdictBand(uptime, sla_target, period, CONTENT_W), Spacer(1, 12)]
@@ -775,7 +782,9 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
             Spacer(1, 4),
             Paragraph(
                 "Each stripe is one interval, coloured by its availability. "
-                "Pale stripes are intervals with no recorded checks.",
+                "Pale stripes have no checks that count: no data, or planned maintenance."
+                + (f" {report['maintenance_checks']} checks in planned maintenance do not count."
+                   if report.get("maintenance_checks") else ""),
                 S_SMALL),
             Spacer(1, 12),
         ]
@@ -841,7 +850,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         "Metric Utilization Report",
         target_name,
         host_label,
-        [f"{period.title()}", f"Generated {datetime.datetime.now():%d %b %Y, %H:%M}"],
+        [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
     )
 
     if not has_metrics:
@@ -1124,7 +1133,7 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
     story: List = []
     story += _masthead(
         "Fleet Report", "System Health", scope,
-        [f"{len(mons)} monitors", f"Generated {datetime.datetime.now():%d %b %Y, %H:%M}"],
+        [f"{len(mons)} monitors", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
     )
 
     if avg_uptime is not None:
@@ -1141,10 +1150,10 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
     story += _section("Fleet composition")
     story += [
         DistBar([(up, GREEN, "Up"), (warn, AMBER, "Above a limit"),
-                 (down, RED, "Down"), (off, OFF, "Paused")], CONTENT_W),
+                 (down, RED, "Down"), (off, OFF, "Paused or in maintenance")], CONTENT_W),
         Spacer(1, 3),
         Paragraph(
-            f"Up {up} · Above a limit {warn} · Down {down} · Paused {off}", S_SMALL),
+            f"Up {up} · Above a limit {warn} · Down {down} · Paused or in maintenance {off}", S_SMALL),
         Spacer(1, 12),
     ]
 
@@ -1208,15 +1217,17 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
                 _cell(f"{escape((inc.get('from_status') or '?').upper())} → "
                       f"<font color='#{col.hexval()[2:]}'>{escape((inc.get('to_status') or '?').upper())}</font>", 7.5, markup=True),
                 _cell(ts.strftime("%d %b %Y, %H:%M:%S") if ts else "—", 7.5, MUTED),
+                _cell(inc.get("cause") or "—", 7.5, MUTED),
             ])
-        story += [_table(["Monitor", "Transition", "When"], rows,
-                         [CONTENT_W * 0.38, CONTENT_W * 0.30, CONTENT_W * 0.32])]
+        story += [_table(["Monitor", "Transition", "When", "Cause"], rows,
+                         [CONTENT_W * 0.34, CONTENT_W * 0.24, CONTENT_W * 0.24, CONTENT_W * 0.18])]
 
     return _render(story, "Fleet Report", "System Health")
 
 
 def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[Dict[str, Any]],
-                           sla_target: float = 99.9, period: str = "the last 30 days") -> bytes:
+                           sla_target: float = 99.9, period: str = "the last 30 days",
+                           outages: Optional[Dict[str, Any]] = None) -> bytes:
     mons = monitors or []
     up, warn, down, off = _status_counts(mons)
     active = [m for m in mons if m.get("enabled") is not False]
@@ -1237,7 +1248,7 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
         f"{len(mons)} monitored endpoints across {len(domains)} systems",
         [
             f"{(sla_trend or {}).get('covered_months', 0)} of {(sla_trend or {}).get('months', 6)} months recorded",
-            f"Generated {datetime.datetime.now():%d %b %Y, %H:%M}",
+            f"Generated {_now():%d %b %Y, %H:%M} WIB",
         ],
     )
 
@@ -1258,9 +1269,9 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
     story += _section("Fleet composition")
     story += [
         DistBar([(up, GREEN, "Operational"), (warn, AMBER, "Above a limit"),
-                 (down, RED, "Down"), (off, OFF, "Paused")], CONTENT_W),
+                 (down, RED, "Down"), (off, OFF, "Paused or in maintenance")], CONTENT_W),
         Spacer(1, 3),
-        Paragraph(f"Operational {up} · Above a limit {warn} · Down {down} · Paused {off}", S_SMALL),
+        Paragraph(f"Operational {up} · Above a limit {warn} · Down {down} · Paused or in maintenance {off}", S_SMALL),
         Spacer(1, 12),
     ]
 
@@ -1304,5 +1315,16 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
     story += [_table(["System", "Down now", "Monitors", "Availability"], rows,
                      [CONTENT_W * 0.40, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.24],
                      {1: "RIGHT", 2: "RIGHT", 3: "RIGHT"})]
+
+    longest = (outages or {}).get("longest") or []
+    if longest:
+        heading = _section("Longest outages", f"{len(longest)} of {outages['count']}, {period}")
+        story += [Spacer(1, 12), KeepTogether(heading + [_table(["Monitor", "Began", "Duration", "Cause"], [[
+            _cell(o["name"], bold=True),
+            _cell(_parse(o["started_at"]).strftime("%d %b %Y, %H:%M"), 7.5, MUTED),
+            _cell(fmt_duration(o["minutes"] * 60) + (" (open)" if o["open"] else "")),
+            _cell(o.get("cause") or "Not recorded", 7.5, MUTED),
+        ] for o in longest], [CONTENT_W * 0.38, CONTENT_W * 0.24, CONTENT_W * 0.18, CONTENT_W * 0.20])])]
+    story += [Spacer(1, 8), Paragraph("Planned maintenance does not count in these figures.", S_SMALL)]
 
     return _render(story, "Executive Summary", "Service Availability")

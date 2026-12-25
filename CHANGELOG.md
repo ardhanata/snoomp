@@ -8,11 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Planned maintenance:** checks in this time do not count for the availability on any page or report, and problems send no alerts. A monitor that is still down afterwards is a new problem with its own alert. Maintenance must be entered before it starts; only an administrator can add it later (up to 7 days), with a reason that Snoomp records. Public status pages announce it 14 days ahead.
+- **Incidents page:** every problem with its length, cause, note and owner. One action can give the same cause to all problems that began at the same time. The Cockpit, Executive summary, monitor pages and PDF reports show the cause and lead to this page.
 - **Daily database backup:** a new `backup` container writes a full backup at 01:00 WIB to `data/backups` and keeps the newest 7 (`SNOOMP_BACKUP_DIR`, `SNOOMP_BACKUP_KEEP`). It stops before the disk is full. Preferences, Backup & Restore shows the last one, and Snoomp sends a warning at 06:00 WIB when a day is missing.
 - **Certificates:** one message a day at 08:00 WIB names the HTTPS monitors whose certificate expires in 30 days or less, and again at 7 days. Monitors that ignore certificate errors are not included.
 - **HTTP monitors:** the request timeout is a field in the form.
 
 ### Fixed
+- **PDF reports** showed all times in UTC without saying so. They now show WIB.
+- **HCP access logs:** a read that ended while the page asked for its state could be shown as "Snoomp restarted during this task".
+- **A monitor in state Critical** showed "Off" on its own page.
 - **`scripts/restore.sh`** reported success also when the restore failed, and skipped the steps that TimescaleDB needs. It now restores into a new database and changes to it only when it is complete. The previous database stays as `<name>_old`. CI restores a backup in each run.
 - **New monitor defaults** (interval, timeout, type, environment tag) were saved but never used.
 - **Problems without an end:** a warning that became an outage stayed open in the database, and so did a problem of a monitor that was paused or deleted. Old records are corrected at the first start.

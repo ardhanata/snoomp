@@ -19,7 +19,7 @@ interface Figures {
   warn: (number | null)[];
   ms: (number | null)[];
 }
-interface Outage { target_id: string; name: string; system: string; started_at: string; open: boolean; minutes: number }
+interface Outage { target_id: string; name: string; system: string; started_at: string; open: boolean; minutes: number; cause: string | null }
 interface Summary {
   period: string;
   label: string;
@@ -42,6 +42,7 @@ interface ExecutiveDashboardProps {
   onOpenSystem: (tag: string) => void;
   onOpenMonitor: (monitor: any) => void;
   onOpenHcp: (endpointId: string) => void;
+  onOpenIncidents: () => void;
   onDownload: (period: string) => void;
   downloading: boolean;
 }
@@ -173,7 +174,7 @@ const Trends = ({ data }: { data: Summary }) => {
 };
 
 /* ── The page ─────────────────────────────────────────────────────────── */
-const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token, apiUrl, onOpenSystem, onOpenMonitor, onOpenHcp, onDownload, downloading }) => {
+const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token, apiUrl, onOpenSystem, onOpenMonitor, onOpenHcp, onOpenIncidents, onDownload, downloading }) => {
   const asked = useUrlParam('execPeriod', '30d');
   const period = PERIODS.some(p => p[0] === asked) ? asked : '30d';
   const [data, setData] = useState<Summary | null>(null);
@@ -236,6 +237,8 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token
     ...systems.filter(s => s.tone === 'critical' || s.tone === 'warning').map(s => ({ name: s.name, tone: s.tone, label: labelOf(s.live) })),
     ...(hcpProblems.length ? [{ name: 'HCP storage', tone: hcpTone, label: TONE_LABEL[hcpTone] }] : []),
   ].sort((a, b) => (a.tone === b.tone ? 0 : a.tone === 'critical' ? -1 : 1));
+  const inWork = active.filter(m => m.status === 'maintenance').length;
+  const watched = active.length - inWork;
   const down = active.filter(m => m.status === 'down').length;
   const judged = systems.filter(s => s.availability !== null);
   const met = judged.filter(s => (s.availability as number) >= data.sla).length;
@@ -248,7 +251,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token
       <section className="exec-verdict" aria-label="Status now">
         <span className="exec-lead">Status now</span>
         {hit.length ? <span className="exec-tags">{hit.slice(0, 6).map(h => <Tag key={h.name} tone={h.tone}>{h.name}: {h.label}</Tag>)}</span> : <strong className="exec-word">All systems normal</strong>}
-        <span className="exec-count">{active.length - down} of {plural(active.length, 'monitor')} up</span>
+        <span className="exec-count">{watched - down} of {plural(watched, 'monitor')} up{inWork ? `, ${inWork} in maintenance` : ''}</span>
         {judged.length ? <span className="exec-result"><strong>{met} of {plural(judged.length, 'system')}</strong> {met === 1 ? 'meets' : 'meet'} the SLA of {data.sla}%</span> : null}
       </section>
 
@@ -265,7 +268,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token
 
       <div className="fleet-columns">
         <section className="fleet-panel">
-          <h2>Longest outages</h2>
+          <div className="fleet-panel-head"><h2>Longest outages</h2><button type="button" className="link-button" onClick={onOpenIncidents}>All incidents</button></div>
           {data.outages.longest.length ? (
             <ul className="fleet-list">
               {data.outages.longest.map(o => {
@@ -273,7 +276,7 @@ const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({ monitors, token
                 return (
                   <li key={`${o.target_id}${o.started_at}`}>
                     <button type="button" className="exec-row" disabled={!monitor} onClick={() => onOpenMonitor(monitor)}>
-                      <span className="fleet-name">{o.name}<small>{o.system ? `${o.system}, ` : ''}{formatMoment(o.started_at)}</small></span>
+                      <span className="fleet-name">{o.name}<small>{o.system ? `${o.system}, ` : ''}{formatMoment(o.started_at)}, {o.cause ?? 'no cause recorded'}</small></span>
                       <span className="fleet-number">{o.open ? <Tag tone="critical">Down now</Tag> : null}{minutes(o.minutes)}</span>
                     </button>
                   </li>

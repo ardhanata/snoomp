@@ -14,7 +14,8 @@ from app.models.metrics import SystemMetrics
 from app.models.status_page import StatusPage
 from app.models.target import Target
 from app.routes import status_pages
-from app.routes.dashboard import get_recent_incidents, get_stats
+from app.routes.incidents import list_incidents
+from app.routes.dashboard import get_stats
 from app.services import dashboard
 
 NOW = datetime.datetime.utcnow()
@@ -71,7 +72,7 @@ def test_query_count_does_not_grow_with_monitors(db):
         db.queries.clear()
         dashboard.compile_initial_data(db)
         get_stats(db)
-        get_recent_incidents(20, db)
+        list_incidents(db=db)
         return len(db.queries)
 
     for n in range(3):
@@ -104,9 +105,8 @@ def test_stats_and_incident_names(db):
     db.add_all([Heartbeat(target_id="a", status="down", checked_at=_ago(9)), Heartbeat(target_id="a", status="up", checked_at=_ago(1)),
                 Incident(target_id="a", from_status="up", to_status="down"), Incident(target_id="gone", from_status="up", to_status="down")])
     db.commit()
-    assert get_stats(db)["status_summary"] == {"up": 1, "down": 1, "warning": 0, "critical": 0}
-    assert {i["target_name"] for i in get_recent_incidents(20, db)} == {"A", "Unknown Target"}
-    assert len(get_recent_incidents(-5, db)) == 1
+    assert get_stats(db)["status_summary"] == {"up": 1, "down": 1, "warning": 0, "critical": 0, "maintenance": 0}
+    assert {i["name"] for i in list_incidents(db=db)["items"]} == {"A", "Deleted monitor"}
 
 
 def test_public_page_is_cached_but_never_after_it_becomes_private(db):

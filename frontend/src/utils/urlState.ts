@@ -35,5 +35,8 @@ export function setUrlParams(changes: Record<string, string | null>, replace = f
   window.dispatchEvent(new Event(CHANGED));
 }
 
+/** Parameters that only mean something on the Incidents page. */
+export const INCIDENT_PARAMS = ['incTab', 'incPeriod', 'incKind', 'incState', 'incCause', 'incMonitor', 'incSearch', 'incPlan'];
+
 /** Parameters that only mean something on the HCP page. */
 export const HCP_PARAMS = ['hcp', 'hcpMode', 'hcpList', 'hcpTenant', 'hcpTab', 'hcpHours'];

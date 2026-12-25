@@ -87,7 +87,8 @@ def test_both_sources_give_the_same_slots(db, from_heartbeats):
     db.commit()
     history.update_hours(db, NOW)
     found = history.buckets(db, start, 3 * 3600, 2, from_heartbeats=from_heartbeats)
-    assert found == {"a": {"down": [0.5, 0.0], "warn": [0.0, 1.0], "ms": [10.0, 20.0], "checks": 3, "failed": 1}}
+    assert found == {"a": {"down": [0.5, 0.0], "warn": [0.0, 1.0], "ms": [10.0, 20.0],
+                             "planned": [False, False], "checks": 3, "failed": 1}}
     assert history.buckets(db, start, 3 * 3600, 2, ["b"], from_heartbeats) == {}
 
 
