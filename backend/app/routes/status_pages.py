@@ -1,10 +1,12 @@
 import datetime
+import re
+import threading
 import time
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from app.database import get_db
 from app.models.status_page import StatusPage
@@ -16,6 +18,9 @@ from app.services.dashboard import recent_heartbeats, uptime_24h
 router = APIRouter(prefix="/api/status-pages", tags=["Status Pages"])
 
 
+_SLUG_RE = re.compile(r"\A[a-z0-9][a-z0-9-]{0,63}\Z")
+
+
 class StatusPageCreate(BaseModel):
     name: str
     slug: str
@@ -24,6 +29,24 @@ class StatusPageCreate(BaseModel):
     is_public: bool = True
     logo_url: Optional[str] = None
     custom_css: Optional[str] = None
+
+    @field_validator("slug")
+    @classmethod
+    def validate_slug(cls, v: str) -> str:
+        if v == "public" or not _SLUG_RE.match(v):
+            raise ValueError("Slug must be 1-64 lowercase alphanumeric characters or hyphens and cannot be 'public'.")
+        return v
+
+    @field_validator("logo_url")
+    @classmethod
+    def validate_logo_url(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or v == "":
+            return v
+        if v.startswith(("https://", "http://")):
+            return v
+        if v.startswith("/") and not v.startswith("//"):
+            return v
+        raise ValueError("logo_url must use https://, http://, or a relative path starting with a single '/'.")
 
 class StatusPageUpdate(StatusPageCreate):
     pass
@@ -82,6 +105,7 @@ def update_status_page(page_id: str, payload: StatusPageUpdate, db: Session = De
 
     db.commit()
     db.refresh(page)
+    _clear_public_cache()
     return page.to_dict()
 
 
@@ -93,6 +117,7 @@ def delete_status_page(page_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Status page not found.")
     db.delete(page)
     db.commit()
+    _clear_public_cache()
     return {"detail": "Deleted."}
 
 
@@ -100,15 +125,27 @@ def delete_status_page(page_id: str, db: Session = Depends(get_db)):
 # Only monitor data is kept: whether the page is public is checked on every request.
 _PUBLIC_CACHE_SECONDS = 15
 _public_cache: dict[tuple, tuple[float, list]] = {}
+_public_cache_lock = threading.Lock()
+
+
+def _clear_public_cache() -> None:
+    with _public_cache_lock:
+        _public_cache.clear()
+
+
+def _monitor_aliases(monitor_ids: List[str]) -> dict[str, str]:
+    return {tid: f"svc-{i}" for i, tid in enumerate(monitor_ids)}
 
 
 def _public_monitors(monitor_ids: List[str], db: Session) -> list:
     now = time.monotonic()
     key = tuple(monitor_ids)
-    cached = _public_cache.get(key)
-    if cached and now - cached[0] < _PUBLIC_CACHE_SECONDS:
-        return cached[1]
+    with _public_cache_lock:
+        cached = _public_cache.get(key)
+        if cached and now - cached[0] < _PUBLIC_CACHE_SECONDS:
+            return cached[1]
 
+    alias = _monitor_aliases(monitor_ids)
     targets = {t.id: t for t in db.query(Target).filter(Target.id.in_(monitor_ids))}
     shown = [targets[mid] for mid in monitor_ids if mid in targets]
     ids = [t.id for t in shown]
@@ -120,12 +157,11 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
     for target in shown:
         beats = recent.get(target.id, [])
         latest = beats[0] if beats else None
+        # Opaque alias and omitted type/host keep internal identifiers and push targets off public pages.
         monitors.append({
-            "id": target.id,
+            "id": alias[target.id],
             "name": target.name,
-            "type": target.type,
             "tags": normalize_tags(target.tags),
-            # F10: host intentionally omitted — internal IPs must not leak to public pages
             "status": "paused" if not target.enabled else "maintenance" if target.id in planned
             else latest.status if latest else "unknown",
             "response_time_ms": latest.response_time_ms if latest else 0,
@@ -136,9 +172,10 @@ def _public_monitors(monitor_ids: List[str], db: Session) -> list:
             ],
         })
 
-    for old in [k for k, (at, _) in list(_public_cache.items()) if now - at >= _PUBLIC_CACHE_SECONDS]:
-        _public_cache.pop(old, None)
-    _public_cache[key] = (now, monitors)
+    with _public_cache_lock:
+        for old in [k for k, (at, _) in list(_public_cache.items()) if now - at >= _PUBLIC_CACHE_SECONDS]:
+            _public_cache.pop(old, None)
+        _public_cache[key] = (now, monitors)
     return monitors
 
 
@@ -152,6 +189,7 @@ _MAINTENANCE_DAYS = 14
 def _public_history(monitor_ids: List[str], db: Session) -> dict:
     """Availability per day and the outages. Only outages: a full disk is not news for the public."""
     def load() -> dict:
+        alias = _monitor_aliases(monitor_ids)
         now = datetime.datetime.utcnow()
         today = (now + history.WIB).replace(hour=0, minute=0, second=0, microsecond=0) - history.WIB
         start = today - datetime.timedelta(days=_HISTORY_DAYS - 1)
@@ -160,20 +198,26 @@ def _public_history(monitor_ids: List[str], db: Session) -> dict:
         return {
             "start": start.isoformat() + "Z",
             "days": {
-                target: {
+                alias[target]: {
                     "down": item["down"], "warn": item["warn"],
                     "planned": item["planned"],
                     "uptime": round((1 - item["failed"] / item["checks"]) * 100, 2) if item["checks"] else None,
-                } for target, item in found.items()
+                } for target, item in found.items() if target in alias
             },
             "outage_days": _OUTAGE_DAYS,
             "outages": [
-                {k: v for k, v in p.items() if k != "cause"}  # the cause is for the team, not for the public
-                for p in history.problems(db, since, monitor_ids) if p["status"] == "down"
+                {**{k: v for k, v in p.items() if k != "cause"}, "target_id": alias[p["target_id"]]}
+                for p in history.problems(db, since, monitor_ids)
+                if p["status"] == "down" and p.get("target_id") in alias
             ],
             "maintenance": [
-                {"id": w.id, "reason": w.reason, "target_ids": [m for m in monitor_ids if m in w.targets],
-                 "starts_at": w.starts_at.isoformat() + "Z", "ends_at": w.ends_at.isoformat() + "Z"}
+                {
+                    "id": w.id,
+                    "reason": w.reason,
+                    "target_ids": [alias[m] for m in monitor_ids if m in w.targets and m in alias],
+                    "starts_at": w.starts_at.isoformat() + "Z",
+                    "ends_at": w.ends_at.isoformat() + "Z",
+                }
                 for w in maintenance.windows(db, now, now + datetime.timedelta(days=_MAINTENANCE_DAYS))
                 if w.targets.intersection(monitor_ids)
             ],
@@ -211,7 +255,7 @@ def get_public_status_page(slug: str, db: Session = Depends(get_db)):
     monitors_data = _public_monitors(page.monitor_ids or [], db)
 
     return {
-        "page": page.to_dict(),
+        "page": page.to_public_dict(),
         "monitors": monitors_data,
         "history": _public_history(page.monitor_ids or [], db),
         "generated_at": datetime.datetime.utcnow().isoformat() + "Z",

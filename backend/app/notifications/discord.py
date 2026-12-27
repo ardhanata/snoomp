@@ -73,6 +73,8 @@ _TITLE_TAG = {
 MAX_EMBEDS_PER_MESSAGE = 10
 MAX_FIELD_VALUE = 1024
 MAX_DESCRIPTION = 4096
+MAX_ERROR_CHARS = 500
+MAX_TOTAL_EMBED_CHARS = 5800
 
 # Pacing: stay under ~5 requests / 2s per webhook with headroom.
 MAX_REQUESTS_PER_FLUSH = 4
@@ -260,8 +262,18 @@ class DiscordAlert:
         if self.url:
             embed["url"] = self.url
         if self.error:
-            embed["description"] = _clip(f"```{self.error}```", MAX_DESCRIPTION)
+            clean_error = _clip(str(self.error).replace("`", "'"), MAX_ERROR_CHARS)
+            embed["description"] = _clip(f"```{clean_error}```", MAX_DESCRIPTION)
         return embed
+
+
+def _embed_chars(embed: dict[str, Any]) -> int:
+    total = len(embed.get("title") or "") + len(embed.get("description") or "")
+    total += len((embed.get("footer") or {}).get("text") or "")
+    total += len((embed.get("author") or {}).get("name") or "")
+    for item in embed.get("fields") or ():
+        total += len(item.get("name") or "") + len(item.get("value") or "")
+    return total
 
 
 def _clip(text: str, limit: int) -> str:
@@ -287,28 +299,51 @@ def build_message(alerts: list[DiscordAlert]) -> dict[str, Any]:
     mention is emitted once per message regardless of how many alerts it
     carries — 40 pings for one partition is how an alert channel gets muted.
     """
-    embeds = [a.to_embed() for a in alerts[:MAX_EMBEDS_PER_MESSAGE]]
+    embeds: list[dict[str, Any]] = []
+    included: list[DiscordAlert] = []
+    total_chars = 0
+    for alert in alerts[:MAX_EMBEDS_PER_MESSAGE]:
+        embed = alert.to_embed()
+        size = _embed_chars(embed)
+        if embeds and total_chars + size > MAX_TOTAL_EMBED_CHARS:
+            break
+        embeds.append(embed)
+        included.append(alert)
+        total_chars += size
     payload: dict[str, Any] = {"embeds": embeds}
 
     role_id = _resolved_config().get("oncall_role_id", "")
-    needs_ping = any(a.severity == SEVERITY_CRITICAL for a in alerts)
+    needs_ping = any(a.severity == SEVERITY_CRITICAL for a in included)
 
     if needs_ping and role_id.isdigit():
-        down = sum(1 for a in alerts if a.severity == SEVERITY_CRITICAL)
+        down = sum(1 for a in included if a.severity == SEVERITY_CRITICAL)
         suffix = f" - {down} critical alerts" if down > 1 else ""
         payload["content"] = f"<@&{role_id}>{suffix}"
         payload["allowed_mentions"] = {"parse": [], "roles": [role_id]}
     else:
-        # Explicitly suppress mentions so a monitor named "@everyone" can't page
-        # the server.
+        # Explicitly suppress mentions so a monitor named "@everyone" can't page the server.
         payload["allowed_mentions"] = {"parse": []}
 
     return payload
 
 
-# Transport
-def _post(url: str, payload: dict[str, Any], client: httpx.Client | None = None) -> bool:
-    return _deliver(url, payload, client) is None
+class _DeliveryError(str):
+    permanent: bool
+
+    def __new__(cls, message: str, *, permanent: bool = False) -> "_DeliveryError":
+        obj = super().__new__(cls, message)
+        obj.permanent = permanent
+        return obj
+
+
+def _post(url: str, payload: dict[str, Any], client: httpx.Client | None = None) -> bool | None:
+    """Return True when accepted, False for transient errors, or None for permanent 4xx rejections."""
+    err = _deliver(url, payload, client)
+    if err is None:
+        return True
+    if getattr(err, "permanent", False):
+        return None
+    return False
 
 
 def _deliver(url: str, payload: dict[str, Any], client: httpx.Client | None = None) -> str | None:
@@ -330,8 +365,11 @@ def _deliver(url: str, payload: dict[str, Any], client: httpx.Client | None = No
                 logger.error("Discord webhook rejected payload: %s %s",
                              resp.status_code, resp.text[:300])
                 if resp.status_code in (401, 404):
-                    return f"the webhook no longer exists (HTTP {resp.status_code})"
-                return f"Discord refused the message (HTTP {resp.status_code})"
+                    return _DeliveryError(f"the webhook no longer exists (HTTP {resp.status_code})")
+                return _DeliveryError(
+                    f"Discord refused the message (HTTP {resp.status_code})",
+                    permanent=400 <= resp.status_code < 500,
+                )
             return None
         logger.error("Discord webhook exhausted rate-limit retries")
         return "Discord rate-limited the request; try again in a minute"
@@ -436,7 +474,7 @@ def send_now(alerts: list[DiscordAlert]) -> bool:
                 continue
             for i in range(0, len(group), MAX_EMBEDS_PER_MESSAGE):
                 batch = group[i: i + MAX_EMBEDS_PER_MESSAGE]
-                ok = _post(url, build_message(batch), client) and ok
+                ok = bool(_post(url, build_message(batch), client)) and ok
                 time.sleep(INTER_REQUEST_DELAY)
     return ok
 
@@ -470,25 +508,64 @@ def flush(max_requests_per_channel: int = MAX_REQUESTS_PER_FLUSH) -> int:
                 if not raw:
                     break
 
-                alerts = []
+                pairs: list[tuple[DiscordAlert, bytes]] = []
                 for item in raw:
                     try:
-                        alerts.append(DiscordAlert.from_json(item))
+                        pairs.append((DiscordAlert.from_json(item), item))
                     except Exception as exc:
                         logger.error("Discarding malformed queued alert: %s", exc)
-                if not alerts:
+                if not pairs:
                     continue
 
-                if _post(url, build_message(alerts), client):
-                    delivered += len(alerts)
-                else:
-                    # Delivery failed for a reason other than rate limiting
-                    # (bad webhook, network). Re-queue at the front so ordering
-                    # survives, and stop hammering this channel this cycle.
+                batch: list[tuple[DiscordAlert, bytes]] = []
+                overflow: list[bytes] = []
+                total_chars = 0
+                for idx, (alert, item) in enumerate(pairs):
+                    size = _embed_chars(alert.to_embed())
+                    if batch and total_chars + size > MAX_TOTAL_EMBED_CHARS:
+                        overflow = [raw_item for _, raw_item in pairs[idx:]]
+                        break
+                    batch.append((alert, item))
+                    total_chars += size
+
+                # Push overflow before sending so any transient requeue keeps FIFO order.
+                if overflow:
                     try:
-                        conn.lpush(key, *reversed(raw))
+                        conn.lpush(key, *reversed(overflow))
                     except Exception:
-                        logger.error("Lost %d Discord alerts on requeue", len(raw))
+                        logger.error("Lost %d Discord alerts on overflow requeue", len(overflow))
+
+                alerts = [alert for alert, _ in batch]
+                res = _post(url, build_message(alerts), client)
+                if res is True:
+                    delivered += len(alerts)
+                elif res is None:
+                    if len(batch) > 1:
+                        stopped = False
+                        for idx, (alert, raw_item) in enumerate(batch):
+                            item_res = _post(url, build_message([alert]), client)
+                            if item_res is True:
+                                delivered += 1
+                            elif item_res is None:
+                                logger.error("Dropping permanently rejected Discord alert: %s", alert.target_name)
+                            else:
+                                requeue = [item for _, item in batch[idx:]]
+                                try:
+                                    conn.lpush(key, *reversed(requeue))
+                                except Exception:
+                                    logger.error("Lost %d Discord alerts on requeue", len(requeue))
+                                stopped = True
+                                break
+                        if stopped:
+                            break
+                    else:
+                        logger.error("Dropping permanently rejected Discord alert: %s", alerts[0].target_name)
+                else:
+                    batch_raw = [item for _, item in batch]
+                    try:
+                        conn.lpush(key, *reversed(batch_raw))
+                    except Exception:
+                        logger.error("Lost %d Discord alerts on requeue", len(batch_raw))
                     break
 
                 if request_no < max_requests_per_channel - 1:

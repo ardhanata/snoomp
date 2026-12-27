@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 import time
+import urllib.parse
 
 from app.database import engine
 from app.coresystem.engine import AppMan, Collector
@@ -17,9 +18,34 @@ INDEX_FILE = os.path.join(HERE, "static", "index.html")
 ASSETS_DIR = os.path.join(HERE, "static", "assets")
 
 _lock = threading.Lock()
+_cache_lock = threading.Lock()
+_payload_cache = {}
+_trend_cache = {}
+_PAYLOAD_CACHE_TTL = 5.0
+_TREND_CACHE_TTL = 15.0
+_CACHE_MAX_ENTRIES = 64
 _collector = None
 _store = None
 _disabled_reason = "Pengumpul data belum berjalan"
+
+
+def _cache_get(cache, key, ttl):
+    with _cache_lock:
+        entry = cache.get(key)
+        if entry is not None and time.monotonic() - entry[0] < ttl:
+            return entry[1]
+    return None
+
+
+def _cache_set(cache, key, value, ttl):
+    now = time.monotonic()
+    with _cache_lock:
+        if key not in cache and len(cache) >= _CACHE_MAX_ENTRIES:
+            for k in [k for k, (ts, _) in cache.items() if now - ts >= ttl]:
+                cache.pop(k, None)
+            if len(cache) >= _CACHE_MAX_ENTRIES:
+                cache.pop(next(iter(cache)), None)
+        cache[key] = (now, value)
 
 
 def _load_config():
@@ -43,7 +69,12 @@ def start():
     try:
         config = _load_config()
         os.makedirs(os.path.join(DATA_DIR, "import"), exist_ok=True)
-        api = AppMan((os.environ.get("APPMAN_URL", "").strip() or config["appmanUrl"]), api_key,
+        appman_url = os.environ.get("APPMAN_URL", "").strip() or config["appmanUrl"]
+        parsed_url = urllib.parse.urlparse(appman_url)
+        if (parsed_url.scheme.lower() == "http"
+                and (parsed_url.hostname or "").lower() not in ("localhost", "127.0.0.1", "::1")):
+            logger.warning("Core System: APPMAN_URL uses plain HTTP; AppMan API key is sent without TLS")
+        api = AppMan(appman_url, api_key,
                      config.get("timeoutSeconds", 90), config.get("maxCallsPerMinute", 600))
         store = PgWarehouse(engine)
         collector = Collector(api, config, os.path.join(DATA_DIR, "history.json"), store)
@@ -51,31 +82,48 @@ def start():
         if config.get("recordHistory", True):
             threading.Thread(target=_record_loop, args=(collector, store, config), daemon=True,
                              name="coresystem-record").start()
-    except Exception as exc:  # noqa: BLE001 — dashboard tambahan tidak boleh menjatuhkan Snoomp
-        _disabled_reason = f"Gagal start: {type(exc).__name__}: {exc}"
+    except Exception:  # noqa: BLE001 — dashboard tambahan tidak boleh menjatuhkan Snoomp
+        # Keep raw exception details out of the public /api/data error field.
+        _disabled_reason = "Pengumpul data gagal start; periksa log server"
         logger.exception("Core System dashboard gagal start")
         return
     with _lock:
         _collector = collector
+    with _cache_lock:
+        _payload_cache.clear()
+        _trend_cache.clear()
     logger.info("Core System dashboard aktif di /dashboard/coresystem/ (data di %s)", DATA_DIR)
 
 
 def payload(since=None):
-    if _collector is None:
+    collector = _collector
+    if collector is None:
         return {"updated": None, "stale": False, "error": _disabled_reason, "banner": "",
                 "metrics": {"fresh": 0, "total": 0, "loading": False}, "data": None, "history": [],
                 "historyLast": 0, "archive": None}
-    return _collector.payload(os.environ.get("CORESYSTEM_BANNER", ""), since)
+    banner = os.environ.get("CORESYSTEM_BANNER", "")
+    key = (id(collector), since, banner)
+    cached = _cache_get(_payload_cache, key, _PAYLOAD_CACHE_TTL)
+    if cached is not None:
+        return cached
+    result = collector.payload(banner, since)
+    _cache_set(_payload_cache, key, result, _PAYLOAD_CACHE_TTL)
+    return result
 
 
 def trend(start, end, cstart=None, cend=None):
-    if _collector is None:
+    collector = _collector
+    if collector is None:
         return None
-    result = _collector.trend(start, end, cstart, cend)
+    key = (id(collector), start, end, cstart, cend)
+    cached = _cache_get(_trend_cache, key, _TREND_CACHE_TTL)
+    if cached is not None:
+        return cached
+    result = collector.trend(start, end, cstart, cend)
     try:
-        names = [s["name"] for s in _collector.config["systems"]]
+        names = [s["name"] for s in collector.config["systems"]]
         level = result["granularity"]["disk"]
-        store = _collector.warehouse
+        store = collector.warehouse
         main = store.disk_level(start, end, names, level)
         if level == "h" and not any(main.values()):
             # Disk per jam hanya 30 hari; bila periodenya lebih lama, pakai data harian.
@@ -90,6 +138,7 @@ def trend(start, end, cstart=None, cend=None):
         result["diskLevel"] = {"series": main, "compare": compare}
     except Exception as exc:  # noqa: BLE001 — tanpa ini halaman memakai rata-rata biasa
         logger.warning("Core System: disk per server gagal: %s: %s", type(exc).__name__, exc)
+    _cache_set(_trend_cache, key, result, _TREND_CACHE_TTL)
     return result
 
 

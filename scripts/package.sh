@@ -61,7 +61,16 @@ tar -cf - \
   --exclude="*.sqlite*" \
   --exclude="*.db" \
   --exclude="*.py[cod]" \
-  docker-compose.yml .env.example VERSION README.md install.sh backend frontend scripts deploy docs 2>/dev/null | (cd "$PKG_DIR" && tar -xf -)
+  --exclude="*.key" \
+  --exclude="*.pem" \
+  --exclude="*.enc" \
+  --exclude="*.log" \
+  --exclude="backups" \
+  --exclude="data" \
+  --exclude="snoomp-kek*" \
+  docker-compose.yml VERSION README.md install.sh backend frontend scripts deploy | (cd "$PKG_DIR" && tar -xf -)
+
+cp -a .env.example "$PKG_DIR/.env.example"
 
 for f in LICENSE CONTEXT.md CHANGELOG.md; do
   [ -f "$f" ] && cp -a "$f" "$PKG_DIR/" || true
@@ -71,7 +80,7 @@ chmod +x "$PKG_DIR/install.sh"
 chmod +x "$PKG_DIR/scripts/"*.sh 2>/dev/null || true
 
 echo "  • Compressing release archive..."
-tar -czf "$OUTPUT_FILE" -C "$TMP_DIR" snoomp
+tar -czf "$OUTPUT_FILE" --owner=0 --group=0 --numeric-owner -C "$TMP_DIR" snoomp
 
 ARCHIVE_SIZE="$(du -h "$OUTPUT_FILE" | cut -f1)"
 
@@ -82,8 +91,6 @@ echo -e "${BOLD}${GREEN}========================================================
 echo -e "  File: ${BOLD}${CYAN}${OUTPUT_FILE}${NC} (${ARCHIVE_SIZE})"
 echo ""
 echo -e "${BOLD}To deploy to a target server:${NC}"
-echo "  1. scp ${OUTPUT_FILE} user@remote-server:/tmp/"
-echo "  2. ssh user@remote-server"
-echo "     mkdir -p /opt/snoomp && tar -xzf /tmp/snoomp-deploy.tar.gz -C /opt"
-echo "     cd /opt/snoomp && ./install.sh"
+echo "  1. ssh -- user@remote-server \"mkdir -p /opt/snoomp && tar -xzf - -C /opt/snoomp --strip-components=1 --no-same-owner --no-same-permissions\" < ${OUTPUT_FILE}"
+echo "  2. ssh -- user@remote-server \"cd /opt/snoomp && ./install.sh\""
 echo ""

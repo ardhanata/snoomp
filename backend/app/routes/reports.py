@@ -11,6 +11,7 @@ import asyncio
 import datetime
 import logging
 import re
+import threading
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
@@ -44,6 +45,17 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/reports", tags=["reports"])
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
+_PDF_SLOTS = threading.BoundedSemaphore(2)
+
+
+def _with_pdf_slot(fn):
+    """Limit concurrent PDF renders so bursts cannot exhaust worker threads or memory."""
+    if not _PDF_SLOTS.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Too many reports are being generated. Try again in a moment.")
+    try:
+        return fn()
+    finally:
+        _PDF_SLOTS.release()
 
 
 def _filename(*parts: str) -> str:
@@ -96,8 +108,11 @@ def monitor_report_pdf(target_id: str, hours: int = 168, db: Session = Depends(g
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
 
-    report = get_target_report(target_id=target_id, hours=hours, db=db)
-    pdf = build_monitor_report(target, report, _sla_target(db))
+    def _build() -> bytes:
+        report = get_target_report(target_id=target_id, hours=hours, db=db)
+        return build_monitor_report(target, report, _sla_target(db))
+
+    pdf = history.cached(("pdf_monitor", target_id, hours), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("availability", target.name or target_id))
 
 
@@ -110,8 +125,12 @@ def monitor_utilization_pdf(target_id: str, hours: int = 168, db: Session = Depe
 
     if hours not in history.PERIODS:
         raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
-    report = get_target_utilization_report(target_id=target_id, hours=hours, db=db)
-    pdf = build_utilization_report(target, report)
+
+    def _build() -> bytes:
+        report = get_target_utilization_report(target_id=target_id, hours=hours, db=db)
+        return build_utilization_report(target, report)
+
+    pdf = history.cached(("pdf_util", target_id, hours), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("utilization", target.name or target_id))
 
 
@@ -136,43 +155,52 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
     """Health report of all monitors, of the monitors in `ids`, or of those on one status page."""
     if hours not in history.PERIODS:
         raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
-    monitors: List[Dict[str, Any]] = compile_initial_data(db)
-    total, scope = len(monitors), "All monitors"
+    status_page = None
     wanted = None
     if page:
         status_page = db.query(StatusPage).filter_by(id=page).first()
         if status_page is None:
             raise HTTPException(status_code=404, detail="Status page not found")
-        wanted, scope = set(status_page.monitor_ids or []), status_page.name
+        wanted = set(status_page.monitor_ids or [])
     elif ids:
         wanted = set(ids.split(","))
-    if wanted is not None:
-        monitors = [m for m in monitors if m["id"] in wanted]
-        if not page:
-            scope = f"{len(monitors)} of {total} monitors"
-    _with_availability(monitors, db, hours)
-    _mark_maintenance(monitors, db)
 
-    names = {m["id"]: m["name"] for m in monitors}
-    since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
-    planned = maintenance.windows(db, since)
-    incident_query = db.query(Incident).filter(Incident.target_id.in_(names), Incident.started_at >= since)
-    if planned:
-        incident_query = incident_query.filter(not_(maintenance.condition(planned, Incident.target_id, Incident.started_at)))
-    incidents = incident_query.order_by(Incident.started_at.desc(), Incident.id.desc()).limit(25).all()
-    incident_rows = [{
-        "target_id": i.target_id, "status": i.to_status, "ended_at": i.resolved_at.isoformat() + "Z" if i.resolved_at else None,
-        "target_name": names[i.target_id],
-        "from_status": i.from_status,
-        "to_status": i.to_status,
-        "cause": i.cause,
-        "started_at": i.started_at.isoformat() + "Z" if i.started_at else None,
-    } for i in incidents]
+    ids_key = tuple(sorted(wanted)) if wanted is not None and not page else ()
 
-    findings.add_to(db, incident_rows)
-    pdf = build_fleet_report(
-        monitors, incident_rows, _sla_target(db), scope, period=_PERIOD_NAMES[hours],
-        hcp=hcp_sync.overview(db) if wanted is None else [])
+    def _build() -> bytes:
+        monitors: List[Dict[str, Any]] = compile_initial_data(db)
+        total, scope = len(monitors), "All monitors"
+        if status_page is not None:
+            scope = status_page.name
+        if wanted is not None:
+            monitors = [m for m in monitors if m["id"] in wanted]
+            if not page:
+                scope = f"{len(monitors)} of {total} monitors"
+        _with_availability(monitors, db, hours)
+        _mark_maintenance(monitors, db)
+
+        names = {m["id"]: m["name"] for m in monitors}
+        since = datetime.datetime.utcnow() - datetime.timedelta(hours=hours)
+        planned = maintenance.windows(db, since)
+        incident_query = db.query(Incident).filter(Incident.target_id.in_(names), Incident.started_at >= since)
+        if planned:
+            incident_query = incident_query.filter(not_(maintenance.condition(planned, Incident.target_id, Incident.started_at)))
+        incidents = incident_query.order_by(Incident.started_at.desc(), Incident.id.desc()).limit(25).all()
+        incident_rows = [{
+            "target_id": i.target_id, "status": i.to_status, "ended_at": i.resolved_at.isoformat() + "Z" if i.resolved_at else None,
+            "target_name": names[i.target_id],
+            "from_status": i.from_status,
+            "to_status": i.to_status,
+            "cause": i.cause,
+            "started_at": i.started_at.isoformat() + "Z" if i.started_at else None,
+        } for i in incidents]
+
+        findings.add_to(db, incident_rows)
+        return build_fleet_report(
+            monitors, incident_rows, _sla_target(db), scope, period=_PERIOD_NAMES[hours],
+            hcp=hcp_sync.overview(db) if wanted is None else [])
+
+    pdf = history.cached(("pdf_fleet", hours, ids_key, page), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("fleet"))
 
 
@@ -183,13 +211,17 @@ def executive_report_pdf(months: int = 6, period: str = "30d", db: Session = Dep
         label = executive.period_of(period).label
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    found = executive.monitor_availability(db, period)
-    monitors: List[Dict[str, Any]] = compile_initial_data(db)
-    for m in monitors:
-        m["availability"] = found.get(m["id"]) if m.get("enabled") is not False else None
-    _mark_maintenance(monitors, db)
-    pdf = build_executive_report(
-        monitors, get_sla_trend(months=months, db=db), _sla_target(db), label, executive.outages(db, period))
+
+    def _build() -> bytes:
+        found = executive.monitor_availability(db, period)
+        monitors: List[Dict[str, Any]] = compile_initial_data(db)
+        for m in monitors:
+            m["availability"] = found.get(m["id"]) if m.get("enabled") is not False else None
+        _mark_maintenance(monitors, db)
+        return build_executive_report(
+            monitors, get_sla_trend(months=months, db=db), _sla_target(db), label, executive.outages(db, period))
+
+    pdf = history.cached(("pdf_exec", months, period), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("executive-summary"))
 
 
@@ -239,7 +271,12 @@ async def hcp_cluster_report_pdf(hcp_id: str, db: Session = Depends(get_db)):
             raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this cluster.")
 
     hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
-    pdf = await asyncio.to_thread(build_hcp_cluster_report, hcp_meta, cluster_data)
+    if not _PDF_SLOTS.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Too many reports are being generated. Try again in a moment.")
+    try:
+        pdf = await asyncio.to_thread(build_hcp_cluster_report, hcp_meta, cluster_data)
+    finally:
+        _PDF_SLOTS.release()
     return _pdf(pdf, _filename("hcp-cluster", hcp_meta.name or hcp_meta.host))
 
 
@@ -260,6 +297,8 @@ async def hcp_tenant_report_pdf(
             target_tenant = hcp.tenant_name
         else:
             raise HTTPException(status_code=400, detail="Choose a tenant for this cluster report.")
+    if not hcp.is_cluster and target_tenant.lower() != (hcp.tenant_name or "").strip().lower():
+        raise HTTPException(status_code=404, detail="This endpoint is not configured for that tenant.")
 
     tenant_data = None
     if hcp.metrics_cache:
@@ -299,5 +338,10 @@ async def hcp_tenant_report_pdf(
                 raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this tenant.")
 
     hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
-    pdf = await asyncio.to_thread(build_hcp_tenant_report, hcp_meta, target_tenant, tenant_data)
+    if not _PDF_SLOTS.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Too many reports are being generated. Try again in a moment.")
+    try:
+        pdf = await asyncio.to_thread(build_hcp_tenant_report, hcp_meta, target_tenant, tenant_data)
+    finally:
+        _PDF_SLOTS.release()
     return _pdf(pdf, _filename("hcp-tenant", target_tenant))

@@ -3,6 +3,7 @@
 # Usage: ./scripts/backup.sh [output_directory]
 
 set -euo pipefail
+umask 077
 
 BOLD='\033[1m'
 GREEN='\033[0;32m'
@@ -17,6 +18,7 @@ cd "$ROOT_DIR"
 
 OUTPUT_DIR="${1:-${ROOT_DIR}/backups}"
 mkdir -p "$OUTPUT_DIR"
+chmod 700 "$OUTPUT_DIR"
 
 TIMESTAMP="$(date +"%Y%m%d_%H%M%S")"
 ARCHIVE_NAME="snoomp-migration-${TIMESTAMP}.tar.gz"
@@ -74,7 +76,13 @@ cat <<EOF > "${TMP_DIR}/manifest.json"
 EOF
 
 ARCHIVE_PATH="${OUTPUT_DIR}/${ARCHIVE_NAME}"
-tar -czf "${ARCHIVE_PATH}" -C "${TMP_DIR}" .
+TMP_ARCHIVE="${TMP_DIR}/${ARCHIVE_NAME}"
+STAGE_FILES=(database.dump manifest.json)
+[ -f "${TMP_DIR}/snoomp.env" ] && STAGE_FILES+=(snoomp.env)
+tar -czf "${TMP_ARCHIVE}" -C "${TMP_DIR}" "${STAGE_FILES[@]}"
+chmod 600 "${TMP_ARCHIVE}"
+mv -f "${TMP_ARCHIVE}" "${ARCHIVE_PATH}"
+chmod 600 "${ARCHIVE_PATH}"
 
 TOTAL_SIZE="$(du -h "${ARCHIVE_PATH}" | cut -f1)"
 echo ""

@@ -1,10 +1,17 @@
 import html
 import os
 import smtplib
+import ssl
 from email.message import EmailMessage
 import logging
 
 logger = logging.getLogger(__name__)
+
+
+def _tls_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context(cafile=os.getenv("SMTP_CA_FILE") or None)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    return ctx
 
 
 def send_password_reset_email(to_email: str, reset_url: str) -> bool:
@@ -87,14 +94,14 @@ def send_password_reset_email(to_email: str, reset_url: str) -> bool:
 
     try:
         if smtp_port == 465:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10, context=_tls_context()) as server:
                 if smtp_user and smtp_password:
                     server.login(smtp_user, smtp_password)
                 server.send_message(msg)
         else:
             with smtplib.SMTP(smtp_host, smtp_port, timeout=10) as server:
                 if smtp_tls:
-                    server.starttls()
+                    server.starttls(context=_tls_context())
                 if smtp_user and smtp_password:
                     server.login(smtp_user, smtp_password)
                 server.send_message(msg)

@@ -76,7 +76,9 @@ def test_a_time_with_only_maintenance_is_not_an_outage_and_not_available(db):  #
     assert summary["all"]["availability"] is None
     db.add(StatusPage(name="p", slug="p", monitor_ids=["a"], is_public=True))
     db.commit()
-    assert get_public_status_page("p", db)["history"]["days"]["a"]["uptime"] is None
+    page = get_public_status_page("p", db)
+    alias_a = page["monitors"][0]["id"]
+    assert page["history"]["days"][alias_a]["uptime"] is None
 
 
 def step(db, status, at):  # noqa: F811
@@ -121,8 +123,9 @@ def test_the_pages_know_about_it(db):  # noqa: F811
     db.add(StatusPage(name="p", slug="p", monitor_ids=["b", "a"], is_public=True))
     db.commit()
     page = get_public_status_page("p", db)
+    aliases = {m["name"]: m["id"] for m in page["monitors"]}
     assert [m["status"] for m in page["monitors"]] == ["down", "maintenance"]
-    assert [w["target_ids"] for w in page["history"]["maintenance"]] == [["a"], ["b"]]
+    assert [w["target_ids"] for w in page["history"]["maintenance"]] == [[aliases["A"]], [aliases["B"]]]
 
 
 # -- the API ---------------------------------------------------------------------------------

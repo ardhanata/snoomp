@@ -108,11 +108,16 @@ class Vault:
         return f"{PREFIX}{self.active}:{base64.b64encode(blob).decode()}"
 
     def open(self, stored: str, where: str) -> Any:
-        version = version_of(stored)
+        if not isinstance(stored, str):
+            raise VaultError("The stored value is damaged")
+        parts = stored.split(":")
+        if len(parts) != 4 or parts[0] != "enc" or parts[1] != "1" or not parts[2].isdigit() or not parts[3]:
+            raise VaultError("The stored value is damaged")
+        version = int(parts[2])
         if version not in self._keys:
             raise VaultError(f"Data key {version} does not exist")
         try:
-            blob = base64.b64decode(stored.rpartition(":")[2], validate=True)
+            blob = base64.b64decode(parts[3], validate=True)
         except (binascii.Error, ValueError):
             raise VaultError("The stored value is damaged") from None
         return json.loads(_decrypt(self._keys[version], blob, where))
@@ -125,19 +130,34 @@ def is_sealed(value: Any) -> bool:
     return isinstance(value, str) and value.startswith(PREFIX)
 
 
+def has_vault_prefix(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.startswith(PREFIX)
+    if isinstance(value, dict):
+        return any(has_vault_prefix(v) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(has_vault_prefix(v) for v in value)
+    return False
+
+
 def version_of(stored: str) -> Optional[int]:
-    version = stored[len(PREFIX):].partition(":")[0]
-    return int(version) if version.isdigit() else None
+    if not isinstance(stored, str):
+        return None
+    parts = stored.split(":")
+    if len(parts) != 4 or parts[0] != "enc" or parts[1] != "1" or not parts[2].isdigit() or not parts[3]:
+        return None
+    return int(parts[2])
 
 
 # -- the vault of this process -------------------------------------------------------------------
 _vault: Optional[Vault] = None
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 def install(vault: Optional[Vault]) -> None:
     global _vault
-    _vault = vault
+    with _lock:
+        _vault = vault
 
 
 def load(db) -> Vault:

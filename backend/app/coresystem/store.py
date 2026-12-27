@@ -11,6 +11,7 @@ import csv
 import glob
 import logging
 import os
+import re
 import threading
 import time
 
@@ -25,6 +26,7 @@ HOUR_MS = 3600 * 1000
 HOURLY_MAX_SPAN = 8 * 24 * HOUR_MS   # rentang lebih panjang dari ini ditampilkan per hari
 SERVER_COLUMNS = ("level", "system", "resid", "metric", "ts", "total", "samples", "min", "max")
 SYSTEM_COLUMNS = ("level", "system", "metric", "ts", "avg", "min", "max", "servers")
+_COLUMN_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}\Z")
 
 
 class PgWarehouse:
@@ -58,9 +60,11 @@ class PgWarehouse:
 
     def import_csv(self, path):
         with open(path, newline="", encoding="utf-8-sig") as handle:
-            header = [c.strip() for c in next(csv.reader(handle), [])]
-        # Nama kolom dipakai di SQL tabel sementara, jadi hanya huruf kecil dan garis bawah.
-        if not header or any(not c.replace("_", "").isalpha() or not c.islower() for c in header):
+            header = [c.strip(" \t") for c in next(csv.reader(handle), [])]
+        # Reject non-ASCII, uppercase, or duplicate headers before building stage table SQL.
+        if (not header
+                or len(set(header)) != len(header)
+                or any(not _COLUMN_NAME_RE.match(c) for c in header)):
             raise ValueError("kepala CSV tidak valid")
         if set(SERVER_COLUMNS) <= set(header):
             kind, rows = "per server", self._load(path, header, SERVER_COLUMNS, self._merge_server)
@@ -73,12 +77,16 @@ class PgWarehouse:
 
     def _load(self, path, header, columns, merge):
         """COPY CSV ke tabel sementara lalu gabungkan, semuanya dalam satu transaksi."""
-        stage_columns = ", ".join(f"{c} text" for c in header)
+        from psycopg2 import sql
+        stage_columns = sql.SQL(", ").join(
+            sql.SQL("{} text").format(sql.Identifier(c)) for c in header
+        )
+        create_stage = sql.SQL("CREATE TEMP TABLE stage ({}) ON COMMIT DROP").format(stage_columns)
         with self.lock:
             raw = self.engine.raw_connection()
             try:
                 with raw.cursor() as cursor, open(path, encoding="utf-8-sig") as handle:
-                    cursor.execute(f"CREATE TEMP TABLE stage ({stage_columns}) ON COMMIT DROP")
+                    cursor.execute(create_stage)
                     cursor.copy_expert("COPY stage FROM STDIN WITH (FORMAT csv, HEADER true)", handle)
                     rows = merge(cursor, os.path.basename(path))
                 raw.commit()

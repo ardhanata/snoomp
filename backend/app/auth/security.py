@@ -1,5 +1,6 @@
 import os
 import datetime
+import secrets
 import jwt
 from typing import Optional, List
 import bcrypt
@@ -32,11 +33,14 @@ def get_password_hash(password: str) -> str:
 
 def create_access_token(data: dict, expires_delta: Optional[datetime.timedelta] = None) -> str:
     to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.datetime.utcnow() + expires_delta
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if expires_delta is not None:
+        expire = now + expires_delta
     else:
-        expire = datetime.datetime.utcnow() + datetime.timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.update({"exp": expire})
+        expire = now + datetime.timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    to_encode.update({"iat": now, "exp": expire})
+    to_encode.setdefault("jti", secrets.token_urlsafe(12))
+    to_encode.setdefault("typ", "access")
     encoded_jwt = jwt.encode(to_encode, JWT_SECRET, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -47,8 +51,16 @@ def token_claims(user: User) -> dict:
 def user_from_token(token: str, db: Session) -> Optional[User]:
     """The active user a token belongs to, or None if it is invalid, expired or revoked."""
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[ALGORITHM])
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"]},
+        )
     except jwt.PyJWTError:
+        return None
+    # Legacy tokens omit typ, so only explicit non-access types are rejected.
+    if payload.get("typ") not in (None, "access"):
         return None
     username = payload.get("sub")
     if not username:
@@ -61,13 +73,18 @@ def user_from_token(token: str, db: Session) -> Optional[User]:
         return None
     return user
 
-def set_password(user: User, new_password: str) -> None:
-    """Store a new password and revoke every token issued under the old one."""
-    user.hashed_password = get_password_hash(new_password)
+def revoke_sessions(user: User) -> None:
     user.token_version = (user.token_version or 0) + 1
 
-#: What a person with a temporary password can do: see and replace it
-_OWN_ACCOUNT = "/api/auth/me"
+def set_password(user: User, new_password: str) -> None:
+    """Store a new password, clear reset tokens, and revoke existing sessions."""
+    user.hashed_password = get_password_hash(new_password)
+    user.reset_token = None
+    user.reset_token_expires = None
+    revoke_sessions(user)
+
+# Temporary-password accounts may still inspect/change their password or sign out.
+_TEMP_PASSWORD_PATHS = frozenset({"/api/auth/me", "/api/auth/logout"})
 
 
 def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
@@ -79,7 +96,7 @@ def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: 
     user = user_from_token(token, db)
     if user is None:
         raise credentials_exception
-    if user.password_temporary and request.url.path != _OWN_ACCOUNT:
+    if user.password_temporary and request.url.path not in _TEMP_PASSWORD_PATHS:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Choose your own password first.")
     audit.set_actor(db, user.username, client_ip(request))
     return user

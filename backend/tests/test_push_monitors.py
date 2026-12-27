@@ -1,4 +1,5 @@
 """Push monitors: status from pushed metrics, alerts, and hosts that go silent."""
+import asyncio
 import datetime
 import json
 from unittest.mock import patch
@@ -15,8 +16,28 @@ from app.models.heartbeat import Heartbeat
 from app.models.incident import Incident
 from app.models.metrics import SystemMetrics
 from app.models.target import Target
+from app.routes import dashboard
 from app.routes.dashboard import receive_push_heartbeat
 from app.services import push
+
+_PUSH_TOKEN = "test-push-token-12345"
+
+
+class _FakeRequest:
+    def __init__(self, payload=None, token=_PUSH_TOKEN, method=None, headers=None):
+        self._body = json.dumps(payload).encode("utf-8") if payload else b""
+        self.method = method or ("POST" if payload is not None else "GET")
+        req_headers = {}
+        if token is not None:
+            req_headers["x-push-token"] = token
+        if headers:
+            req_headers.update({k.lower(): v for k, v in headers.items()})
+        self.headers = req_headers
+        self.query_params = {}
+
+    async def stream(self):
+        if self._body:
+            yield self._body
 
 
 @pytest.fixture
@@ -24,6 +45,7 @@ def db():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, autoflush=False)()
+    dashboard._push_hits.clear()
     with patch("app.routes.dashboard.publish_update"), \
             patch.object(tasks.send_transition_alert_task, "delay") as session.alert, \
             patch.object(tasks, "redis_client", None):
@@ -33,15 +55,17 @@ def db():
 
 def _target(db, age_seconds=0, **config):
     old = datetime.datetime.utcnow() - datetime.timedelta(seconds=age_seconds)
+    cfg = {"push_token": _PUSH_TOKEN, **config}
     target = Target(name="cron", type="push", host="h", check_interval=60, enabled=True, tags=[],
-                    config_json=config, created_at=old, updated_at=old)
+                    config_json=cfg, created_at=old, updated_at=old)
     db.add(target)
     db.commit()
     return target
 
 
 def _push(db, target, **payload):
-    return receive_push_heartbeat(target.id, None, payload or None, db)
+    req = _FakeRequest(payload=payload or None, token=_PUSH_TOKEN)
+    return asyncio.run(receive_push_heartbeat(target.id, req, db))
 
 
 def _latest(db, target):

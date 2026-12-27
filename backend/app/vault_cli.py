@@ -18,6 +18,18 @@ def _print_status(db) -> int:
     versions = sorted(v for (v,) in db.query(VaultKey.version))
     print(f"Data keys: {', '.join(map(str, versions))}. Active: {opened.active}.")
     bad = sum(c["plain"] + c["unreadable"] for c in found.values())
+    if any(c["unreadable"] for c in found.values()):
+        for table, id_column, column, mapper in vault._stores():
+            def check(value, where):
+                if vault.is_sealed(value):
+                    try:
+                        opened.open(value, where)
+                    except vault.VaultError:
+                        print(f"Unreadable: {where}")
+                return value
+
+            for row_id, value in db.execute(table.select().with_only_columns(id_column, column)):
+                mapper(value, row_id, check)
     print("All credentials are encrypted and readable." if not bad else f"{bad} credentials need attention.")
     return 1 if bad else 0
 
@@ -29,7 +41,7 @@ def _erase_old_versions() -> None:
     with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
         try:
             connection.execute(text("SET lock_timeout = '20s'"))
-            for table in ("targets", "credentials", "notifications", "hcp_tenants", "settings"):
+            for table in ("targets", "credentials", "notifications", "hcp_tenants", "settings", "vault_keys"):
                 connection.execute(text(f"VACUUM FULL {table}"))
             try:
                 connection.execute(text("CHECKPOINT"))
@@ -112,6 +124,13 @@ def delete_old_keys(db, _args) -> int:
     # A process that still had the old key could have written with it, so encrypt again first.
     if encrypt_existing(db, None):
         print("No key was deleted.")
+        return 1
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(727274)"))
+    found = vault.survey(db, vault.current())
+    remaining = sum(c["old_key"] + c["plain"] + c["unreadable"] for c in found.values())
+    if remaining:
+        print(f"{remaining} credentials still need attention. No key was deleted.")
         return 1
     deleted = db.query(VaultKey).filter(VaultKey.active.is_(False)).delete()
     db.commit()

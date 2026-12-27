@@ -638,6 +638,14 @@ def _render(story: List, kind: str, title: str) -> bytes:
     return out.getvalue()
 
 
+MAX_PARTITION_ROWS = 50
+
+
+def _clip_text(text: Any, limit: int) -> str:
+    s = "" if text is None else str(text)
+    return s if len(s) <= limit else s[:limit - 1] + "..."
+
+
 def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
     """`right` may contain inline markup, so callers escape names in it. The rest is plain text."""
     left = [
@@ -645,10 +653,10 @@ def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
         Spacer(1, 12),
         Paragraph(kind.upper(), S_KICKER),
         Spacer(1, 2),
-        Paragraph(escape(title), S_TITLE),
+        Paragraph(escape(_clip_text(title, 120)), S_TITLE),
     ]
     if subtitle:
-        left += [Spacer(1, 2), Paragraph(escape(subtitle), S_SUB)]
+        left += [Spacer(1, 2), Paragraph(escape(_clip_text(subtitle, 160)), S_SUB)]
 
     right_flow = [Paragraph(line, S_RIGHT) for line in right]
     t = Table([[left, right_flow]], colWidths=[CONTENT_W * 0.62, CONTENT_W * 0.38])
@@ -680,11 +688,11 @@ def _kpis(items: List[tuple]) -> Table:
     cells = []
     for label, value, sub, col in items:
         cells.append([
-            Paragraph(escape(str(label).upper()), _style("k", 6.6, 9, MUTED, FONT_B, tracking=0.7)),
+            Paragraph(escape(_clip_text(str(label).upper(), 40)), _style("k", 6.6, 9, MUTED, FONT_B, tracking=0.7)),
             Spacer(1, 3),
-            Paragraph(escape(str(value)), _style("v", 15, 17, col or INK, FONT_B)),
+            Paragraph(escape(_clip_text(str(value), 48)), _style("v", 15, 17, col or INK, FONT_B)),
             Spacer(1, 1.5),
-            Paragraph(escape(str(sub or "")), S_SMALL),
+            Paragraph(escape(_clip_text(str(sub or ""), 80)), S_SMALL),
         ])
     w = CONTENT_W / len(cells)
     t = Table([cells], colWidths=[w] * len(cells))
@@ -703,7 +711,7 @@ def _table(header: List[str], rows: List[List], widths: List[float],
     aligns = aligns or {}
     data = [[Paragraph(h.upper(), _style("th", 6.8, 9, INK, FONT_B, tracking=0.6)) for h in header]]
     data += rows
-    t = Table(data, colWidths=widths, repeatRows=1)
+    t = Table(data, colWidths=widths, repeatRows=1, splitInRow=1)
     style = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEBELOW", (0, 0), (-1, 0), 1.0, INK),
@@ -718,9 +726,11 @@ def _table(header: List[str], rows: List[List], widths: List[float],
     return t
 
 
-def _cell(text: str, size: float = 8, colour=INK, bold: bool = False, markup: bool = False) -> Paragraph:
+def _cell(text: str, size: float = 8, colour=INK, bold: bool = False, markup: bool = False,
+          max_chars: int = 200) -> Paragraph:
     """Table cell. Text is shown literally unless `markup` is set, so names and errors cannot break the report."""
-    return Paragraph(text if markup else escape(text), _style("c", size, size + 3.5, colour, FONT_B if bold else FONT))
+    rendered = text if markup else escape(_clip_text(text, max_chars))
+    return Paragraph(rendered, _style("c", size, size + 3.5, colour, FONT_B if bold else FONT))
 
 
 def _cause(problem: Dict[str, Any]) -> str:
@@ -1070,7 +1080,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
     if partitions:
         story += _section("Storage partitions", f"{len(partitions)} filesystem mounts")
         p_rows = []
-        for p in partitions:
+        for p in partitions[:MAX_PARTITION_ROWS]:
             pct = float(p.get("use_pct") or 0.0)
             col = _tile_colour("disk", pct) or INK
             sz_str = _fmt_storage(p.get("size_gb"), is_size=True)
@@ -1081,6 +1091,11 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
                 _cell(sz_str),
                 _cell(used_str),
                 _cell(f"{pct:.1f}%", bold=True, colour=col),
+            ])
+        if len(partitions) > MAX_PARTITION_ROWS:
+            p_rows.append([
+                _cell(f"and {len(partitions) - MAX_PARTITION_ROWS} more", 7.5, MUTED),
+                _cell(""), _cell(""), _cell(""), _cell(""),
             ])
         story += [_table(
             ["Mount Point", "Type", "Total Size", "Used Space", "Utilization"],
@@ -1253,8 +1268,9 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
                 _cell(inc.get("target_name") or "—", bold=True),
                 # hexval() returns '0xrrggbb'; the inline markup parser wants
                 # a CSS-style '#rrggbb' and raises on anything else.
-                _cell(f"{escape((inc.get('from_status') or '?').upper())} → "
-                      f"<font color='#{col.hexval()[2:]}'>{escape((inc.get('to_status') or '?').upper())}</font>", 7.5, markup=True),
+                _cell(f"{escape(_clip_text((inc.get('from_status') or '?').upper(), 32))} → "
+                      f"<font color='#{col.hexval()[2:]}'>{escape(_clip_text((inc.get('to_status') or '?').upper(), 32))}</font>",
+                      7.5, markup=True),
                 _cell(ts.strftime("%d %b %Y, %H:%M:%S") if ts else "—", 7.5, MUTED),
                 _cell(_cause(inc) if to_s != "up" else "—", 7.5, MUTED),
             ])

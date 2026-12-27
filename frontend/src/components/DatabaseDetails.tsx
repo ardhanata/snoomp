@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowsClockwise, Database, HardDrive, HardDrives, Pulse } from '@phosphor-icons/react';
 import { copyToClipboard } from '../utils/clipboard';
 import { ChartSkeleton } from './ChartSkeleton';
@@ -16,9 +16,40 @@ interface Props {
   onTab: (tab: DatabaseTab) => void;
 }
 
+function safeScalar(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return 'n/a';
+}
+
 /** State, queries and sizes of a database server, and its figures over time. */
 export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab, onTab }: Props) {
   const { heartbeats, metricsHistory, resourceHours, setResourceHours, dbEngineStatus, dbEngineLoading, fetchDbEngineStatus } = details;
+  const [copyState, setCopyState] = useState<{ index: number; status: 'copied' | 'failed' } | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const handleCopyQuery = async (index: number, query: string) => {
+    const ok = await copyToClipboard(query);
+    setCopyState({ index, status: ok ? 'copied' : 'failed' });
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyState(null);
+      copyTimerRef.current = null;
+    }, 1500);
+  };
+
+  const info = dbEngineStatus?.info;
+  const uptimeSeconds = typeof info?.uptime_seconds === 'number' && Number.isFinite(info.uptime_seconds) && info.uptime_seconds > 0
+    ? info.uptime_seconds
+    : null;
+  const storageSizeMb = typeof info?.storage_size_mb === 'number' && Number.isFinite(info.storage_size_mb) && info.storage_size_mb > 0
+    ? info.storage_size_mb
+    : null;
   const monitorType = sm.type?.toLowerCase() || '';
   const isPostgres = monitorType === 'db';
   const isRedis = monitorType === 'redis';
@@ -59,30 +90,30 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Used Memory</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.used_memory_human || 'n/a'}
+                    {safeScalar(info?.used_memory_human || null)}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>current usage</div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Peak Memory</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.peak_memory_human || 'n/a'}
+                    {safeScalar(info?.peak_memory_human || null)}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>since start</div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Uptime</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor(dbEngineStatus.info.uptime_seconds / 86400)}d` : 'n/a'}
+                    {uptimeSeconds !== null ? `${Math.floor(uptimeSeconds / 86400)}d` : 'n/a'}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor((dbEngineStatus.info.uptime_seconds % 86400) / 3600)}h ${Math.floor((dbEngineStatus.info.uptime_seconds % 3600) / 60)}m` : 'since start'}
+                    {uptimeSeconds !== null ? `${Math.floor((uptimeSeconds % 86400) / 3600)}h ${Math.floor((uptimeSeconds % 3600) / 60)}m` : 'since start'}
                   </div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Version</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.version || 'n/a'}
+                    {safeScalar(info?.version || null)}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>redis server</div>
                 </div>
@@ -92,32 +123,32 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Total Size</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.storage_size_mb ? (dbEngineStatus.info.storage_size_mb > 1024 ? `${(dbEngineStatus.info.storage_size_mb / 1024).toFixed(1)} GB` : `${dbEngineStatus.info.storage_size_mb} MB`) : 'n/a'}
+                    {storageSizeMb !== null ? (storageSizeMb > 1024 ? `${(storageSizeMb / 1024).toFixed(1)} GB` : `${storageSizeMb} MB`) : 'n/a'}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{dbEngineStatus.info?.database_count || 'n/a'} databases</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>{safeScalar(info?.database_count)} databases</div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Connections</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.active_connections ?? 'n/a'}
-                    <span style={{ fontSize: '12px', fontWeight: '400', color: 'var(--text-muted)' }}> / {dbEngineStatus.info?.max_connections ?? 'n/a'}</span>
+                    {safeScalar(info?.active_connections)}
+                    <span style={{ fontSize: '12px', fontWeight: '400', color: 'var(--text-muted)' }}> / {safeScalar(info?.max_connections)}</span>
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>active / max</div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Shared Buffers</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.shared_buffers || 'n/a'}
+                    {safeScalar(info?.shared_buffers || null)}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>cache: {dbEngineStatus.info?.effective_cache_size || 'n/a'}</div>
+                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>cache: {safeScalar(info?.effective_cache_size || null)}</div>
                 </div>
                 <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '12px', padding: '12px', textAlign: 'center' }}>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Uptime</div>
                   <div style={{ fontSize: '20px', fontWeight: '700', color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>
-                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor(dbEngineStatus.info.uptime_seconds / 86400)}d` : 'n/a'}
+                    {uptimeSeconds !== null ? `${Math.floor(uptimeSeconds / 86400)}d` : 'n/a'}
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    {dbEngineStatus.info?.uptime_seconds ? `${Math.floor((dbEngineStatus.info.uptime_seconds % 86400) / 3600)}h ${Math.floor((dbEngineStatus.info.uptime_seconds % 3600) / 60)}m` : 'since boot'}
+                    {uptimeSeconds !== null ? `${Math.floor((uptimeSeconds % 86400) / 3600)}h ${Math.floor((uptimeSeconds % 3600) / 60)}m` : 'since boot'}
                   </div>
                 </div>
               </div>
@@ -127,7 +158,7 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
               <HardDrives size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
               <span style={{ color: 'var(--text-muted)' }}>Engine:</span>
               <span style={{ color: 'var(--text-primary)', fontWeight: '500', fontFamily: 'var(--font-mono)', fontSize: '12px' }}>
-                {dbEngineStatus.info?.version || 'Unknown'}
+                {safeScalar(info?.version || 'Unknown')}
               </span>
             </div>
 
@@ -157,7 +188,7 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
 
             {effectiveTab === 'slow_queries' && (
               <div role="tabpanel" id="tabpanel-slow_queries" aria-labelledby="tab-slow_queries" style={{ maxHeight: '280px', overflow: 'auto', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                {dbEngineStatus.slow_queries?.length === 0 ? (
+                {!dbEngineStatus.slow_queries?.length ? (
                   <div style={{ padding: '24px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                     <Pulse size={20} style={{ opacity: 0.3, marginBottom: '8px' }} />
                     <div>No slow queries</div>
@@ -240,12 +271,9 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
                                 <button
                                   type="button"
                                   title="Copy SQL Query"
-                                  onClick={async (e) => {
+                                  onClick={(e) => {
                                     e.stopPropagation();
-                                    const btn = e.currentTarget;
-                                    const ok = await copyToClipboard(sq.query);
-                                    btn.innerText = ok ? 'Copied!' : 'Failed';
-                                    setTimeout(() => { btn.innerText = 'Copy'; }, 1500);
+                                    handleCopyQuery(i, sq.query);
                                   }}
                                   style={{
                                     fontSize: '12px',
@@ -259,7 +287,9 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
                                     flexShrink: 0
                                   }}
                                 >
-                                  Copy
+                                  {copyState?.index === i
+                                    ? (copyState.status === 'copied' ? 'Copied!' : 'Failed')
+                                    : 'Copy'}
                                 </button>
                               </div>
                             </td>

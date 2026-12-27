@@ -1,5 +1,5 @@
 {
-  "appmanUrl": "http://10.100.244.3:9090",
+  "appmanUrl": "https://10.100.244.3:9090",
   "refreshSeconds": 60,
   "statusSeconds": 30,
   "parallelRequests": 12,

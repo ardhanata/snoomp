@@ -61,6 +61,7 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
 
     let mounted = true;
     let socket: WebSocket | null = null;
+    let ticketAbort: AbortController | null = null;
     let retryDelay = 1000;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let pingTimer: ReturnType<typeof setInterval> | undefined;
@@ -115,6 +116,9 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
       let message: any;
       try { message = JSON.parse(event.data); } catch { return; }
       if (message.type === 'initial_state') {
+        pending.clear();
+        clearTimeout(flushTimer);
+        flushTimer = undefined;
         const list = message.data || message.targets;
         setMonitors(Array.isArray(list) ? list : []);
       } else if (message.type === 'target_update' || message.type === 'target_updated') {
@@ -126,14 +130,57 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
       }
     };
 
-    const connect = () => {
+    const scheduleReconnect = () => {
       if (!mounted) return;
-      const ws = new WebSocket(`${WS_URL}/api/ws?token=${localStorage.getItem('snoomp_token') ?? ''}`);
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        retryDelay = Math.min(retryDelay * 2, 30_000);
+        connect();
+      }, retryDelay);
+    };
+
+    const connect = async () => {
+      if (!mounted) return;
+      ticketAbort?.abort();
+      const abort = new AbortController();
+      ticketAbort = abort;
+
+      let ticket: string;
+      try {
+        const res = await fetch(`${API_URL}/api/auth/ws-ticket`, {
+          method: 'POST',
+          headers: authHeaders(token),
+          signal: abort.signal,
+        });
+        if (!mounted || abort.signal.aborted) return;
+        if (res.status === 401) {
+          signOut();
+          toast('Your session ended. Sign in again.', 'error');
+          return;
+        }
+        if (!res.ok) {
+          scheduleReconnect();
+          return;
+        }
+        const payload = await res.json();
+        ticket = typeof payload?.ticket === 'string' ? payload.ticket : '';
+        if (!ticket) {
+          scheduleReconnect();
+          return;
+        }
+      } catch {
+        if (!mounted || abort.signal.aborted) return;
+        scheduleReconnect();
+        return;
+      }
+
+      if (!mounted) return;
+      const ws = new WebSocket(`${WS_URL}/api/ws?ticket=${encodeURIComponent(ticket)}`);
       socket = ws;
       ws.onopen = () => {
         if (!mounted) return;
         retryDelay = 1000;
-        // A reverse proxy closes a connection on which the page is silent for a minute.
+        // Keep the connection active so reverse proxies do not drop idle sockets.
         clearInterval(pingTimer);
         pingTimer = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send('ping'); }, 30_000);
       };
@@ -146,10 +193,7 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
           toast('Your session ended. Sign in again.', 'error');
           return;
         }
-        retryTimer = setTimeout(() => {
-          retryDelay = Math.min(retryDelay * 2, 30_000);
-          connect();
-        }, retryDelay);
+        scheduleReconnect();
       };
       ws.onerror = () => ws.close();
     };
@@ -160,6 +204,7 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
 
     return () => {
       mounted = false;
+      ticketAbort?.abort();
       document.removeEventListener('visibilitychange', onVisible);
       clearTimeout(retryTimer);
       clearTimeout(flushTimer);

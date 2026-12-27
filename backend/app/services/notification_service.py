@@ -2,9 +2,11 @@
 Apprise multi-channel notification dispatch and provider integration.
 Dispatches alerts via direct webhooks or native in-process Apprise engine (140+ services).
 """
+import html
 import logging
 import datetime
 import json
+import re
 from typing import Dict, Any, Optional, List, Union
 import httpx
 import apprise
@@ -66,7 +68,7 @@ def build_apprise_uri(notif_type: str, cfg: Dict[str, Any]) -> Optional[str]:
         pwd = cfg.get("smtpPassword", "").strip()
         to_addr = cfg.get("smtpTo", "").strip()
         from_addr = cfg.get("smtpFrom", "").strip()
-        secure = cfg.get("smtpSecure", False)
+        secure = True if cfg.get("smtpSecure") is None else bool(cfg.get("smtpSecure"))
         proto = "mailtos" if secure else "mailto"
         if host and to_addr:
             auth = f"{user}:{pwd}@" if user else ""
@@ -278,6 +280,17 @@ def send_apprise_notification(
 send_notification = send_apprise_notification
 
 
+_MASKED_LINK_RE = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
+
+
+def _neutralize_discord_links(text: str) -> str:
+    return _MASKED_LINK_RE.sub(r"\1 (\2)", str(text))
+
+
+def _escape_slack(text: str) -> str:
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def send_direct_discord(
     webhook_url: str,
     title: str,
@@ -290,13 +303,14 @@ def send_direct_discord(
     payload: Dict[str, Any] = {
         "embeds": [
             {
-                "title": title,
-                "description": body,
+                "title": _neutralize_discord_links(title)[:256],
+                "description": _neutralize_discord_links(body)[:4096],
                 "color": color,
                 "footer": {"text": "Snoomp"},
                 "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat()
             }
-        ]
+        ],
+        "allowed_mentions": {"parse": ["roles", "users"]} if prefix_message else {"parse": []},
     }
     if username:
         payload["username"] = username
@@ -332,13 +346,15 @@ def send_direct_slack(
     username: str = "",
 ) -> bool:
     """Send Slack webhook message with attachment payload."""
+    safe_title = _escape_slack(title)
+    safe_body = _escape_slack(body)
     payload: Dict[str, Any] = {
         "attachments": [
             {
-                "fallback": f"{title}: {body}",
+                "fallback": f"{safe_title}: {safe_body}",
                 "color": color,
-                "title": title,
-                "text": body,
+                "title": safe_title,
+                "text": safe_body,
                 "ts": int(datetime.datetime.now(datetime.timezone.utc).timestamp())
             }
         ]
@@ -426,7 +442,7 @@ def dispatch_notification(
             bot_token = cfg.get("telegramBotToken", "").strip()
             chat_id = cfg.get("telegramChatID", "").strip()
             if bot_token and chat_id:
-                formatted_html = f"<b>{title}</b>\n\n<pre>{body}</pre>"
+                formatted_html = f"<b>{html.escape(title)}</b>\n\n<pre>{html.escape(body)}</pre>"
                 return send_direct_telegram(bot_token, chat_id, formatted_html)
 
         elif t == "slack":

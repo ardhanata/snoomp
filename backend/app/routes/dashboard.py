@@ -1,13 +1,22 @@
 import datetime
+import hmac
 import json
 import logging
+import threading
+import time
 import redis
 import os
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case
 from typing import List, Optional, Dict, Any
 
+from app import vault
+from app.checkers.validation import (
+    validate_mongodb_conn_str,
+    validate_postgres_conn_str,
+    validate_redis_conn_str,
+)
 from app.database import get_db
 from app.models.target import Target
 from app.models.heartbeat import Heartbeat
@@ -117,65 +126,71 @@ def get_target_heartbeats(
     return [hb.to_dict() for hb in reversed(heartbeats)]
 
 @router.get("/targets/{target_id}/metrics", dependencies=[Depends(require_viewer)])
-def get_target_metrics(target_id: str, hours: int = 24, db: Session = Depends(get_db)):
+def get_target_metrics(
+    target_id: str,
+    hours: int = Query(default=24, ge=1, le=2160),
+    db: Session = Depends(get_db),
+):
     """Returns system metrics time-series (CPU, RAM, Disk) for SNMP/SSH/DB monitors."""
     since = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours)
-    
-    raw_metrics = (
-        db.query(SystemMetrics)
+    if hours <= 24:
+        bucket_seconds = max(60, (hours * 3600) // _MAX_METRIC_POINTS)
+    else:
+        bucket_seconds = 3600 if hours <= 168 else 21600
+
+    # Stream scalar columns without details_json so large windows stay bounded in memory.
+    rows = (
+        db.query(
+            SystemMetrics.checked_at,
+            SystemMetrics.cpu_percent,
+            SystemMetrics.mem_percent,
+            SystemMetrics.disk_percent,
+        )
         .filter(SystemMetrics.target_id == target_id)
         .filter(SystemMetrics.checked_at >= since)
         .order_by(SystemMetrics.checked_at.asc())
-        .all()
+        .yield_per(2000)
     )
-    if not raw_metrics:
+
+    buckets: Dict[int, List[float]] = {}
+    for checked_at, cpu, mem, disk in rows:
+        if not checked_at:
+            continue
+        aware = (
+            checked_at.replace(tzinfo=datetime.timezone.utc)
+            if checked_at.tzinfo is None
+            else checked_at
+        )
+        bucket_ts = int(aware.timestamp() // bucket_seconds) * bucket_seconds
+        b = buckets.get(bucket_ts)
+        if b is None:
+            b = [0.0, 0, 0.0, 0, 0.0, 0]
+            buckets[bucket_ts] = b
+        if cpu is not None:
+            b[0] += max(0.0, float(cpu))
+            b[1] += 1
+        if mem is not None:
+            b[2] += max(0.0, float(mem))
+            b[3] += 1
+        if disk is not None:
+            b[4] += max(0.0, float(disk))
+            b[5] += 1
+
+    if not buckets:
         return []
 
-    if hours <= 24:
-        # Short windows stay raw while they are small enough to render cheaply;
-        # only a dense series gets bucketed, sized so the result lands near the cap.
-        if len(raw_metrics) <= _MAX_METRIC_POINTS:
-            return [m.to_dict() for m in raw_metrics]
-        bucket_seconds = max(60, (hours * 3600) // _MAX_METRIC_POINTS)
-    else:
-        # Downsample metrics for multi-day timeframes (1h buckets for 7d, 6h buckets for 30d)
-        bucket_seconds = 3600 if hours <= 168 else 21600
-    buckets: Dict[int, Dict[str, List[float]]] = {}
-    for m in raw_metrics:
-        if not m.checked_at:
-            continue
-        ts = m.checked_at.timestamp()
-        bucket_ts = int(ts // bucket_seconds) * bucket_seconds
-        if bucket_ts not in buckets:
-            buckets[bucket_ts] = {"cpus": [], "mems": [], "disks": [], "details": {}}
-        if m.cpu_percent is not None: buckets[bucket_ts]["cpus"].append(max(0.0, m.cpu_percent))
-        if m.mem_percent is not None: buckets[bucket_ts]["mems"].append(max(0.0, m.mem_percent))
-        if m.disk_percent is not None: buckets[bucket_ts]["disks"].append(max(0.0, m.disk_percent))
-
-        # Carry the numeric fields out of details_json through the bucketing.
-        # Database monitors chart from these (connections, cache hit ratio,
-        # ops/sec, database size); without this they simply vanish the moment
-        # the user switches from 24h to 7d.
-        for k, v in (m.details_json or {}).items():
-            if isinstance(v, bool) or not isinstance(v, (int, float)):
-                continue
-            buckets[bucket_ts]["details"].setdefault(k, []).append(float(v))
-
     result = []
-    for b_ts in sorted(buckets.keys()):
-        b = buckets[b_ts]
+    for b_ts in sorted(buckets):
+        cpu_sum, cpu_n, mem_sum, mem_n, disk_sum, disk_n = buckets[b_ts]
         dt_str = datetime.datetime.fromtimestamp(b_ts, tz=datetime.timezone.utc).isoformat()
         result.append({
             "id": b_ts,
             "target_id": target_id,
             "checked_at": dt_str,
-            "cpu_percent": round(sum(b["cpus"]) / len(b["cpus"]), 1) if b["cpus"] else None,
-            "mem_percent": round(sum(b["mems"]) / len(b["mems"]), 1) if b["mems"] else None,
-            "disk_percent": round(sum(b["disks"]) / len(b["disks"]), 1) if b["disks"] else None,
-            "details_json": {
-                k: round(sum(vals) / len(vals), 2)
-                for k, vals in b["details"].items() if vals
-            },
+            "cpu_percent": round(cpu_sum / cpu_n, 1) if cpu_n else None,
+            "mem_percent": round(mem_sum / mem_n, 1) if mem_n else None,
+            "disk_percent": round(disk_sum / disk_n, 1) if disk_n else None,
+            "details_json": {},
         })
     return result
 
@@ -265,7 +280,11 @@ def get_target_utilization_report_endpoint(target_id: str, hours: int = 168, db:
     Provides CPU, Memory, Disk, Database, and saturation statistics.
     """
     _check_period(hours)
-    return get_target_utilization_report(target_id=target_id, hours=hours, db=db)
+    return history.cached(
+        ("utilization", target_id, hours),
+        45,
+        lambda: get_target_utilization_report(target_id=target_id, hours=hours, db=db),
+    )
 
 
 #: Earlier problems with a finding on the Cockpit; the Incidents page has it for all.
@@ -307,140 +326,249 @@ def get_executive(period: str = "30d", db: Session = Depends(get_db)):
     return history.cached(("executive", period), 45, lambda: executive.summary(db, period))
 
 
-# F9: Payload allowlist and size cap for push endpoint
 _PUSH_ALLOWED_KEYS = frozenset({
     "cpu", "cpu_percent", "memory", "mem_percent", "disk", "disk_percent",
-    "uptime", "hostname", "msg", "status", "push_received",
+    "uptime", "hostname", "msg",
 })
-_PUSH_MAX_PAYLOAD_BYTES = 32 * 1024  # 32 KB
+_PUSH_STRING_FIELDS = ("uptime", "hostname", "msg")
+_PUSH_MAX_STR_LEN = 200
+_PUSH_MAX_PAYLOAD_BYTES = 32 * 1024
+_PUSH_RATE_LIMIT = 30
+_PUSH_RATE_WINDOW = 60.0
+_push_rate_lock = threading.Lock()
+_push_hits: Dict[str, List[float]] = {}
 
-# Push endpoint: publicly accessible (or optionally secured by query token, but target_id acts as token)
-@router.api_route("/push/{target_id}", methods=["GET", "POST"])
-def receive_push_heartbeat(target_id: str, request: Request = None, payload: Dict[str, Any] = None, db: Session = Depends(get_db)):
-    """
-    Public push monitor endpoint. 
-    Accepts GET or POST requests. Can accept JSON metrics for CPU, RAM, and Disk.
-    """
-    target = db.query(Target).filter_by(id=target_id).first()
-    if not target or not target.enabled or target.type.lower() != "push":
-        raise HTTPException(status_code=404, detail="Active push target not found")
-        
+
+def _extract_push_token(request: Request) -> str:
+    header = request.headers.get("x-push-token")
+    if header:
+        return header.strip()
+    query_tok = (request.query_params.get("token") or "").strip()
+    if query_tok:
+        return query_tok
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+def _check_push_rate(target_id: str) -> None:
+    now = time.monotonic()
+    cutoff = now - _PUSH_RATE_WINDOW
+    with _push_rate_lock:
+        for stale_id in [k for k, ts in _push_hits.items() if not ts or ts[-1] < cutoff]:
+            _push_hits.pop(stale_id, None)
+        hits = [t for t in _push_hits.get(target_id, ()) if t >= cutoff]
+        if len(hits) >= _PUSH_RATE_LIMIT:
+            _push_hits[target_id] = hits
+            raise HTTPException(status_code=429, detail="Too many push heartbeats")
+        hits.append(now)
+        _push_hits[target_id] = hits
+
+
+def _record_push(target: Target, payload: Optional[Dict[str, Any]], db: Session) -> Dict[str, Any]:
+    target_id = target.id
     cpu = None
     mem = None
     disk = None
     uptime = None
-    details = {"push_received": True}
-    
-    # If payload is provided (POST JSON)
+    details: Dict[str, Any] = {"push_received": True}
+
     if payload:
-        # F9: Reject oversized payloads
-        import sys
-        if sys.getsizeof(str(payload)) > _PUSH_MAX_PAYLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Payload too large")
-
-        # F9: Only keep allowed keys
         filtered = {k: v for k, v in payload.items() if k in _PUSH_ALLOWED_KEYS}
-
-        # Check standard names: cpu, cpu_percent, memory, mem_percent, disk, disk_percent
         try:
             cpu = read_metric(filtered, "cpu", "cpu_percent")
             mem = read_metric(filtered, "memory", "mem_percent")
             disk = read_metric(filtered, "disk", "disk_percent")
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
+
+        if "uptime" in filtered and not isinstance(filtered["uptime"], str):
+            raise HTTPException(status_code=400, detail="uptime must be a string")
+        for field in _PUSH_STRING_FIELDS:
+            if field in filtered and isinstance(filtered[field], str):
+                filtered[field] = filtered[field][:_PUSH_MAX_STR_LEN]
+
         uptime = filtered.get("uptime")
         details.update(filtered)
-        # Thresholds and charts read the *_percent names whichever spelling the host sent.
-        for key, value in (("cpu_percent", cpu), ("mem_percent", mem), ("disk_percent", disk)):
+        details["push_received"] = True
+
+        clamped_cpu = max(0.0, min(100.0, cpu)) if cpu is not None else None
+        clamped_mem = max(0.0, min(100.0, mem)) if mem is not None else None
+        clamped_disk = max(0.0, min(100.0, disk)) if disk is not None else None
+        for key, value in (("cpu_percent", clamped_cpu), ("mem_percent", clamped_mem), ("disk_percent", clamped_disk)):
             if value is not None:
                 details[key] = value
+        for raw_key, value in (("cpu", clamped_cpu), ("memory", clamped_mem), ("disk", clamped_disk)):
+            if raw_key in details and value is not None:
+                details[raw_key] = value
+    else:
+        clamped_cpu = None
+        clamped_mem = None
+        clamped_disk = None
 
     # Same thresholds as SSH and SNMP monitors: the monitor's own, then the fleet-wide ones.
-    status, error = threshold_service.apply(
+    status_val, error = threshold_service.apply(
         target, "up", 0.0, details, global_thresholds=get_section("thresholds", db)
     )
-        
-    # Log Heartbeat
+
     hb = Heartbeat(
         target_id=target_id,
-        status=status,
+        status=status_val,
         response_time_ms=0.0,
         error=error,
-        msg=PUSH_RECEIVED_MSG
+        msg=PUSH_RECEIVED_MSG,
     )
     db.add(hb)
     db.flush()
-    
-    # Log metrics if provided
-    if cpu is not None or mem is not None or disk is not None:
+
+    if clamped_cpu is not None or clamped_mem is not None or clamped_disk is not None:
         metric_row = SystemMetrics(
             target_id=target_id,
-            cpu_percent=max(0.0, min(100.0, cpu)) if cpu is not None else None,
-            mem_percent=max(0.0, min(100.0, mem)) if mem is not None else None,
-            disk_percent=max(0.0, min(100.0, disk)) if disk is not None else None,
-            uptime=str(uptime) if uptime is not None else None,
-            details_json=details
+            cpu_percent=clamped_cpu,
+            mem_percent=clamped_mem,
+            disk_percent=clamped_disk,
+            uptime=uptime,
+            details_json=details,
         )
         db.add(metric_row)
-        
-    change = incidents.record_transition(db, target, status, incidents.retries_of(target, get_section("defaults", db)))
+
+    change = incidents.record_transition(db, target, status_val, incidents.retries_of(target, get_section("defaults", db)))
     db.commit()
 
     if change:
         # Delivery can take seconds, so the worker does it and the pushing host is not kept waiting.
         try:
             from worker.tasks import send_transition_alert_task
-            send_transition_alert_task.delay(target_id, change.previous, status, error, change.downtime_seconds)
+            send_transition_alert_task.delay(target_id, change.previous, status_val, error, change.downtime_seconds)
         except Exception:
             logger.exception("Could not queue alert for push target %s", target_id)
-    
-    # Publish to Redis for WebSockets
+
     update_payload = {
         "target_id": target_id,
-        "status": status,
+        "status": status_val,
         "response_time_ms": 0.0,
         "error": error,
         "details": details,
         "metrics": details or None,
-        "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
+        "checked_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
     publish_update(update_payload)
-    
+
     return {"status": "ok", "message": "Heartbeat registered"}
 
-@router.get("/targets/{target_id}/db-engine-status", dependencies=[Depends(require_viewer)])
-def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
+
+# Push endpoint authenticated by each target's dedicated push_token.
+@router.api_route("/push/{target_id}", methods=["GET", "POST"])
+async def receive_push_heartbeat(target_id: str, request: Request, db: Session = Depends(get_db)):
+    """Push monitor endpoint accepting GET or POST requests with optional JSON metrics."""
+    target = db.query(Target).filter_by(id=target_id).first()
+    if not target or not target.enabled or target.type.lower() != "push":
+        raise HTTPException(status_code=404, detail="Active push target not found")
+
+    try:
+        stored_token = target.config_json_raw().get("push_token")
+    except vault.VaultError:
+        raise
+    provided_token = _extract_push_token(request)
+    if (
+        not isinstance(stored_token, str)
+        or not stored_token
+        or not provided_token
+        or not hmac.compare_digest(provided_token, stored_token)
+    ):
+        raise HTTPException(status_code=401, detail="Invalid push token")
+
+    _check_push_rate(target_id)
+
+    payload: Optional[Dict[str, Any]] = None
+    if request.method in ("POST", "PUT"):
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > _PUSH_MAX_PAYLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Payload too large")
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid Content-Length header")
+
+        # Stream the body so FastAPI never buffers an unbounded payload before size checks run.
+        chunks = bytearray()
+        async for chunk in request.stream():
+            chunks.extend(chunk)
+            if len(chunks) > _PUSH_MAX_PAYLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="Payload too large")
+        body = bytes(chunks).strip()
+        if body:
+            try:
+                parsed = json.loads(body)
+            except (ValueError, UnicodeDecodeError):
+                raise HTTPException(status_code=400, detail="Invalid JSON payload")
+            if not isinstance(parsed, dict):
+                raise HTTPException(status_code=400, detail="Payload must be a JSON object")
+            payload = parsed
+
+    return _record_push(target, payload, db)
+
+
+def _scalar(val: Any) -> Any:
+    return val if isinstance(val, (str, int, float, bool)) else None
+
+
+@router.get("/targets/{target_id}/db-engine-status")
+def get_db_engine_status(
+    target_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_viewer),
+):
     """Fetches real-time database details and slow logs directly from the target database."""
     target = db.query(Target).filter_by(id=target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
-        
+
     t_type = target.type.lower()
-    conn_str = target.config_json_raw().get("connection_string", "")
-    
-    if not conn_str:
+    if t_type not in ("db", "mongodb", "redis"):
+        raise HTTPException(status_code=400, detail="Diagnostics only supported for PostgreSQL, MongoDB, and Redis targets")
+
+    is_viewer = current_user.role == "viewer"
+
+    try:
+        raw_conn_str = target.check_config().get("connection_string", "")
+    except vault.VaultError:
+        raise
+    if not raw_conn_str:
         raise HTTPException(status_code=400, detail="Connection URI not configured for this target")
-        
+
     try:
         if t_type == "db":
-            # PostgreSQL Engine Diagnostics
+            conn_str = validate_postgres_conn_str(raw_conn_str)
+        elif t_type == "mongodb":
+            conn_str = validate_mongodb_conn_str(raw_conn_str)
+        else:
+            conn_str = validate_redis_conn_str(raw_conn_str)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    def load() -> Dict[str, Any]:
+        if t_type == "db":
             import psycopg2
             import psycopg2.extras
-            with psycopg2.connect(conn_str, connect_timeout=5) as conn:
+            conn = None
+            try:
+                conn = psycopg2.connect(
+                    conn_str,
+                    connect_timeout=3,
+                    options="-c statement_timeout=4000",
+                )
                 with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cursor:
-                    # Version
                     cursor.execute("SELECT version()")
                     version_full = cursor.fetchone()["version"]
-                    
-                    # Uptime
+
                     cursor.execute("SELECT pg_postmaster_start_time()")
                     uptime_start = cursor.fetchone()["pg_postmaster_start_time"]
                     uptime_seconds = None
                     if uptime_start:
-                        import datetime as dt
-                        uptime_seconds = (dt.datetime.now(uptime_start.tzinfo) - uptime_start).total_seconds()
-                    
-                    # Total server size across all databases
+                        uptime_seconds = (datetime.datetime.now(uptime_start.tzinfo) - uptime_start).total_seconds()
+
                     cursor.execute("""
                         SELECT sum(pg_database_size(datname)) / (1024.0 * 1024.0) AS total_mb,
                                count(*) AS db_count
@@ -449,21 +577,18 @@ def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
                     size_row = cursor.fetchone()
                     total_server_mb = round(float(size_row["total_mb"] or 0), 2)
                     db_count = size_row["db_count"]
-                    
-                    # Connection statistics
+
                     cursor.execute("SELECT count(*) AS active FROM pg_stat_activity WHERE state IS NOT NULL")
                     active_conns = cursor.fetchone()["active"]
                     cursor.execute("SELECT setting::int FROM pg_settings WHERE name = 'max_connections'")
                     max_conns = cursor.fetchone()["setting"]
-                    
-                    # Server configuration parameters
+
                     cursor.execute("""
                         SELECT name, setting, unit FROM pg_settings 
                         WHERE name IN ('shared_buffers', 'effective_cache_size', 'work_mem', 'maintenance_work_mem')
                     """)
-                    config_rows = cursor.fetchall()
                     server_config = {}
-                    for cr in config_rows:
+                    for cr in cursor.fetchall():
                         val = int(cr["setting"])
                         unit = cr["unit"] or ""
                         if unit == "8kB":
@@ -472,30 +597,31 @@ def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
                             server_config[cr["name"]] = f"{round(val / 1024)} MB"
                         else:
                             server_config[cr["name"]] = f"{val} {unit}".strip()
-                    
-                    # Active slow queries (> 1s) and long-idle connection leaks (> 3m)
-                    cursor.execute("""
-                        SELECT pid, usename, datname, client_addr, application_name, state, 
-                               COALESCE(now() - query_start, now() - state_change) AS duration, query 
-                        FROM pg_stat_activity 
-                        WHERE (
-                            (state = 'active' AND (now() - query_start) > interval '1 second')
-                            OR (state = 'idle' AND (now() - state_change) > interval '3 minutes')
-                        )
-                          AND pid <> pg_backend_pid()
-                          AND query NOT LIKE '%pg_stat_activity%'
-                        ORDER BY duration DESC 
-                        LIMIT 25
-                    """)
-                    slow_queries = cursor.fetchall()
-                    for sq in slow_queries:
-                        if sq.get("duration"):
-                            sq["duration_sec"] = sq["duration"].total_seconds()
-                            del sq["duration"]
-                        if sq.get("client_addr"):
-                            sq["client_addr"] = str(sq["client_addr"])
-                            
-                    # List all databases with sizes
+
+                    if is_viewer:
+                        slow_queries = []
+                    else:
+                        cursor.execute("""
+                            SELECT pid, usename, datname, client_addr, application_name, state, 
+                                   COALESCE(now() - query_start, now() - state_change) AS duration, query 
+                            FROM pg_stat_activity 
+                            WHERE (
+                                (state = 'active' AND (now() - query_start) > interval '1 second')
+                                OR (state = 'idle' AND (now() - state_change) > interval '3 minutes')
+                            )
+                              AND pid <> pg_backend_pid()
+                              AND query NOT LIKE '%pg_stat_activity%'
+                            ORDER BY duration DESC 
+                            LIMIT 25
+                        """)
+                        slow_queries = cursor.fetchall()
+                        for sq in slow_queries:
+                            if sq.get("duration"):
+                                sq["duration_sec"] = sq["duration"].total_seconds()
+                                del sq["duration"]
+                            if sq.get("client_addr"):
+                                sq["client_addr"] = str(sq["client_addr"])
+
                     cursor.execute("""
                         SELECT d.datname AS table_name,
                                pg_size_pretty(pg_database_size(d.datname)) AS total_size,
@@ -508,7 +634,6 @@ def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
                     for db_row in databases:
                         db_row.pop("size_bytes", None)
 
-                    # List tablespaces with size and location
                     tablespaces = []
                     try:
                         cursor.execute("""
@@ -521,121 +646,150 @@ def get_db_engine_status(target_id: str, db: Session = Depends(get_db)):
                         tablespaces = cursor.fetchall()
                     except Exception:
                         tablespaces = []
-                    
-                    return {
+
+                    payload = {
                         "type": "postgresql",
                         "info": {
-                            "version": version_full,
-                            "uptime_start": uptime_start.isoformat() if uptime_start else None,
-                            "uptime_seconds": uptime_seconds,
-                            "storage_size_mb": total_server_mb,
-                            "database_count": db_count,
-                            "active_connections": active_conns,
-                            "max_connections": max_conns,
-                            "shared_buffers": server_config.get("shared_buffers"),
-                            "effective_cache_size": server_config.get("effective_cache_size"),
-                            "work_mem": server_config.get("work_mem"),
+                            "version": _scalar(version_full),
+                            "uptime_start": _scalar(uptime_start.isoformat() if uptime_start else None),
+                            "uptime_seconds": _scalar(uptime_seconds),
+                            "storage_size_mb": _scalar(total_server_mb),
+                            "database_count": _scalar(db_count),
+                            "active_connections": _scalar(active_conns),
+                            "max_connections": _scalar(max_conns),
+                            "shared_buffers": _scalar(server_config.get("shared_buffers")),
+                            "effective_cache_size": _scalar(server_config.get("effective_cache_size")),
+                            "work_mem": _scalar(server_config.get("work_mem")),
                         },
                         "slow_queries": slow_queries,
                         "tables": databases,
-                        "tablespaces": tablespaces
+                        "tablespaces": tablespaces,
                     }
-                    
-        elif t_type == "mongodb":
-            # MongoDB Engine Diagnostics
-            from pymongo import MongoClient
-            client = MongoClient(conn_str, serverSelectionTimeoutMS=3000)
-            server_status = client.admin.command("serverStatus")
-            
-            # Fetch current running operations
-            current_ops = client.admin.command("currentOp", {"$all": True})
-            in_progress = []
-            for op in current_ops.get("inprog", []):
-                # Filter client queries/commands taking > 1 second
-                if op.get("secs_running", 0) > 1 and op.get("op") != "none":
-                    in_progress.append({
-                        "pid": op.get("opid"),
-                        "usename": op.get("appName", "N/A"),
-                        "client_addr": op.get("client", "N/A"),
-                        "state": op.get("op"),
-                        "duration_sec": op.get("secs_running"),
-                        "query": str(op.get("command", {}))
-                    })
-                    
-            # Fetch storage stats for all databases
-            total_storage_mb = 0
-            tables_info = []
-            
-            try:
-                dbs = client.list_database_names()
-                for db_name in dbs:
-                    db_stats = client[db_name].command("dbStats")
-                    size_mb = round(db_stats.get("storageSize", 0) / (1024 * 1024), 2)
-                    total_storage_mb += size_mb
-                    tables_info.append({"table_name": db_name, "total_size": f"{size_mb} MB"})
-            except Exception:
-                tables_info = []
+                    if is_viewer:
+                        payload["queries_hidden"] = True
+                    return payload
+            finally:
+                if conn is not None:
+                    conn.close()
 
-            # Admin DB for global objects count
-            admin_stats = client.admin.command("dbStats")
-            
-            client.close()
-            
-            connections = server_status.get("connections", {})
-            mem = server_status.get("mem", {})
-            
-            return {
-                "type": "mongodb",
-                "info": {
-                    "version": server_status.get("version"),
-                    "uptime_seconds": server_status.get("uptime"),
-                    "storage_size_mb": round(total_storage_mb, 2),
-                    "database_count": len(tables_info),
-                    "active_connections": connections.get("current", 0),
-                    "max_connections": connections.get("current", 0) + connections.get("available", 0),
-                    "shared_buffers": f"{mem.get('resident', 0)} MB",
-                    "effective_cache_size": f"{mem.get('virtual', 0)} MB",
-                    "objects_count": admin_stats.get("objects", 0),
-                    "collections_count": admin_stats.get("collections", 0)
-                },
-                "slow_queries": in_progress[:15],
-                "tables": sorted(tables_info, key=lambda x: float(x["total_size"].replace(" MB", "")), reverse=True)
-            }
-            
-        elif t_type == "redis":
-            # Redis Engine Diagnostics
-            import redis
-            r = redis.Redis.from_url(conn_str, socket_timeout=3)
-            info = r.info()
-            
-            # Fetch slowlog entries
-            slowlog = r.slowlog_get(num=15)
-            formatted_slowlog = []
-            for entry in slowlog:
-                # Redis returns: {id, start_time, duration, command}
-                formatted_slowlog.append({
-                    "pid": entry.get("id"),
-                    "usename": "Redis Client",
-                    "client_addr": "N/A",
-                    "state": "SLOWLOG",
-                    "duration_sec": entry.get("duration", 0) / 1000000.0, # convert microseconds to seconds
-                    "query": " ".join([c.decode("utf-8", errors="ignore") if isinstance(c, bytes) else str(c) for c in entry.get("command", [])])
-                })
-                
-            return {
-                "type": "redis",
-                "info": {
-                    "version": info.get("redis_version"),
-                    "uptime_seconds": info.get("uptime_in_seconds"),
-                    "used_memory_human": info.get("used_memory_human"),
-                    "peak_memory_human": info.get("used_memory_peak_human")
-                },
-                "slow_queries": formatted_slowlog,
-                "tables": [{"table_name": f"DB {k.replace('db', '')}", "total_size": f"{v.get('keys', 0)} keys"} for k, v in info.items() if k.startswith("db") and isinstance(v, dict)]
-            }
-            
+        elif t_type == "mongodb":
+            from pymongo import MongoClient
+            client = None
+            try:
+                client = MongoClient(
+                    conn_str,
+                    serverSelectionTimeoutMS=3000,
+                    connectTimeoutMS=3000,
+                    socketTimeoutMS=4000,
+                )
+                server_status = client.admin.command("serverStatus")
+
+                if is_viewer:
+                    in_progress = []
+                else:
+                    current_ops = client.admin.command("currentOp", {"$all": True})
+                    in_progress = []
+                    for op in current_ops.get("inprog", []):
+                        if op.get("secs_running", 0) > 1 and op.get("op") != "none":
+                            in_progress.append({
+                                "pid": op.get("opid"),
+                                "usename": op.get("appName", "N/A"),
+                                "client_addr": op.get("client", "N/A"),
+                                "state": op.get("op"),
+                                "duration_sec": op.get("secs_running"),
+                                "query": str(op.get("command", {})),
+                            })
+
+                total_storage_mb = 0
+                tables_info = []
+                try:
+                    for db_name in client.list_database_names():
+                        db_stats = client[db_name].command("dbStats")
+                        size_mb = round(db_stats.get("storageSize", 0) / (1024 * 1024), 2)
+                        total_storage_mb += size_mb
+                        tables_info.append({"table_name": db_name, "total_size": f"{size_mb} MB"})
+                except Exception:
+                    tables_info = []
+
+                admin_stats = client.admin.command("dbStats")
+                connections = server_status.get("connections", {})
+                mem = server_status.get("mem", {})
+
+                payload = {
+                    "type": "mongodb",
+                    "info": {
+                        "version": _scalar(server_status.get("version")),
+                        "uptime_seconds": _scalar(server_status.get("uptime")),
+                        "storage_size_mb": _scalar(round(total_storage_mb, 2)),
+                        "database_count": _scalar(len(tables_info)),
+                        "active_connections": _scalar(connections.get("current", 0)),
+                        "max_connections": _scalar(connections.get("current", 0) + connections.get("available", 0)),
+                        "shared_buffers": _scalar(f"{mem.get('resident', 0)} MB"),
+                        "effective_cache_size": _scalar(f"{mem.get('virtual', 0)} MB"),
+                        "objects_count": _scalar(admin_stats.get("objects", 0)),
+                        "collections_count": _scalar(admin_stats.get("collections", 0)),
+                    },
+                    "slow_queries": in_progress[:15],
+                    "tables": sorted(tables_info, key=lambda x: float(x["total_size"].replace(" MB", "")), reverse=True),
+                }
+                if is_viewer:
+                    payload["queries_hidden"] = True
+                return payload
+            finally:
+                if client is not None:
+                    client.close()
+
         else:
-            raise HTTPException(status_code=400, detail="Diagnostics only supported for PostgreSQL, MongoDB, and Redis targets")
+            r = None
+            try:
+                r = redis.Redis.from_url(
+                    conn_str,
+                    socket_timeout=3,
+                    socket_connect_timeout=3,
+                )
+                info = r.info()
+                if is_viewer:
+                    formatted_slowlog = []
+                else:
+                    formatted_slowlog = []
+                    for entry in r.slowlog_get(num=15):
+                        formatted_slowlog.append({
+                            "pid": entry.get("id"),
+                            "usename": "Redis Client",
+                            "client_addr": "N/A",
+                            "state": "SLOWLOG",
+                            "duration_sec": entry.get("duration", 0) / 1000000.0,
+                            "query": " ".join(
+                                c.decode("utf-8", errors="ignore") if isinstance(c, bytes) else str(c)
+                                for c in entry.get("command", [])
+                            ),
+                        })
+
+                payload = {
+                    "type": "redis",
+                    "info": {
+                        "version": _scalar(info.get("redis_version")),
+                        "uptime_seconds": _scalar(info.get("uptime_in_seconds")),
+                        "used_memory_human": _scalar(info.get("used_memory_human")),
+                        "peak_memory_human": _scalar(info.get("used_memory_peak_human")),
+                    },
+                    "slow_queries": formatted_slowlog,
+                    "tables": [
+                        {"table_name": f"DB {k.replace('db', '')}", "total_size": f"{v.get('keys', 0)} keys"}
+                        for k, v in info.items() if k.startswith("db") and isinstance(v, dict)
+                    ],
+                }
+                if is_viewer:
+                    payload["queries_hidden"] = True
+                return payload
+            finally:
+                if r is not None:
+                    r.close()
+
+    try:
+        return history.cached(("db_engine", target_id, is_viewer), 15, load)
+    except (HTTPException, vault.VaultError):
+        raise
     except Exception as e:
         logger.warning("Failed to query database engine diagnostics for target %s: %s", target_id, describe_error(e))
         raise HTTPException(status_code=500, detail="Could not query database engine diagnostics.")

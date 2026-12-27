@@ -8,7 +8,7 @@ import { SnoompLogo, SnoompLoader } from './SnoompLogo';
 import { plural } from '../utils/plural';
 import { systemOf } from '../utils/tags';
 import { percent } from '../utils/percent';
-import { formatDate, formatDuration, formatMoment, formatTime, formatTimeWithSeconds } from '../utils/time';
+import { asUtc, formatDate, formatDuration, formatMoment, formatTime, formatTimeWithSeconds } from '../utils/time';
 
 const API_URL = import.meta.env.VITE_API_URL || (typeof window !== 'undefined' ? window.location.origin : '');
 const REFRESH_MS = 30_000;
@@ -22,7 +22,20 @@ const stateOf = (status: string): State => (
   status === 'up' || status === 'down' || status === 'maintenance' ? status : ['warning', 'degraded', 'critical'].includes(status) ? 'degraded' : 'unknown'
 );
 
-interface Service { id: string; name: string; tags: string[]; status: string }
+const safeLogoUrl = (url?: string | null): string | null => {
+  if (typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null;
+  } catch {
+    return null;
+  }
+};
+
+interface Service { id: string; name: string; tags?: string[]; group?: string | null; status: string }
 interface Outage { target_id: string; started_at: string; ended_at: string | null }
 interface Work { id: number; reason: string; target_ids: string[]; starts_at: string; ends_at: string }
 interface StatusData {
@@ -126,7 +139,8 @@ const Outages = ({ outages, services, days }: { outages: Outage[]; services: Ser
     entries.set(name, [...(entries.get(name) ?? []), outage]);
     byDay.set(day, entries);
   }
-  const length = (o: Outage) => (o.ended_at ? new Date(o.ended_at).getTime() : Date.now()) - new Date(o.started_at).getTime();
+  const length = (o: Outage) =>
+    (o.ended_at ? new Date(asUtc(o.ended_at)).getTime() : Date.now()) - new Date(asUtc(o.started_at)).getTime();
   const text = (list: Outage[]) => {
     const total = formatDuration(list.reduce((sum, o) => sum + length(o), 0));
     const open = list.find(o => !o.ended_at);
@@ -178,15 +192,16 @@ const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
 
   const groups = new Map<string, Service[]>();
   for (const s of services) {
-    const group = systemOf(s.tags) ?? 'Other services';
+    const group = s.group || systemOf(s.tags) || 'Other services';
     groups.set(group, [...(groups.get(group) ?? []), s]);
   }
-  const start = new Date(history.start).getTime();
+  const start = new Date(asUtc(history.start)).getTime();
+  const logoUrl = safeLogoUrl(page.logo_url);
 
   return (
     <Shell>
       <header className="status-head">
-        {page.logo_url ? <img src={page.logo_url} alt="" height="32" /> : <SnoompLogo width={96} />}
+        {logoUrl ? <img src={logoUrl} alt="" height="32" /> : <SnoompLogo width={96} />}
         <div><strong>{page.name}</strong>{page.description ? <span>{page.description}</span> : null}</div>
       </header>
 

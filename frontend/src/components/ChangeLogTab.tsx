@@ -30,8 +30,18 @@ const SHOWN = 3;
 const text = (value: unknown): string => {
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return 'empty';
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
-  if (Array.isArray(value)) return value.join(', ');
-  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(value) ? formatDateTime(value) : String(value);
+  if (Array.isArray(value)) return value.map(item => (item && typeof item === 'object' ? JSON.stringify(item) : String(item))).join(', ');
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  if (typeof value === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/i.test(value) && !Number.isNaN(Date.parse(value))) {
+    return formatDateTime(value);
+  }
+  return String(value);
 };
 
 const Changes = ({ items }: { items: Change[] }) => {
@@ -63,9 +73,12 @@ const ChangeLogTab: React.FC<Props> = ({ apiUrl, token, monitors, onOpenMonitor,
   const load = async (before?: number) => {
     wanted.current = query;
     setBusy(true);
+    const params = new URLSearchParams(query);
+    if (before) params.set('before', String(before));
+    const qs = params.toString();
     try {
-      const page: Found = await request(access, 'GET', `/audit?${query}${before ? `&before=${before}` : ''}`);
-      if (wanted.current !== query) return; // the filters changed meanwhile
+      const page: Found = await request(access, 'GET', qs ? `/audit?${qs}` : '/audit');
+      if (wanted.current !== query) return;
       setFound(old => (before && old ? { ...page, items: [...old.items, ...page.items] } : page));
       setError('');
     } catch (err: any) { if (wanted.current === query) setError(err.message); }
@@ -74,7 +87,7 @@ const ChangeLogTab: React.FC<Props> = ({ apiUrl, token, monitors, onOpenMonitor,
   useEffect(() => { load(); }, [query, access]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const download = async () => {
-    const result = await downloadPdf(`${apiUrl}/api/audit/export?${query}`, token, 'snoomp-change-log.csv');
+    const result = await downloadPdf(`${apiUrl}/api/audit/export${query ? `?${query}` : ''}`, token, 'snoomp-change-log.csv');
     if (result.ok) onToast('Change log downloaded'); else onToast(result.error ?? 'The change log did not download.', 'error');
   };
   const set = (key: keyof typeof filters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setFilters(f => ({ ...f, [key]: e.target.value }));

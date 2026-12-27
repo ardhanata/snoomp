@@ -3,26 +3,33 @@ import time
 import re
 from icmplib import ping, SocketPermissionError
 from app.checkers.base import CheckerResult
+from app.checkers.validation import clamp_int
+
+_HOST_PATTERN = re.compile(r"^[a-zA-Z0-9._:-]+$")
+
+
+def _is_valid_host(host: str) -> bool:
+    return isinstance(host, str) and bool(host) and len(host) <= 253 and not host.startswith("-") and bool(_HOST_PATTERN.fullmatch(host))
+
 
 def _ping_subprocess(host: str, count: int = 3, timeout_sec: int = 2) -> CheckerResult:
     """Fallback ping using system ping command."""
-    # Validate host to prevent argument injection.
-    if not re.match(r'^[a-zA-Z0-9._:-]+$', host) or host.startswith('-'):
-        return CheckerResult(status="down", response_time_ms=0.0, error=f"Invalid host: {host}")
+    count = clamp_int(count, 3, 1, 5)
+    timeout_sec = clamp_int(timeout_sec, 2, 1, 5)
+    if not _is_valid_host(host):
+        return CheckerResult(status="down", response_time_ms=0.0, error="Invalid host")
 
     start = time.monotonic()
 
-    # iputils-ping (see Dockerfile). '--' separates flags from the host so a
-    # host beginning with '-' cannot be read as an option.
+    # '--' stops iputils-ping from treating a host as a flag.
     cmd = ["ping", "-c", str(count), "-W", str(timeout_sec), "--", host]
-
 
     try:
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout_sec * count + 1)
         elapsed = (time.monotonic() - start) * 1000
         
         if res.returncode == 0:
-            avg_rtt = elapsed / count
+            avg_rtt = elapsed / count if count > 0 else 0.0
             match = re.search(r'(?:Average = |/)([\d\.]+)(?:ms)?', res.stdout)
             if match:
                 avg_rtt = float(match.group(1))
@@ -48,6 +55,10 @@ def _ping_subprocess(host: str, count: int = 3, timeout_sec: int = 2) -> Checker
 
 def check_icmp(host: str, count: int = 3, timeout: int = 2) -> CheckerResult:
     """Sends ICMP echo requests using icmplib, falling back to subprocess if permissions fail."""
+    count = clamp_int(count, 3, 1, 5)
+    timeout = clamp_int(timeout, 2, 1, 5)
+    if not _is_valid_host(host):
+        return CheckerResult(status="down", response_time_ms=0.0, error="Invalid host")
     try:
         # privileged=False uses UDP sockets (available on most modern OS)
         result = ping(host, count=count, timeout=timeout, privileged=False)

@@ -1,5 +1,5 @@
 import datetime
-from sqlalchemy import Column, Integer, String, Boolean, DateTime
+from sqlalchemy import BigInteger, Column, Integer, String, Boolean, DateTime
 from app.database import Base
 
 class User(Base):
@@ -14,7 +14,7 @@ class User(Base):
     reset_token = Column(String, nullable=True, index=True)
     reset_token_expires = Column(DateTime, nullable=True)
     # Raised on every password change; tokens carrying an older number are rejected.
-    token_version = Column(Integer, default=0, server_default="0", nullable=False)
+    token_version = Column(BigInteger, default=0, server_default="0", nullable=False)
     #: An administrator chose the password: the person must replace it before anything else.
     password_temporary = Column(Boolean, default=False, server_default="false", nullable=False)
     last_login_at = Column(DateTime, nullable=True)

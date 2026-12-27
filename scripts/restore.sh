@@ -7,6 +7,7 @@
 # The backup goes into a new database first. Only when it is complete does it take the place of the
 # current one, which stays as <name>_old until the next restore. A failed restore changes nothing.
 set -euo pipefail
+umask 077
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -38,7 +39,7 @@ finish() {
   rm -rf "$TMP"
   if [ "$STOPPED" = true ]; then
     step "Starting Snoomp..."
-    $COMPOSE start api worker backup </dev/null || true
+    $COMPOSE up -d api worker backup </dev/null || true
   fi
   if [ "$code" -ne 0 ]; then echo "[ERROR] The restore did not complete. The current database is unchanged." >&2; fi
 }
@@ -47,23 +48,39 @@ trap finish EXIT
 DUMP="$FILE"
 case "$FILE" in
   *.tar.gz|*.tgz)
+    [ -f "$FILE" ] && [ ! -L "$FILE" ] || stop "Archive must be a regular non-symlink file: $FILE"
+    step "Validating archive members..."
+    ARCHIVE_LIST="$(tar -tzf "$FILE")" || stop "Failed to read archive listing."
+    while IFS= read -r member; do
+      [ -n "$member" ] || continue
+      case "$member" in
+        /*|..|../*|*/..|*/../*)
+          stop "Refusing unsafe archive member: $member" ;;
+      esac
+    done <<< "$ARCHIVE_LIST"
     step "Extracting the archive..."
     tar -xzf "$FILE" -C "$TMP"
     DUMP="$TMP/database.dump"
-    [ -f "$DUMP" ] || stop "The archive has no database.dump."
-    if [ -f "$TMP/snoomp.env" ]; then
+    [ -f "$DUMP" ] && [ ! -L "$DUMP" ] || stop "The archive has no valid database.dump."
+    if [ -e "$TMP/snoomp.env" ] || [ -L "$TMP/snoomp.env" ]; then
+      [ -f "$TMP/snoomp.env" ] && [ ! -L "$TMP/snoomp.env" ] || stop "Archive snoomp.env must be a regular non-symlink file."
       if [ "${2:-}" = "--restore-env" ]; then
+        [ ! -L .env ] || stop "Existing .env is a symlink; refusing to overwrite."
         RESTORE_ENV=true
       else
         step "The archive has an .env file. Use --restore-env to restore it too."
       fi
     fi ;;
+  *)
+    [ -f "$DUMP" ] && [ ! -L "$DUMP" ] || stop "Backup file must be a regular non-symlink file: $DUMP" ;;
 esac
 
 step "Starting the database..."
 $COMPOSE up -d db </dev/null
-PG_USER="$($COMPOSE exec -T db printenv POSTGRES_USER </dev/null)"
-PG_DB="$($COMPOSE exec -T db printenv POSTGRES_DB </dev/null)"
+PG_USER="$($COMPOSE exec -T db printenv POSTGRES_USER </dev/null | tr -d '\r')"
+PG_DB="$($COMPOSE exec -T db printenv POSTGRES_DB </dev/null | tr -d '\r')"
+[[ "$PG_USER" =~ ^[A-Za-z0-9_]+$ ]] || stop "Invalid POSTGRES_USER identifier."
+[[ "$PG_DB" =~ ^[A-Za-z0-9_]+$ ]] || stop "Invalid POSTGRES_DB identifier."
 for try in $(seq 1 30); do
   if $COMPOSE exec -T db pg_isready -q -U "$PG_USER" -d "$PG_DB" </dev/null; then break; fi
   [ "$try" -lt 30 ] || stop "The database did not become ready."
@@ -87,6 +104,10 @@ MONITORS="$(sql "$NEW" "SELECT count(*) FROM targets")"
 CHECKS="$(sql "$NEW" "SELECT count(*) FROM heartbeats")"
 LAST="$(sql "$NEW" "SELECT coalesce(to_char(max(checked_at) + interval '7 hours', 'YYYY-MM-DD HH24:MI') || ' WIB', 'none') FROM heartbeats")"
 
+# Invalidate sessions and password reset tokens that may predate credential changes since this backup.
+sql "$NEW" "UPDATE users SET token_version = GREATEST(COALESCE(token_version, 0) + 1, CAST(EXTRACT(EPOCH FROM NOW()) AS BIGINT)), reset_token = NULL, reset_token_expires = NULL;"
+ACTIVE_USERS="$(sql "$NEW" "SELECT username || ' (' || role || ')' FROM users WHERE is_active = true ORDER BY username")"
+
 step "Changing to the restored database..."
 STOPPED=true
 $COMPOSE stop api worker backup </dev/null
@@ -106,13 +127,25 @@ fi
 SWAPPED=true
 
 if [ "$RESTORE_ENV" = true ]; then
-  [ ! -f .env ] || cp .env ".env.before-restore"
+  if [ -f .env ]; then
+    cp .env ".env.before-restore"
+    chmod 600 ".env.before-restore"
+  fi
   cp "$TMP/snoomp.env" .env
+  chmod 600 .env
   step ".env restored. The previous file is .env.before-restore."
 fi
 
 echo ""
 echo "Restore complete: $MONITORS monitors, $CHECKS checks, last check $LAST."
+echo "Active accounts in restored database (review for removed or demoted users):"
+if [ -n "$ACTIVE_USERS" ]; then
+  while IFS= read -r account; do
+    echo "  - $account"
+  done <<< "$ACTIVE_USERS"
+else
+  echo "  (none)"
+fi
 echo "The credentials need the key file of the time of this backup. Test it: $COMPOSE exec api python -m app.vault status"
 echo "The previous database is still there as $OLD. Delete it when Snoomp is correct:"
 echo "  $COMPOSE exec db dropdb -U $PG_USER --force $OLD"

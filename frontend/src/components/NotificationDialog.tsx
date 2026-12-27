@@ -166,6 +166,17 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
   // A stored URL comes back as dots, which type="url" would refuse to submit.
   const urlType = (value?: string) => (value === REDACTED ? 'text' : 'url');
 
+  const handleTypeChange = (nextType: string) => {
+    setType(nextType);
+    setTestResult(null);
+    setAppriseValidation(null);
+    if (notification && nextType === notification.type) {
+      setConfig(notification.config || {});
+    } else {
+      setConfig(nextType === 'smtp' ? { smtpSecure: true } : {});
+    }
+  };
+
   const updateConfig = (field: string, value: any) => {
     setConfig(prev => ({ ...prev, [field]: value }));
   };
@@ -393,7 +404,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
             <label style={labelStyle}>Notification Type</label>
             <select
               value={type}
-              onChange={e => setType(e.target.value)}
+              onChange={e => handleTypeChange(e.target.value)}
               style={fieldStyle}
             >
               {NOTIFICATION_TYPES.map(grp => (
@@ -466,7 +477,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Bot Token *</label>
                 <input
-                  type="text"
+                  type="password"
                   required
                   placeholder="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11"
                   value={config.telegramBotToken || ''}
@@ -611,6 +622,25 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
                 Use TLS
               </label>
+              {(config.smtpUsername || config.smtpPassword) && !config.smtpSecure && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(var(--warn-rgb), 0.15)',
+                    border: '1px solid rgba(var(--warn-rgb), 0.35)',
+                    color: 'var(--color-warning)',
+                    fontSize: '12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <Warning size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
+                  <span>TLS is turned off. SMTP credentials will be sent without encryption.</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -686,7 +716,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>User Key *</label>
                 <input
-                  type="text"
+                  type="password"
                   required
                   placeholder="Your 30-char user key"
                   value={config.pushoveruserkey || ''}
@@ -697,7 +727,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Application Token *</label>
                 <input
-                  type="text"
+                  type="password"
                   required
                   placeholder="Your 30-char API token"
                   value={config.pushoverapptoken || ''}
@@ -714,7 +744,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Server URL *</label>
                 <input
-                  type="url"
+                  type={urlType(config.gotifyserverurl)}
                   required
                   placeholder="https://gotify.example.com"
                   value={config.gotifyserverurl || ''}
@@ -725,7 +755,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Application Token *</label>
                 <input
-                  type="text"
+                  type="password"
                   required
                   placeholder="App token created in Gotify"
                   value={config.gotifyapplicationToken || ''}
@@ -742,7 +772,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
               <div>
                 <label style={labelStyle}>Server URL</label>
                 <input
-                  type="url"
+                  type={urlType(config.ntfyserverurl)}
                   placeholder="https://ntfy.sh (default)"
                   value={config.ntfyserverurl || ''}
                   onChange={e => updateConfig('ntfyserverurl', e.target.value)}

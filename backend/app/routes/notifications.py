@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app import audit
+from app import audit, vault
 from app.database import get_db
 from app.auth.security import require_admin, require_viewer
 from app.models.notification import Notification
-from app.redaction import REDACTED
+from app.redaction import REDACTED, reuses_channel_secret_on_new_destination
 from app.models.target import Target
 from app.services.notification_service import (
     test_notification_channel,
@@ -76,6 +76,11 @@ def get_notification(notification_id: str, db: Session = Depends(get_db), _user=
     return notif.to_dict()
 
 
+def _reject_vault_prefix(config: Optional[Dict[str, Any]]) -> None:
+    if config and vault.has_vault_prefix(config):
+        raise HTTPException(status_code=400, detail=f"Values starting with {vault.PREFIX} cannot be submitted.")
+
+
 @router.post("", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED)
 def create_notification(
     payload: NotificationCreateRequest,
@@ -83,6 +88,7 @@ def create_notification(
     _user=Depends(require_admin)
 ):
     """Create a new notification channel using Apprise alert engine."""
+    _reject_vault_prefix(payload.config)
     notif = Notification(
         name=payload.name.strip(),
         type=payload.type.strip().lower(),
@@ -133,6 +139,13 @@ def update_notification(
     notif = db.query(Notification).filter_by(id=notification_id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification channel not found")
+
+    _reject_vault_prefix(payload.config)
+    old_type = notif.type
+    old_raw = notif.config_json_raw()
+    new_type = payload.type if payload.type is not None else old_type
+    if reuses_channel_secret_on_new_destination(old_type, old_raw, new_type, payload.config or {}):
+        raise HTTPException(status_code=400, detail="Channel type or destination changed. Enter credentials again.")
 
     if payload.name is not None:
         notif.name = payload.name.strip()
@@ -207,12 +220,16 @@ def test_notification(
     _user=Depends(require_admin)
 ):
     """Send immediate test alert to verify notification channel settings."""
+    _reject_vault_prefix(payload.config)
     cfg = payload.config
     if payload.notification_id:
         saved = db.query(Notification).filter_by(id=payload.notification_id).first()
         if not saved:
             raise HTTPException(status_code=404, detail="Notification channel not found")
-        cfg = _merge_config(saved.config_json_raw(), cfg)
+        saved_raw = saved.config_json_raw()
+        if reuses_channel_secret_on_new_destination(saved.type, saved_raw, payload.type, payload.config or {}):
+            raise HTTPException(status_code=400, detail="Channel type or destination changed. Enter credentials again.")
+        cfg = _merge_config(saved_raw, cfg)
     result = test_notification_channel(
         notif_type=payload.type,
         name=payload.name,

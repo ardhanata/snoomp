@@ -2,6 +2,8 @@ import React from 'react';
 
 interface Props {
   children: React.ReactNode;
+  resetKey?: string;
+  inline?: boolean;
 }
 
 interface State {
@@ -30,6 +32,16 @@ export default class ErrorBoundary extends React.Component<Props, State> {
     this.setState({ info });
     console.error('Snoomp crashed during render:', error, info.componentStack);
   }
+
+  componentDidUpdate(prevProps: Props) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null, info: null, copied: false });
+    }
+  }
+
+  private reset = () => {
+    this.setState({ error: null, info: null, copied: false });
+  };
 
   private details(): string {
     const { error, info } = this.state;
@@ -68,18 +80,19 @@ export default class ErrorBoundary extends React.Component<Props, State> {
 
   render() {
     const { error, copied } = this.state;
+    const { inline } = this.props;
     if (!error) return this.props.children;
 
     return (
       <div
         role="alert"
         style={{
-          minHeight: '100vh',
+          minHeight: inline ? '360px' : '100vh',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           padding: '24px',
-          background: 'var(--bg-void, #0c0d12)',
+          background: inline ? 'transparent' : 'var(--bg-void, #0c0d12)',
           color: 'var(--text-primary, #f4f5fb)',
           fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
         }}
@@ -94,18 +107,23 @@ export default class ErrorBoundary extends React.Component<Props, State> {
             padding: '28px 32px',
           }}
         >
-          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>Snoomp stopped rendering</h1>
+          <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 700 }}>
+            {inline ? 'This view stopped rendering' : 'Snoomp stopped rendering'}
+          </h1>
 
           <p style={{ margin: '8px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
             The page has an error. The checks on the server continue.
           </p>
 
           <p style={{ margin: '12px 0 0', fontSize: '14px', color: 'var(--text-secondary, #8b92aa)' }}>
-            Reload the page. If the error stays, copy the details and send them to your Snoomp administrator.
+            Try again or reload the page. If the error stays, copy the details and send them to your Snoomp administrator.
           </p>
 
           <div style={{ display: 'flex', gap: '12px', marginTop: '20px', flexWrap: 'wrap' }}>
-            <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
+            <button type="button" className="btn-primary" onClick={this.reset}>
+              Try again
+            </button>
+            <button type="button" className="secondary" onClick={() => window.location.reload()}>
               Reload Snoomp
             </button>
             <button type="button" className="secondary" onClick={this.copy}>

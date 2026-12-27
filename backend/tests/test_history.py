@@ -144,9 +144,11 @@ def test_public_page_shows_outages_but_no_internal_details(db):
     db.commit()
     history.update_hours(db)
     page = status_pages.get_public_status_page("page", db)
+    aliases = {m["name"]: m["id"] for m in page["monitors"]}
     assert [m["status"] for m in page["monitors"]] == ["down", "paused"]
-    assert page["history"]["days"]["a"]["down"][-1] == 1.0 and page["history"]["days"]["a"]["uptime"] == 0.0
-    assert [o["target_id"] for o in page["history"]["outages"]] == ["a"]
+    assert page["history"]["days"][aliases["A"]]["down"][-1] == 1.0 and page["history"]["days"][aliases["A"]]["uptime"] == 0.0
+    assert [o["target_id"] for o in page["history"]["outages"]] == [aliases["A"]]
+    assert "a" not in page["history"]["days"]
     assert "10.9.9" not in str(page) and "oracle" not in str(page)
 
     pages = status_pages.list_public_status_pages(db)["pages"]

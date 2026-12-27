@@ -1,15 +1,19 @@
 import time
 from pymongo import MongoClient
 from app.checkers.base import CheckerResult
+from app.checkers.validation import clamp_int, sanitize_db_error, validate_mongodb_conn_str
+
 
 def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
     """Verifies connection to MongoDB and retrieves key server status metrics."""
     start = time.monotonic()
     client = None
+    timeout = clamp_int(timeout, 3, 1, 4)
     limit_ms = int(timeout * 1000)
     try:
+        conn_str = validate_mongodb_conn_str(connection_string)
         client = MongoClient(
-            connection_string,
+            conn_str,
             serverSelectionTimeoutMS=limit_ms,
             connectTimeoutMS=limit_ms,
             socketTimeoutMS=limit_ms,
@@ -61,7 +65,7 @@ def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
         return CheckerResult(
             status="down",
             response_time_ms=round(elapsed, 2),
-            error=f"MongoDB Connection Failed: {str(e)}"
+            error=f"MongoDB Connection Failed: {sanitize_db_error(str(e), connection_string)}"
         )
     finally:
         if client is not None:

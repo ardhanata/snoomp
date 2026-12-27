@@ -10,7 +10,7 @@ import { maintenanceNow } from '../utils/maintenance';
 import { ChartSkeleton } from './ChartSkeleton';
 import { formatDateTime } from '../utils/time';
 import { normalizeTags } from '../utils/tags';
-import { API_URL } from '../lib/session';
+import { API_URL, authHeaders } from '../lib/session';
 import { monitorShareUrl } from '../utils/monitor';
 import type { Session } from '../lib/session';
 import type { MonitorActions } from '../hooks/useMonitorActions';
@@ -53,6 +53,58 @@ export default function MonitorDetail({
   const detailMenuBtnRef = useRef<HTMLButtonElement>(null);
   const isHostMetricType = ['snmp', 'ssh', 'push'].includes(sm.type?.toLowerCase());
   const isDatabaseType = ['db', 'mongodb', 'redis'].includes(sm.type?.toLowerCase());
+  const isPushType = sm.type?.toLowerCase() === 'push';
+  const canManagePushToken = isPushType && role !== 'viewer' && Boolean(token);
+  const [pushToken, setPushToken] = useState('');
+  const [pushTokenError, setPushTokenError] = useState('');
+  const [pushTokenBusy, setPushTokenBusy] = useState(false);
+
+  useEffect(() => {
+    if (!canManagePushToken) {
+      setPushToken('');
+      setPushTokenError('');
+      return;
+    }
+    const abort = new AbortController();
+    setPushTokenError('');
+    fetch(`${API_URL}/api/targets/${sm.id}/push-token`, {
+      headers: authHeaders(token),
+      signal: abort.signal,
+    })
+      .then(async res => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const value = typeof data?.push_token === 'string' ? data.push_token : typeof data?.token === 'string' ? data.token : '';
+        if (!abort.signal.aborted) setPushToken(value);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) {
+          setPushToken('');
+          setPushTokenError('Could not load push token.');
+        }
+      });
+    return () => abort.abort();
+  }, [canManagePushToken, sm.id, token]);
+
+  const rotatePushToken = async () => {
+    if (!canManagePushToken || pushTokenBusy) return;
+    setPushTokenBusy(true);
+    setPushTokenError('');
+    try {
+      const res = await fetch(`${API_URL}/api/targets/${sm.id}/push-token/rotate`, {
+        method: 'POST',
+        headers: authHeaders(token),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const value = typeof data?.push_token === 'string' ? data.push_token : typeof data?.token === 'string' ? data.token : '';
+      setPushToken(value);
+    } catch {
+      setPushTokenError('Could not rotate push token.');
+    } finally {
+      setPushTokenBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!detailMenuOpen) return;
@@ -123,9 +175,9 @@ export default function MonitorDetail({
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--muted)' }}>
               {sm.type?.toLowerCase().startsWith('http') ? (
                 <a
-                  href={`${sm.type}://${sm.host}${sm.port ? `:${sm.port}` : ''}${sm.path || ''}`}
+                  href={`${sm.config_json?.scheme === 'https' ? 'https' : 'http'}://${sm.host}${sm.port ? `:${sm.port}` : ''}${sm.path || ''}`}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   style={{ color: 'var(--accent-text)', textDecoration: 'none' }}
                 >
                   {sm.host}{sm.port ? `:${sm.port}` : ''}{sm.path || ''}
@@ -391,20 +443,47 @@ export default function MonitorDetail({
         </div>
       )}
 
-      {sm.type?.toLowerCase() === 'push' && (
+      {isPushType && (
         <div className="detail-section">
           <div className="push-info-card">
-            <div className="push-info-title">Push Monitor Setup</div>
-            <p className="push-info-desc">Run one of these commands from a script or a cron job.</p>
-            <div className="code-block" tabIndex={0}>
-              {`# Heartbeat ping:
-curl "${API_URL}/api/dashboard/push/${sm.id}"
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div className="push-info-title">Push Monitor Setup</div>
+              {canManagePushToken && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={pushTokenBusy}
+                  onClick={rotatePushToken}
+                  style={{ fontSize: '12px', padding: '6px 12px' }}
+                >
+                  {pushTokenBusy ? 'Rotating…' : 'Rotate token'}
+                </button>
+              )}
+            </div>
+            {role === 'viewer' ? (
+              <p className="push-info-desc">
+                Push token and setup commands are hidden for viewer accounts. Ask an editor or administrator for the push token.
+              </p>
+            ) : pushTokenError ? (
+              <p className="push-info-desc" role="alert">{pushTokenError}</p>
+            ) : !pushToken ? (
+              <p className="push-info-desc">Loading push token…</p>
+            ) : (
+              <>
+                <p className="push-info-desc">Run one of these commands from a script or a cron job.</p>
+                <div className="code-block" tabIndex={0}>
+                  {`# Heartbeat ping:
+curl -H "X-Push-Token: ${pushToken}" \\
+  "${API_URL}/api/dashboard/push/${sm.id}"
 
 # Push metrics:
 curl -X POST -H "Content-Type: application/json" \\
+  -H "X-Push-Token: ${pushToken}" \\
   -d '{"cpu_percent":12.5,"mem_percent":45.0,"disk_percent":30.0,"uptime":"5 days"}' \\
   "${API_URL}/api/dashboard/push/${sm.id}"`}
-            </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

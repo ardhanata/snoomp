@@ -1,31 +1,45 @@
-# ==============================================================================
-# Snoomp — Production Caddy Configuration (Automatic HTTPS & WebSockets)
-# ==============================================================================
-# Replace 'snoomp.example.com' with your actual domain name.
-# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
-# ==============================================================================
+# Snoomp production Caddy configuration (automatic HTTPS and WebSockets).
+# Replace snoomp.example.com with your domain name.
 
 snoomp.example.com {
-    # Reverse proxy to local Snoomp container port
-    reverse_proxy 127.0.0.1:8008 {
-        # Caddy automatically proxies WebSockets by default
-        header_up Host {host}
-        header_up X-Real-IP {remote_host}
-    }
-
-    # Max request body size for database backups and exports (120MB)
-    request_body {
-        max_size 120MB
-    }
-
-    # Security headers
+    # The backend sends CSP, X-Frame-Options, nosniff, and Referrer-Policy.
     header {
-        X-Frame-Options "SAMEORIGIN"
-        X-Content-Type-Options "nosniff"
-        X-XSS-Protection "1; mode=block"
-        Referrer-Policy "strict-origin-when-cross-origin"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
     }
 
-    # Gzip / Zstandard compression for static assets
     encode zstd gzip
+
+    handle /api/backup/import {
+        request_body {
+            max_size 120MB
+        }
+        reverse_proxy 127.0.0.1:8008 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    handle /api/dashboard/push/* {
+        request_body {
+            max_size 64KB
+        }
+        reverse_proxy 127.0.0.1:8008 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    handle {
+        request_body {
+            max_size 2MB
+        }
+        reverse_proxy 127.0.0.1:8008 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
 }

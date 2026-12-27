@@ -36,12 +36,23 @@ export default function MonitorSidebar({
   const { selected, selectedMonitorIds, setSelectedMonitorIds, isBatchMode, setIsBatchMode, toggleSelected, deleteSelected } = actions;
   const { hasUpdate } = version;
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
-  const [filtersOpen, setFiltersOpen] = useState(() => localStorage.getItem('snoomp_filters_open') !== 'false');
+  const [filtersOpen, setFiltersOpen] = useState(() => {
+    try {
+      return localStorage.getItem('snoomp_filters_open') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const allShownSelected = filteredMonitors.length > 0 && filteredMonitors.every((m: any) => selectedMonitorIds.includes(m.id));
 
   const toggleFilters = () => {
-    localStorage.setItem('snoomp_filters_open', String(!filtersOpen));
-    setFiltersOpen(!filtersOpen);
+    const next = !filtersOpen;
+    try {
+      localStorage.setItem('snoomp_filters_open', String(next));
+    } catch {
+      // Storage may be unavailable in restricted contexts.
+    }
+    setFiltersOpen(next);
   };
 
   // The same function on each render, so that a row draws itself again only when its monitor changes.
@@ -180,7 +191,11 @@ export default function MonitorSidebar({
               onChange={(e) => {
                 const val = e.target.value as 'none' | 'tags' | 'type';
                 setGroupBy(val);
-                localStorage.setItem('snoomp_group_by', val);
+                try {
+                  localStorage.setItem('snoomp_group_by', val);
+                } catch {
+                  // Storage may be unavailable in restricted contexts.
+                }
               }}
               style={{
                 width: 'auto',
@@ -403,7 +418,7 @@ export default function MonitorSidebar({
             return filteredMonitors.map(renderMonitorItem);
           }
 
-          const groups: { [key: string]: any[] } = {};
+          const groups = new Map<string, any[]>();
           filteredMonitors.forEach(m => {
             let groupKey = 'UNGROUPED';
             if (groupBy === 'tags') {
@@ -413,10 +428,12 @@ export default function MonitorSidebar({
               groupKey = m.type ? m.type.toUpperCase() : 'UNKNOWN';
             }
 
-            if (!groups[groupKey]) {
-              groups[groupKey] = [];
+            const bucket = groups.get(groupKey);
+            if (bucket) {
+              bucket.push(m);
+            } else {
+              groups.set(groupKey, [m]);
             }
-            groups[groupKey].push(m);
           });
 
           const toggleGroup = (groupName: string) => {
@@ -427,13 +444,13 @@ export default function MonitorSidebar({
             );
           };
 
-          return Object.keys(groups).sort((a, b) => {
+          return Array.from(groups.keys()).sort((a, b) => {
             if (a === 'UNGROUPED') return 1;
             if (b === 'UNGROUPED') return -1;
             return a.localeCompare(b);
           }).map(groupName => {
             const isCollapsed = collapsedGroups.includes(groupName);
-            const groupMonitors = groups[groupName];
+            const groupMonitors = groups.get(groupName) ?? [];
             const activeCount = groupMonitors.filter(m => m.status === 'up').length;
 
             return (

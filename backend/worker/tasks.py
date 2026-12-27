@@ -1,3 +1,4 @@
+import asyncio
 import os
 import logging
 import json
@@ -14,19 +15,22 @@ CELERY_BROKER_URL = os.getenv("CELERY_BROKER_URL") or os.getenv("REDIS_URL")
 if not CELERY_BROKER_URL or CELERY_BROKER_URL.lower() in ("none", "false", ""):
     CELERY_BROKER_URL = "redis://127.0.0.1:6379/0"
 celery_app = Celery("snoomp_worker", broker=CELERY_BROKER_URL, backend=CELERY_BROKER_URL)
+celery_app.conf.update(
+    task_serializer="json",
+    accept_content=["json"],
+    result_serializer="json",
+    result_expires=300,
+)
 
 # Redis client for publishing live updates (with safe in-process fallback)
 REDIS_URL = os.getenv("REDIS_URL")
 if REDIS_URL and REDIS_URL.lower() not in ("none", "false", ""):
     try:
-        redis_client = redis.Redis.from_url(REDIS_URL)
+        redis_client = redis.Redis.from_url(REDIS_URL, socket_timeout=2, socket_connect_timeout=2)
     except Exception:
         redis_client = None
 else:
     redis_client = None
-
-import sys
-sys.path.append("/workspace")
 
 from app import vault
 from app.database import SessionLocal, engine
@@ -43,8 +47,9 @@ from app.checkers.dns import check_dns
 from app.checkers.db_check import check_postgres
 from app.checkers.mongodb import check_mongodb
 from app.checkers.redis_check import check_redis
+from app.checkers.validation import clamp_float, clamp_int
 from app.notifications import discord
-from app.redaction import silence_request_urls
+from app.redaction import describe_error, silence_request_urls
 from app.services import incidents, links
 from app.services.push import overdue_error
 from app.services.settings_store import get_section
@@ -93,7 +98,7 @@ async def execute_checker(target: Target, credential=None) -> dict:
             host=target.host,
             path=target.path or "/",
             port=target.port,
-            timeout=cfg.get("timeout", 10),
+            timeout=clamp_float(cfg.get("timeout"), 10, 1, 30),
             scheme=cfg.get("scheme", "http"),
             method=cfg.get("method", "GET"),
             headers=cfg.get("headers"),
@@ -104,53 +109,59 @@ async def execute_checker(target: Target, credential=None) -> dict:
         return res.to_dict()
         
     elif t_type == "ping":
-        res = check_icmp(
+        res = await asyncio.to_thread(
+            check_icmp,
             host=target.host,
-            count=cfg.get("count", 3),
-            timeout=cfg.get("timeout", 2)
+            count=clamp_int(cfg.get("count"), 3, 1, 5),
+            timeout=clamp_int(cfg.get("timeout"), 2, 1, 5)
         )
         return res.to_dict()
         
     elif t_type == "tcp":
-        res = check_tcp(
+        res = await asyncio.to_thread(
+            check_tcp,
             host=target.host,
             port=target.port or 80,
-            timeout=cfg.get("timeout", 5)
+            timeout=clamp_int(cfg.get("timeout"), 5, 1, 15)
         )
         return res.to_dict()
         
     elif t_type == "dns":
-        res = check_dns(
+        res = await asyncio.to_thread(
+            check_dns,
             hostname=target.host,
             dns_server=cfg.get("dns_server"),
             resolve_type=cfg.get("resolve_type", "A"),
-            timeout=cfg.get("timeout", 5)
+            timeout=clamp_int(cfg.get("timeout"), 5, 1, 10)
         )
         return res.to_dict()
         
     elif t_type == "db":
-        res = check_postgres(
+        res = await asyncio.to_thread(
+            check_postgres,
             connection_string=cfg.get("connection_string", ""),
             query=cfg.get("query", "SELECT 1"),
-            timeout=cfg.get("timeout", DB_CHECK_TIMEOUT)
+            timeout=clamp_int(cfg.get("timeout"), DB_CHECK_TIMEOUT, 1, 4)
         )
-        _attach_icmp_ping_latency(res, target.host)
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
         
     elif t_type == "mongodb":
-        res = check_mongodb(
+        res = await asyncio.to_thread(
+            check_mongodb,
             connection_string=cfg.get("connection_string", ""),
-            timeout=cfg.get("timeout", DB_CHECK_TIMEOUT)
+            timeout=clamp_int(cfg.get("timeout"), DB_CHECK_TIMEOUT, 1, 4)
         )
-        _attach_icmp_ping_latency(res, target.host)
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
         
     elif t_type == "redis":
-        res = check_redis(
+        res = await asyncio.to_thread(
+            check_redis,
             connection_string=cfg.get("connection_string", ""),
-            timeout=cfg.get("timeout", DB_CHECK_TIMEOUT)
+            timeout=clamp_int(cfg.get("timeout"), DB_CHECK_TIMEOUT, 1, 4)
         )
-        _attach_icmp_ping_latency(res, target.host)
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
         
     elif t_type == "snmp":
@@ -159,7 +170,7 @@ async def execute_checker(target: Target, credential=None) -> dict:
             community=cfg.get("community", "public"),
             port=target.port or 161
         )
-        _attach_icmp_ping_latency(res, target.host)
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
         
     elif t_type == "ssh":
@@ -169,11 +180,13 @@ async def execute_checker(target: Target, credential=None) -> dict:
             password=cfg.get("password"),
             private_key=cfg.get("private_key"),
             port=target.port or 22,
-            timeout=cfg.get("timeout", 15),
+            timeout=clamp_int(cfg.get("timeout"), 15, 1, 30),
+            host_key=cfg.get("host_key") or cfg.get("known_hosts"),
+            require_host_key=bool(cfg.get("require_host_key")),
             target_id=target.id,
             redis_conn=redis_client
         )
-        _attach_icmp_ping_latency(res, target.host)
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
         
     elif t_type == "push":
@@ -195,8 +208,15 @@ def _was_critical(db: Session, target_id: str) -> bool | None:
             Incident.to_status.in_(discord.CRITICAL_STATUSES),
         ).first() is not None
     except Exception as exc:  # noqa: BLE001 — only decides the channel, the alert must still go out
-        logger.warning("Could not read the incident history of %s: %s", target_id, exc)
+        logger.warning("Could not read the incident history of %s: %s", target_id, describe_error(exc))
         return None
+
+
+def _sanitize_alert_error(error: str | None, max_len: int = 300) -> str:
+    if not error:
+        return ""
+    text = str(error).replace("`", "'").replace("\r", " ").replace("\n", " ")
+    return " ".join(text.split())[:max_len]
 
 
 def trigger_alerts(
@@ -213,6 +233,7 @@ def trigger_alerts(
     Dispatches via Apprise multi-channel alert engine.
     """
     link = links.monitor_url(target.id)
+    safe_error = _sanitize_alert_error(error)
 
     # Notification channels dispatch (Apprise engine)
     try:
@@ -252,8 +273,8 @@ def trigger_alerts(
                 )
                 if response_time_ms is not None:
                     body += f"\n**Response Time**: {response_time_ms:.1f}ms"
-                if error:
-                    body += f"\n**Error**: `{error}`"
+                if safe_error:
+                    body += f"\n**Error**: `{safe_error}`"
                 if duration_s is not None:
                     body += f"\n**Downtime**: {int(duration_s)}s"
                 if link:
@@ -280,12 +301,12 @@ def trigger_alerts(
                         )
                         logger.info(f"Alert delivered via channel '{n.name}' ({n.type}) for target {target.name}")
                     except Exception as exc:
-                        logger.error(f"Failed delivering alert via '{n.name}': {exc}")
+                        logger.error(f"Failed delivering alert via '{n.name}': {describe_error(exc)}")
         finally:
             if close_session:
                 session.close()
     except Exception as e:
-        logger.error(f"Notification channels dispatch failed for {target.name}: {e}")
+        logger.error(f"Notification channels dispatch failed for {target.name}: {describe_error(e)}")
 
     # Discord fallback webhook
     try:
@@ -296,13 +317,13 @@ def trigger_alerts(
             prev_status=prev_status,
             new_status=new_status,
             response_time_ms=response_time_ms,
-            error=error,
+            error=safe_error or None,
             duration_s=duration_s,
             was_critical=_was_critical(db, target.id) if db is not None and new_status.lower() == "up" else None,
             url=link,
         )
     except Exception as e:
-        logger.error(f"Discord notification failed for {target.name}: {e}")
+        logger.error(f"Discord notification failed for {target.name}: {describe_error(e)}")
 
     # Legacy per-target Apprise URIs
     try:
@@ -323,17 +344,17 @@ def trigger_alerts(
             )
             if response_time_ms is not None:
                 body += f"\n**Response Time**: {response_time_ms:.1f}ms"
-            if error:
-                body += f"\n**Error**: `{error}`"
+            if safe_error:
+                body += f"\n**Error**: `{safe_error}`"
             if duration_s is not None:
                 body += f"\n**Downtime**: {int(duration_s)}s"
             if link:
                 body += f"\n**Open in Snoomp**: {link}"
             send_apprise_notification(uris, title, body, status=new_status)
     except Exception as e:
-        logger.error(f"Legacy Apprise notification failed: {e}")
+        logger.error(f"Legacy Apprise notification failed: {describe_error(e)}")
 
-@celery_app.task
+@celery_app.task(time_limit=60, soft_time_limit=45)
 def send_transition_alert_task(target_id: str, prev_status: str, new_status: str,
                                error: str = None, duration_s: float = None):
     """Deliver the alert for a status change recorded by the API (push monitors)."""
@@ -346,11 +367,9 @@ def send_transition_alert_task(target_id: str, prev_status: str, new_status: str
         db.close()
 
 
-@celery_app.task(time_limit=CHECK_HARD_LIMIT)
+@celery_app.task(time_limit=CHECK_HARD_LIMIT, soft_time_limit=CHECK_HARD_LIMIT - 15)
 def run_check_task(target_id: str):
     """Celery task to run health check and log time-series data."""
-    import asyncio
-    
     db: Session = SessionLocal()
     try:
         target = db.query(Target).filter_by(id=target_id).first()
@@ -366,8 +385,6 @@ def run_check_task(target_id: str):
             refused = None
         else:
             refused = None
-            # As Celery runs in a sync execution block, we run the async method executing
-            # checkers in a new event loop.
             loop = asyncio.new_event_loop()
             asyncio.set_event_loop(loop)
             try:
@@ -379,6 +396,7 @@ def run_check_task(target_id: str):
                 refused = exc.public
             finally:
                 loop.close()
+                asyncio.set_event_loop(None)
             
         status = res_dict.get("status", "down")
         response_time_ms = res_dict.get("response_time_ms", 0.0)
@@ -417,7 +435,7 @@ def run_check_task(target_id: str):
                     error = error or breach
                 status = escalated
         except Exception as exc:  # noqa: BLE001 — never drop a check over this
-            logger.warning("Threshold evaluation skipped for %s: %s", target_id, exc)
+            logger.warning("Threshold evaluation skipped for %s: %s", target_id, describe_error(exc))
 
         # Record heartbeat log
         hb = Heartbeat(
@@ -490,12 +508,12 @@ def run_check_task(target_id: str):
             if redis_client:
                 redis_client.publish("snoomp_updates", json.dumps(update_payload))
         except Exception as e:
-            logger.debug(f"Redis publish failed for target {target_id}: {e}")
+            logger.debug(f"Redis publish failed for target {target_id}: {describe_error(e)}")
         
         logger.info(f"Check completed for target {target.name} ({target_id}): Status {status.upper()}")
         
     except Exception as e:
         db.rollback()
-        logger.error(f"Error executing run_check_task for target_id {target_id}: {e}", exc_info=True)
+        logger.error(f"Error executing run_check_task for target_id {target_id}: {describe_error(e)}")
     finally:
         db.close()

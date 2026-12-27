@@ -42,7 +42,13 @@ def env(monkeypatch):
     app.dependency_overrides[get_db] = override
     monkeypatch.setattr("app.websockets.SessionLocal", Session)
     monkeypatch.setattr("app.websockets.compile_initial_data", lambda db: [])
-    for store in (auth._login_attempts, auth._user_failures, auth._forgot_attempts):
+    for store in (
+        auth._login_attempts,
+        auth._user_failures,
+        auth._forgot_attempts,
+        auth._forgot_user_attempts,
+        auth._known_good_ips,
+    ):
         store.clear()
     client = TestClient(app)
     client.db = db
@@ -148,17 +154,21 @@ def test_changing_the_password_revokes_other_sessions(env):
 def test_reset_revokes_api_and_websocket_sessions(env, monkeypatch):
     monkeypatch.setenv("APP_URL", "https://snoomp.example")
     token = _login(env, "vi", "Lama12345").json()["access_token"]
-    with env.websocket_connect(f"/api/ws?token={token}") as ws:
+    headers = {"Authorization": f"Bearer {token}"}
+    ticket = env.post("/api/auth/ws-ticket", headers=headers).json()["ticket"]
+    with env.websocket_connect(f"/api/ws?ticket={ticket}") as ws:
         assert ws.receive_json()["type"] == "initial_state"
 
+    stale_ticket = env.post("/api/auth/ws-ticket", headers=headers).json()["ticket"]
     with patch("app.routes.auth.send_password_reset_email", return_value=True) as send:
         env.post("/api/auth/forgot-password", json={"identifier": "vi"})
     reset = send.call_args[0][1].split("token=")[1]
     assert env.post("/api/auth/reset-password", json={"token": reset, "new_password": "Baru12345"}).status_code == 200
 
-    assert env.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert env.get("/api/auth/me", headers=headers).status_code == 401
+    assert env.post("/api/auth/ws-ticket", headers=headers).status_code == 401
     with pytest.raises(WebSocketDisconnect) as closed:
-        with env.websocket_connect(f"/api/ws?token={token}") as ws:
+        with env.websocket_connect(f"/api/ws?ticket={stale_ticket}") as ws:
             ws.receive_json()
     assert closed.value.code == 1008
 

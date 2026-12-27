@@ -4,19 +4,25 @@
 # there is no separate frontend service, no Node on the host, and no way for
 # the UI and API to drift out of sync: the image tag is the whole artifact.
 #
-#   cp .env.example .env && $EDITOR .env     # JWT_SECRET and POSTGRES_PASSWORD are required
+#   install -m 600 .env.example .env && $EDITOR .env  # JWT_SECRET, POSTGRES_PASSWORD, REDIS_PASSWORD required
 #   sudo sh scripts/create-key.sh            # master key of the stored credentials, once
 #   docker compose up -d --build
 #
 # Update:   docker compose build && docker compose up -d
 # Rollback: docker compose down && git checkout <tag> && docker compose up -d --build
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 x-app-env: &app_env
   DATABASE_URL: "postgresql://${POSTGRES_USER:-snoomp_admin}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-snoomp_db}"
-  REDIS_URL: "redis://redis:6379/0"
-  CELERY_BROKER_URL: "redis://redis:6379/0"
-  CELERY_RESULT_BACKEND: "redis://redis:6379/0"
-  JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env - generate with openssl rand -base64 48}"
+  REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0"
+  CELERY_BROKER_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0"
+  CELERY_RESULT_BACKEND: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}@redis:6379/0"
+  JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env - generate with openssl rand -hex 48}"
   ACCESS_TOKEN_EXPIRE_MINUTES: "${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}"
   ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://localhost:8008}"
   SNOOMP_ADMIN_PASSWORD: "${SNOOMP_ADMIN_PASSWORD:-}"
@@ -59,19 +65,28 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+    networks:
+      - snoomp_net
+    logging: *logging
 
   redis:
     image: redis:7-alpine
     container_name: snoomp-redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes", "--save", "60", "1"]
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"
+      REDISCLI_AUTH: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env}"
+    command: ["sh", "-c", "exec redis-server --appendonly yes --save 60 1 --requirepass \"$$REDIS_PASSWORD\""]
     volumes:
       - "${SNOOMP_DATA_DIR:-./data}/redis:/data"
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - snoomp_net
+    logging: *logging
 
   api:
     build:
@@ -96,7 +111,7 @@ services:
       # Only to show the state of the daily database backup.
       - "${SNOOMP_BACKUP_DIR:-./data/backups}:/app/backups:ro"
     ports:
-      - "${SNOOMP_BIND_IP:-0.0.0.0}:${SNOOMP_PORT:-8008}:8000"
+      - "${SNOOMP_BIND_IP:-127.0.0.1}:${SNOOMP_PORT:-8008}:8000"
     # ICMP raw sockets. The container still runs as non-root; this grants the
     # one capability the ping checker needs rather than the whole root set.
     cap_add:
@@ -106,11 +121,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    logging: &logging
-      driver: json-file
-      options:
-        max-size: "20m"
-        max-file: "5"
+    networks:
+      - snoomp_net
+    logging: *logging
 
   worker:
     # Reuse image built by api service to avoid duplicate multi-stage build overhead
@@ -136,6 +149,8 @@ services:
     # Disable container HTTP healthcheck because worker does not expose HTTP port 8000
     healthcheck:
       disable: true
+    networks:
+      - snoomp_net
     logging: *logging
 
   # Daily database backup at 01:00 WIB (scripts/db-backup.sh). Restore with scripts/restore.sh.
@@ -162,4 +177,14 @@ services:
         condition: service_healthy
     healthcheck:
       disable: true
+    networks:
+      - snoomp_net
     logging: *logging
+
+networks:
+  snoomp_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${SNOOMP_SUBNET:-172.28.0.0/24}"
+          gateway: "${SNOOMP_GATEWAY:-172.28.0.1}"

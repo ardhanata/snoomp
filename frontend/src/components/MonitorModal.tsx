@@ -6,7 +6,7 @@ import Dialog from './Dialog';
 import IconButton from './IconButton';
 import NotificationDialog, { NotificationItem } from './NotificationDialog';
 import { permits, SharedCredential } from '../lib/credentials';
-import { DEFAULT_SETTINGS, DefaultsSettings, FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, isFailedChecks } from '../lib/settings';
+import { DEFAULT_SETTINGS, DefaultsSettings, FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, REDACTED, isFailedChecks } from '../lib/settings';
 import { formatDuration } from '../utils/time';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, SITE_TAGS, isSiteTag } from '../utils/tags';
 
@@ -28,8 +28,69 @@ interface MonitorModalProps {
 /** The parts of config_json that this form shows and saves. */
 const FORM_KEYS = new Set([
   'notifications', 'notification_ids', 'thresholds', 'retries', 'scheme', 'method', 'ignore_tls', 'timeout', 'community',
-  'username', 'password', 'private_key', 'resolve_type', 'dns_server', 'connection_string', 'query',
+  'username', 'password', 'private_key', 'host_key', 'resolve_type', 'dns_server', 'connection_string', 'query',
 ]);
+
+function parseCsvRows(input: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (input[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      if (row.some(col => col.trim() !== '')) rows.push(row);
+      row = [];
+    } else if (ch === '\n') {
+      row.push(field);
+      field = '';
+      if (row.some(col => col.trim() !== '')) rows.push(row);
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+
+  row.push(field);
+  if (row.some(col => col.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+const CSV_COL_BOUNDS: Record<string, [number, number]> = {
+  snmp: [2, 5],
+  ssh: [2, 6],
+  http: [2, 8],
+  ping: [2, 3],
+  tcp: [2, 4],
+  dns: [2, 5],
+  db: [2, 4],
+  mongodb: [2, 3],
+  redis: [2, 3],
+  push: [1, 2],
+};
 
 const MonitorModal: React.FC<MonitorModalProps> = ({ 
   isOpen, 
@@ -59,6 +120,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [sshUser, setSshUser] = useState('root');
   const [sshPassword, setSshPassword] = useState('');
   const [sshKey, setSshKey] = useState('');
+  const [sshHostKey, setSshHostKey] = useState('');
   const [snmpCommunity, setSnmpCommunity] = useState('public');
   /** Shared credential in place of the own fields. '' is none. */
   const [credentialId, setCredentialId] = useState('');
@@ -88,11 +150,31 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [csvMonitors, setCsvMonitors] = useState<any[]>([]);
   const [csvLoadedInfo, setCsvLoadedInfo] = useState<string | null>(null);
 
-  // Helper resolves effective host across standard host input and URI-based DB monitors
   const parseHostFromUri = (uri: string, defaultHost: string) => {
+    const trimmed = uri.trim();
+    if (!trimmed || trimmed === REDACTED) return defaultHost;
     try {
-      const match = uri.match(/@([^/:]+)/) || uri.match(/:\/\/([^/:]+)/);
-      return match ? match[1] : defaultHost;
+      const schemeIdx = trimmed.indexOf('://');
+      if (schemeIdx === -1) {
+        const kwMatch = trimmed.match(/(?:^|\s)host\s*=\s*(?:'([^']*)'|"([^"]*)"|([^\s]+))/i);
+        const kwHost = (kwMatch?.[1] ?? kwMatch?.[2] ?? kwMatch?.[3] ?? '').trim();
+        return kwHost || defaultHost;
+      }
+      const afterScheme = trimmed.slice(schemeIdx + 3);
+      const authorityEnd = afterScheme.search(/[/?#]/);
+      const authority = authorityEnd === -1 ? afterScheme : afterScheme.slice(0, authorityEnd);
+      // Take the slice after the last '@' so passwords containing '@' do not leak into host.
+      const atIdx = authority.lastIndexOf('@');
+      const hostPort = (atIdx === -1 ? authority : authority.slice(atIdx + 1)).trim();
+      if (!hostPort) return defaultHost;
+      if (hostPort.startsWith('[')) {
+        const closeBracket = hostPort.indexOf(']');
+        if (closeBracket === -1) return defaultHost;
+        return hostPort.slice(0, closeBracket + 1);
+      }
+      const firstHost = hostPort.split(',')[0].trim();
+      const colonIdx = firstHost.lastIndexOf(':');
+      return (colonIdx === -1 ? firstHost : firstHost.slice(0, colonIdx)).trim() || defaultHost;
     } catch {
       return defaultHost;
     }
@@ -100,7 +182,10 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
   const getEffectiveHost = () => {
     if (type === 'db' || type === 'mongodb' || type === 'redis') {
-      return parseHostFromUri(dbConnStr, 'database-server');
+      if (dbConnStr === REDACTED) {
+        return editingMonitor?.host || host.trim() || 'database-server';
+      }
+      return parseHostFromUri(dbConnStr, editingMonitor?.host || 'database-server');
     }
     return host.trim();
   };
@@ -190,6 +275,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setSshUser(cfg.username || 'root');
       setSshPassword(cfg.password || '');
       setSshKey(cfg.private_key || '');
+      setSshHostKey(cfg.host_key || '');
       setSnmpCommunity(cfg.community || 'public');
       setCredentialId(editingMonitor.credential_id || '');
       setDnsType(cfg.resolve_type || 'A');
@@ -227,6 +313,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setSshUser('root');
       setSshPassword('');
       setSshKey('');
+      setSshHostKey('');
       setSnmpCommunity('public');
       setCredentialId('');
       setDnsType('A');
@@ -270,31 +357,48 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
     reader.onload = async (event) => {
       const text = event.target?.result as string;
       if (!text) { setCsvImporting(false); return; }
-      const lines = text.split('\n');
-      const startIdx = lines[0].toLowerCase().includes('name') ? 1 : 0;
+      const rows = parseCsvRows(text.replace(/^\uFEFF/, ''));
+      if (rows.length === 0) {
+        setCsvMonitors([]);
+        setCsvLoadedInfo('No rows found in the CSV file.');
+        setCsvImporting(false);
+        if (csvFileRef.current) csvFileRef.current.value = '';
+        return;
+      }
+      const startIdx = rows[0][0]?.trim().toLowerCase() === 'name' ? 1 : 0;
+      const [minCols, maxCols] = CSV_COL_BOUNDS[type] || [2, 8];
+      const parseInterval = (raw?: string) => {
+        const n = raw?.trim() ? parseInt(raw, 10) : NaN;
+        return Number.isFinite(n) && n > 0 ? n : Number(checkInterval);
+      };
       const parsed: any[] = [];
+      let skipped = 0;
 
-      for (let i = startIdx; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) continue;
-        const cols = line.split(',');
-        if (cols.length < 2) continue;
+      for (let i = startIdx; i < rows.length; i++) {
+        const cols = rows[i];
+        if (cols.length < minCols || cols.length > maxCols) {
+          skipped++;
+          continue;
+        }
         const nameVal = cols[0]?.trim();
         const hostVal = cols[1]?.trim();
-        if (!nameVal || !hostVal) continue;
+        if (!nameVal || (type !== 'push' && !hostVal)) {
+          skipped++;
+          continue;
+        }
         const item: any = { name: nameVal, type, config_json: {} };
 
         if (type === 'snmp') {
           item.host = hostVal;
-          item.port = cols[2]?.trim() ? parseInt(cols[2]) : 161;
+          item.port = cols[2]?.trim() ? parseInt(cols[2], 10) : 161;
           item.config_json.community = cols[3]?.trim() || 'public';
-          item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[4]);
         } else if (type === 'ssh') {
           item.host = hostVal;
-          item.port = cols[2]?.trim() ? parseInt(cols[2]) : 22;
+          item.port = cols[2]?.trim() ? parseInt(cols[2], 10) : 22;
           item.config_json.username = cols[3]?.trim() || 'root';
           item.config_json.password = cols[4]?.trim() || undefined;
-          item.check_interval = cols[5]?.trim() ? parseInt(cols[5]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[5]);
         } else if (type === 'http') {
           let cleanHost = hostVal;
           let parsedScheme = cols[4]?.trim() || 'http';
@@ -314,45 +418,54 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             }
           }
           item.host = cleanHost;
-          item.port = cols[2]?.trim() ? parseInt(cols[2]) : null;
+          item.port = cols[2]?.trim() ? parseInt(cols[2], 10) : null;
           item.path = parsedPath;
           item.config_json.scheme = parsedScheme;
           item.config_json.method = cols[5]?.trim() || 'GET';
           item.config_json.ignore_tls = cols[6]?.trim().toLowerCase() === 'true';
-          item.check_interval = cols[7]?.trim() ? parseInt(cols[7]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[7]);
         } else if (type === 'ping') {
           item.host = hostVal;
-          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[2]);
         } else if (type === 'tcp') {
           item.host = hostVal;
-          item.port = cols[2]?.trim() ? parseInt(cols[2]) : 80;
-          item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : Number(checkInterval);
+          item.port = cols[2]?.trim() ? parseInt(cols[2], 10) : 80;
+          item.check_interval = parseInterval(cols[3]);
         } else if (type === 'dns') {
           item.host = hostVal;
           item.config_json.resolve_type = cols[2]?.trim() || 'A';
           item.config_json.dns_server = cols[3]?.trim() || undefined;
-          item.check_interval = cols[4]?.trim() ? parseInt(cols[4]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[4]);
         } else if (type === 'db') {
+          const queryVal = cols[2]?.trim() || 'SELECT 1';
+          if (!/^SELECT\b/i.test(queryVal)) {
+            skipped++;
+            continue;
+          }
           item.host = parseHostFromUri(hostVal, 'postgresql-db');
           item.config_json.connection_string = hostVal;
-          item.config_json.query = cols[2]?.trim() || 'SELECT 1';
-          item.check_interval = cols[3]?.trim() ? parseInt(cols[3]) : Number(checkInterval);
+          item.config_json.query = queryVal;
+          item.check_interval = parseInterval(cols[3]);
         } else if (type === 'mongodb') {
           item.host = parseHostFromUri(hostVal, 'mongodb-db');
           item.config_json.connection_string = hostVal;
-          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[2]);
         } else if (type === 'redis') {
           item.host = parseHostFromUri(hostVal, 'redis-cache');
           item.config_json.connection_string = hostVal;
-          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[2]);
         } else if (type === 'push') {
           item.host = 'passive-push';
-          item.check_interval = cols[2]?.trim() ? parseInt(cols[2]) : Number(checkInterval);
+          item.check_interval = parseInterval(cols[1]);
         }
         parsed.push(item);
       }
       setCsvMonitors(parsed);
-      setCsvLoadedInfo(`Loaded ${plural(parsed.length, 'monitor')} from the CSV file.`);
+      setCsvLoadedInfo(
+        skipped > 0
+          ? `Loaded ${plural(parsed.length, 'monitor')} from the CSV file (skipped ${plural(skipped, 'invalid row')}).`
+          : `Loaded ${plural(parsed.length, 'monitor')} from the CSV file.`,
+      );
       setCsvImporting(false);
       if (csvFileRef.current) csvFileRef.current.value = '';
     };
@@ -415,6 +528,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       config_json.username = sshUser;
       config_json.password = sshPassword || undefined;
       config_json.private_key = sshKey || undefined;
+      config_json.host_key = sshHostKey.trim() || undefined;
     } else if (type === 'dns') {
       config_json.resolve_type = dnsType;
       config_json.dns_server = dnsServer || undefined;
@@ -512,6 +626,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       base_config_json.username = sshUser;
       base_config_json.password = sshPassword || undefined;
       base_config_json.private_key = sshKey || undefined;
+      base_config_json.host_key = sshHostKey.trim() || undefined;
     } else if (type === 'dns') {
       base_config_json.resolve_type = dnsType;
       base_config_json.dns_server = dnsServer || undefined;
@@ -816,44 +931,61 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             </div>
           )}
 
-          {type === 'ssh' && !shared && (
+          {type === 'ssh' && (
             <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="monitor-ssh-user">SSH Username</label>
-                  <input 
-                    id="monitor-ssh-user"
-                    type="text" 
-                    spellCheck="false"
-                    disabled={csvMonitors.length > 0}
-                    placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "root"}
-                    value={csvMonitors.length > 0 ? "" : sshUser} 
-                    onChange={(e) => setSshUser(e.target.value)} 
-                  />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="monitor-ssh-pass">SSH Password</label>
-                  <input 
-                    id="monitor-ssh-pass"
-                    type="password" 
-                    autoComplete="new-password"
-                    disabled={csvMonitors.length > 0}
-                    placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "Not necessary with an SSH key"} 
-                    value={csvMonitors.length > 0 ? "" : sshPassword} 
-                    onChange={(e) => setSshPassword(e.target.value)} 
-                  />
-                </div>
-              </div>
-              <div className="form-group">
-                <label htmlFor="monitor-ssh-key">SSH Private Key (PEM format)</label>
-                <textarea 
-                  id="monitor-ssh-key"
-                  rows={3} 
+              {!shared && (
+                <>
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="monitor-ssh-user">SSH Username</label>
+                      <input 
+                        id="monitor-ssh-user"
+                        type="text" 
+                        spellCheck="false"
+                        disabled={csvMonitors.length > 0}
+                        placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "root"}
+                        value={csvMonitors.length > 0 ? "" : sshUser} 
+                        onChange={(e) => setSshUser(e.target.value)} 
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label htmlFor="monitor-ssh-pass">SSH Password</label>
+                      <input 
+                        id="monitor-ssh-pass"
+                        type="password" 
+                        autoComplete="new-password"
+                        disabled={csvMonitors.length > 0}
+                        placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "Not necessary with an SSH key"} 
+                        value={csvMonitors.length > 0 ? "" : sshPassword} 
+                        onChange={(e) => setSshPassword(e.target.value)} 
+                      />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="monitor-ssh-key">SSH Private Key (PEM format)</label>
+                    <textarea 
+                      id="monitor-ssh-key"
+                      rows={3} 
+                      spellCheck="false"
+                      disabled={csvMonitors.length > 0}
+                      placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "-----BEGIN OPENSSH PRIVATE KEY-----"} 
+                      value={csvMonitors.length > 0 ? "" : sshKey} 
+                      onChange={(e) => setSshKey(e.target.value)} 
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
+                    />
+                  </div>
+                </>
+              )}
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="monitor-ssh-host-key">SSH Host Key (Optional)</label>
+                <textarea
+                  id="monitor-ssh-host-key"
+                  rows={2}
                   spellCheck="false"
                   disabled={csvMonitors.length > 0}
-                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "-----BEGIN OPENSSH PRIVATE KEY-----"} 
-                  value={csvMonitors.length > 0 ? "" : sshKey} 
-                  onChange={(e) => setSshKey(e.target.value)} 
+                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "ssh-ed25519 AAAA... or known_hosts line"}
+                  value={csvMonitors.length > 0 ? "" : sshHostKey}
+                  onChange={(e) => setSshHostKey(e.target.value)}
                   style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
                 />
               </div>

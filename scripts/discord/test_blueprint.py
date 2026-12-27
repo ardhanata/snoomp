@@ -11,6 +11,7 @@ pass against the resulting state is a no-op (idempotency).
 
 from __future__ import annotations
 
+import copy
 import re
 import sys
 from argparse import Namespace
@@ -119,7 +120,19 @@ class FakeDiscord:
         raise AssertionError(f"unhandled fake request: {method} {path}")
 
 
-def run_pass(fake: FakeDiscord, config: dict, label: str) -> sds.Stats:
+def _load_config() -> dict:
+    cfg_path = Path(__file__).with_name("discord-blueprint.yaml")
+    config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    config.pop("anchors", None)
+    return config
+
+
+def _make_builder(
+    fake: FakeDiscord,
+    config: dict,
+    *,
+    allow_admin_escalation: bool = False,
+) -> sds.ServerBuilder:
     # Bypass __init__ so no httpx.Client (and no network stack) is constructed.
     client = object.__new__(sds.DiscordClient)
     client.dry_run = False
@@ -130,18 +143,100 @@ def run_pass(fake: FakeDiscord, config: dict, label: str) -> sds.Stats:
     client.write = lambda m, p, payload: fake.request(m, p, json=payload)  # type: ignore
 
     args = Namespace(
-        skip_guild_settings=False, skip_role_order=False, verbose=False, dry_run=False
+        skip_guild_settings=False,
+        skip_role_order=False,
+        verbose=False,
+        dry_run=False,
+        allow_admin_escalation=allow_admin_escalation,
     )
+    return sds.ServerBuilder(client, fake.guild_id, config, args)
+
+
+def run_pass(
+    fake: FakeDiscord,
+    config: dict,
+    label: str,
+    *,
+    allow_admin_escalation: bool = False,
+) -> sds.Stats:
     print(f"\n{'=' * 68}\n  PASS: {label}\n{'=' * 68}")
-    builder = sds.ServerBuilder(client, fake.guild_id, config, args)
+    builder = _make_builder(
+        fake, config, allow_admin_escalation=allow_admin_escalation
+    )
     builder.run()
     return builder.stats
 
 
+def test_duplicate_blueprint_role_rejected() -> None:
+    config = _load_config()
+    fake = FakeDiscord()
+    r1 = fake._new_id()
+    r2 = fake._new_id()
+    fake.roles[r1] = {
+        "id": r1, "name": "Owner", "permissions": "8",
+        "color": 0, "hoist": False, "mentionable": False, "position": 2,
+    }
+    fake.roles[r2] = {
+        "id": r2, "name": "Owner", "permissions": "8",
+        "color": 0, "hoist": False, "mentionable": False, "position": 1,
+    }
+
+    builder = _make_builder(fake, config)
+    for phase in (builder.preflight, builder.apply_roles):
+        try:
+            phase()
+        except RuntimeError as exc:
+            assert "Duplicate guild role name" in str(exc), f"unexpected error: {exc}"
+            assert "Owner" in str(exc), f"missing role name in error: {exc}"
+        else:
+            raise AssertionError(f"{phase.__name__} accepted duplicate blueprint role")
+
+
+def test_admin_escalation_refused_unless_allowed() -> None:
+    config = _load_config()
+    admin_bit = sds.PERMISSIONS["ADMINISTRATOR"]
+
+    fake = FakeDiscord()
+    owner_id = fake._new_id()
+    fake.roles[owner_id] = {
+        "id": owner_id, "name": "Owner", "permissions": "0",
+        "color": 0, "hoist": False, "mentionable": False, "position": 2,
+    }
+    calls_before = len(fake.calls)
+    try:
+        _make_builder(fake, config, allow_admin_escalation=False).apply_roles()
+    except RuntimeError as exc:
+        assert "ADMINISTRATOR" in str(exc), f"unexpected error: {exc}"
+        assert "--allow-admin-escalation" in str(exc), f"missing flag hint: {exc}"
+    else:
+        raise AssertionError("expected RuntimeError when granting ADMINISTRATOR to Owner")
+    assert int(fake.roles[owner_id]["permissions"]) & admin_bit == 0
+    assert not any(m == "PATCH" and p.endswith(f"/roles/{owner_id}") for m, p in fake.calls[calls_before:])
+
+    _make_builder(fake, config, allow_admin_escalation=True).apply_roles()
+    assert int(fake.roles[owner_id]["permissions"]) & admin_bit != 0
+
+    # Reconciling an existing role that already has ADMINISTRATOR needs no override flag.
+    _make_builder(fake, config, allow_admin_escalation=False).apply_roles()
+
+    everyone_cfg = copy.deepcopy(config)
+    everyone_cfg["everyone_permissions"] = ["ADMINISTRATOR"]
+    fake_ev = FakeDiscord()
+    try:
+        _make_builder(fake_ev, everyone_cfg, allow_admin_escalation=False).apply_roles()
+    except RuntimeError as exc:
+        assert "@everyone" in str(exc), f"missing @everyone in error: {exc}"
+        assert "--allow-admin-escalation" in str(exc), f"missing flag hint: {exc}"
+    else:
+        raise AssertionError("expected RuntimeError when granting ADMINISTRATOR to @everyone")
+    assert int(fake_ev.roles[fake_ev.guild_id]["permissions"]) & admin_bit == 0
+
+    _make_builder(fake_ev, everyone_cfg, allow_admin_escalation=True).apply_roles()
+    assert int(fake_ev.roles[fake_ev.guild_id]["permissions"]) & admin_bit != 0
+
+
 def main() -> int:
-    cfg_path = Path(__file__).with_name("discord-blueprint.yaml")
-    config = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
-    config.pop("anchors", None)
+    config = _load_config()
 
     failures: list[str] = []
 
@@ -207,7 +302,17 @@ def main() -> int:
             print(sds.RED(f"  - {w}"))
         return 1
 
-    print(sds.GREEN("\nPASS: fresh apply creates everything, re-run changes nothing."))
+    for guard_test in (
+        test_duplicate_blueprint_role_rejected,
+        test_admin_escalation_refused_unless_allowed,
+    ):
+        try:
+            guard_test()
+        except AssertionError as exc:
+            print(sds.RED(f"\nFAIL: {guard_test.__name__}: {exc}"))
+            return 1
+
+    print(sds.GREEN("\nPASS: fresh apply creates everything, re-run changes nothing, safety guards hold."))
     return 0
 
 

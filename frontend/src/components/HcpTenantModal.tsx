@@ -18,14 +18,25 @@ export interface HcpTenantData {
   check_interval: number;
 }
 
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+export function isValidDnsLabel(value: unknown): value is string {
+  return typeof value === 'string' && DNS_LABEL_RE.test(value.trim());
+}
+
 export function deriveTenantHost(tName: string, clusterHost?: string): string {
   if (!tName || !clusterHost) return '';
+  const trimmedTenant = tName.trim();
   const cleanHost = clusterHost.trim();
+  if (!trimmedTenant || !cleanHost) return '';
   const lower = cleanHost.toLowerCase();
-  if (lower.startsWith('admin.')) {
-    return `${tName.trim()}.${cleanHost.slice(6)}`;
+  if (lower.startsWith(`${trimmedTenant.toLowerCase()}.`)) {
+    return cleanHost;
   }
-  return `${tName.trim()}.${cleanHost}`;
+  if (lower.startsWith('admin.')) {
+    return `${trimmedTenant}.${cleanHost.slice(6)}`;
+  }
+  return `${trimmedTenant}.${cleanHost}`;
 }
 
 interface HcpTenantModalProps {
@@ -88,7 +99,8 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
       setIsCluster(Boolean(editingTenant.is_cluster));
       setTenantName(editingTenant.tenant_name || '');
       setUsername(editingTenant.username || '');
-      setPassword(editingTenant.password || '');
+      // Stored passwords are redacted on fetch, so keep the input empty until replaced.
+      setPassword('');
       setIgnoreTls(!!editingTenant.ignore_tls);
       setSite(editingTenant.site || null);
       setEnabled(editingTenant.enabled !== false);

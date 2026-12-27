@@ -129,6 +129,14 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
   const [accountError, setAccountError] = useState('');
 
   useEffect(() => {
+    if (!isOpen || activeTab !== 'account') {
+      setCurrentPassword('');
+      setAccountPassword('');
+      setAccountConfirmPassword('');
+    }
+  }, [isOpen, activeTab]);
+
+  useEffect(() => {
     if (isOpen && token) {
       fetch(`${apiUrl}/api/auth/me`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -187,9 +195,11 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
         onToast('Account saved');
       } else {
         const err = await res.json().catch(() => ({}));
+        setCurrentPassword('');
         setAccountError(typeof err.detail === 'string' ? err.detail : 'The account is not saved.');
       }
     } catch {
+      setCurrentPassword('');
       setAccountError('Snoomp cannot connect to the server. Try again.');
     } finally {
       setSavingAccount(false);
@@ -1010,7 +1020,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       </label>
                       <input
                         id="pref-webhook-critical"
-                        type="url"
+                        type={discord.webhook_critical === REDACTED ? 'text' : 'url'}
                         inputMode="url"
                         spellCheck={false}
                         autoComplete="off"
@@ -1027,7 +1037,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       </label>
                       <input
                         id="pref-webhook-warning"
-                        type="url"
+                        type={discord.webhook_warning === REDACTED ? 'text' : 'url'}
                         inputMode="url"
                         spellCheck={false}
                         autoComplete="off"

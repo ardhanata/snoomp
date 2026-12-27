@@ -83,7 +83,9 @@ _RULES = [(re.compile(pattern, re.IGNORECASE), reading) for pattern, reading in 
     (r"Unaccepted status code: (\d{3})", _http),
     (r"Threshold exceeded: (.+)", _limit),
     (r"No push received", Reading("The server stopped sending its data to Snoomp.", None, True)),
-    (r"credentials? .*(monitor|permit|exist)|SSH private key", Reading("Snoomp cannot use the credential of this monitor. Examine its settings.", "Change or release")),
+    (r"SSH Host Key Verification Failed|SSH host key",
+     Reading("The SSH host key of this server changed or is not trusted. Verify the server identity before accepting it.", "Change or release")),
+    (r"credentials? [^\n]{0,160}(?:monitor|permit|exist)|SSH private key", Reading("Snoomp cannot use the credential of this monitor. Examine its settings.", "Change or release")),
     (r"too many (clients|connections)|connection slots", Reading("The database has no free connections.", "Database")),
     (r"auth(entication)? failed|permission denied|WRONGPASS|NOAUTH|access denied|login failed",
      Reading("The server refused the sign-in of Snoomp. Its password can be changed or expired.", "Change or release")),
@@ -97,6 +99,7 @@ _RULES = [(re.compile(pattern, re.IGNORECASE), reading) for pattern, reading in 
 
 
 def read_error(error: str, target: Target) -> Reading:
+    error = error[:2000]
     for pattern, reading in _RULES:
         match = pattern.search(error)
         if match:

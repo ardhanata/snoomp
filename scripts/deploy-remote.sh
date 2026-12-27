@@ -26,6 +26,11 @@ fi
 SSH_TARGET="$1"
 shift
 
+if [[ "$SSH_TARGET" == -* ]]; then
+  echo -e "${RED}[ERROR] Invalid SSH target (cannot start with '-'): ${SSH_TARGET}${NC}" >&2
+  exit 1
+fi
+
 REMOTE_DIR="/opt/snoomp"
 DO_INSTALL=false
 UNATTENDED=false
@@ -40,14 +45,18 @@ while [[ $# -gt 0 ]]; do
       UNATTENDED=true
       shift
       ;;
+    --*)
+      echo -e "${RED}[ERROR] Unknown option: $1${NC}" >&2
+      exit 1
+      ;;
     *)
-      if [[ ! "$1" =~ ^-- ]]; then
-        REMOTE_DIR="$1"
-      fi
+      REMOTE_DIR="$1"
       shift
       ;;
   esac
 done
+
+printf -v Q_REMOTE_DIR '%q' "$REMOTE_DIR"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -56,33 +65,31 @@ cd "$ROOT_DIR"
 echo -e "${BOLD}${CYAN}Preparing Remote Deployment to ${SSH_TARGET}...${NC}"
 
 echo "  • Verifying SSH connection to ${SSH_TARGET}..."
-if ! ssh -o BatchMode=yes -o ConnectTimeout=8 "${SSH_TARGET}" "echo -n ''" 2>/dev/null; then
+if ! ssh -o BatchMode=yes -o ConnectTimeout=8 -- "${SSH_TARGET}" "echo -n ''" 2>/dev/null; then
   # Retry interactively for password or passphrase prompts.
-  if ! ssh -o ConnectTimeout=8 "${SSH_TARGET}" "true"; then
+  if ! ssh -o ConnectTimeout=8 -- "${SSH_TARGET}" "true"; then
     echo -e "${RED}[ERROR] Cannot connect to ${SSH_TARGET} via SSH.${NC}"
     exit 1
   fi
 fi
 echo -e "  ${GREEN}[OK]${NC} SSH connection established."
 
-TMP_PKG="$(mktemp -t snoomp-deploy-XXXXXX.tar.gz)"
+TMP_DIR="$(mktemp -d)"
 cleanup() {
-  rm -f "$TMP_PKG"
+  rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
+TMP_PKG="${TMP_DIR}/snoomp-deploy.tar.gz"
 
 echo "  • Building release package..."
 "${SCRIPT_DIR}/package.sh" "$TMP_PKG" >/dev/null
 echo -e "  ${GREEN}[OK]${NC} Deployment bundle packaged ($(du -h "$TMP_PKG" | cut -f1))."
 
 echo "  • Preparing remote directory ${REMOTE_DIR}..."
-ssh "${SSH_TARGET}" "mkdir -p ${REMOTE_DIR} 2>/dev/null || sudo mkdir -p ${REMOTE_DIR} && sudo chown \$(id -u):\$(id -g) ${REMOTE_DIR}"
+ssh -- "${SSH_TARGET}" "mkdir -p ${Q_REMOTE_DIR} 2>/dev/null || { sudo mkdir -p ${Q_REMOTE_DIR} && sudo chown \$(id -u):\$(id -g) ${Q_REMOTE_DIR}; }"
 
-echo "  • Uploading package to ${SSH_TARGET}:/tmp/snoomp-deploy.tar.gz..."
-scp "$TMP_PKG" "${SSH_TARGET}:/tmp/snoomp-deploy.tar.gz"
-
-echo "  • Extracting files into ${REMOTE_DIR}..."
-ssh "${SSH_TARGET}" "tar -xzf /tmp/snoomp-deploy.tar.gz -C ${REMOTE_DIR} --strip-components=1 && rm -f /tmp/snoomp-deploy.tar.gz && chmod +x ${REMOTE_DIR}/install.sh ${REMOTE_DIR}/scripts/*.sh"
+echo "  • Streaming package to ${SSH_TARGET}:${REMOTE_DIR}..."
+ssh -- "${SSH_TARGET}" "tar -xzf - -C ${Q_REMOTE_DIR} --strip-components=1 --no-same-owner --no-same-permissions && chmod +x ${Q_REMOTE_DIR}/install.sh ${Q_REMOTE_DIR}/scripts/*.sh" < "$TMP_PKG"
 
 echo -e "  ${GREEN}[OK]${NC} Snoomp files synchronized to ${REMOTE_DIR}."
 
@@ -99,7 +106,7 @@ if [ "$DO_INSTALL" = true ]; then
   INSTALL_FLAGS=""
   [ "$UNATTENDED" = true ] && INSTALL_FLAGS="--unattended"
   
-  ssh -t "${SSH_TARGET}" "cd ${REMOTE_DIR} && ./install.sh ${INSTALL_FLAGS}"
+  ssh -t -- "${SSH_TARGET}" "cd ${Q_REMOTE_DIR} && ./install.sh ${INSTALL_FLAGS}"
 else
   echo ""
   echo -e "${BOLD}${GREEN}======================================================================${NC}"
@@ -107,7 +114,7 @@ else
   echo -e "${BOLD}${GREEN}======================================================================${NC}"
   echo ""
   echo -e "To complete installation on the remote server:"
-  echo -e "  1. Connect:  ${CYAN}ssh ${SSH_TARGET}${NC}"
-  echo -e "  2. Run:      ${CYAN}cd ${REMOTE_DIR} && ./install.sh${NC}"
+  echo -e "  1. Connect:  ${CYAN}ssh -- ${SSH_TARGET}${NC}"
+  echo -e "  2. Run:      ${CYAN}cd ${Q_REMOTE_DIR} && ./install.sh${NC}"
   echo ""
 fi

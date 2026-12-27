@@ -59,7 +59,7 @@ def test_the_page_of_a_push_monitor_has_its_figures(api, db, monkeypatch):  # no
     sent = []
     monkeypatch.setattr("app.routes.dashboard.publish_update", sent.append)
     made = api("POST", "/targets", name="p", type="push", host="h", config_json={}).json()
-    assert api("POST", f"/dashboard/push/{made['id']}", cpu=12, memory=34).status_code == 200
+    assert api("POST", f"/dashboard/push/{made['id']}?token={made['push_token']}", cpu=12, memory=34).status_code == 200
     assert sent[-1]["metrics"]["cpu_percent"] == 12
     listed = next(t for t in api("GET", "/targets").json() if t["id"] == made["id"])
     assert listed["metrics"]["mem_percent"] == 34

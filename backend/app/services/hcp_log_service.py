@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.models.hcp import HcpTenant
 from app.models.hcp_stream import HcpLogIngestJob, HcpStreamAggregate
-from app.services.hcp_service import generate_hcp_auth_header
+from app.services.hcp_service import NAME, generate_hcp_auth_header
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +59,7 @@ KEEP_ERRORS = 10
 #: Safety bounds for untrusted/corrupted log archives and cardinality explosions.
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024
+MAX_LINE_BYTES = 64 * 1024
 MAX_ARCHIVE_ENTRIES = 50_000
 MAX_GROUPS = 100_000
 MAX_ERRORS = 100_000
@@ -70,9 +71,9 @@ BUCKET_LIST = "(bucket list)"
 UNKNOWN_BUCKET = "(unknown bucket)"
 
 _RECORD = re.compile(
-    r'^(?P<ip>\S+) \S+ (?P<user>\S+) \[(?P<time>[^\]]+)\] '
-    r'"(?P<method>\S+) (?P<path>.*?)(?: HTTP/[\d.]+)?" '
-    r'(?P<status>\d{3}) (?P<size>\d+|-) (?P<target>\S+)(?: (?P<ms>\d+))?'
+    r'^(?P<ip>\S{1,64}) \S{1,64} (?P<user>\S{1,255}) \[(?P<time>[^\]]{1,64})\] '
+    r'"(?P<method>[A-Za-z]{1,16}) (?P<path>[^"]*?)(?: HTTP/[\d.]{1,8})?" '
+    r'(?P<status>\d{3}) (?P<size>\d{1,18}|-) (?P<target>\S{1,512})(?: (?P<ms>\d{1,12}))?$'
 )
 
 _running: Set[str] = set()
@@ -93,6 +94,10 @@ def parse_time(text: str) -> Tuple[datetime.datetime, datetime.date]:
     return minute + datetime.timedelta(seconds=int(moment[18:20])), day
 
 
+def _valid_name(value: Optional[str]) -> bool:
+    return bool(value) and len(value) <= 255 and bool(NAME.fullmatch(value))
+
+
 def _place(target: str, path: str, known: Dict[str, Set[str]]) -> Tuple[str, str]:
     """
     Tenant and bucket of a record.
@@ -101,14 +106,21 @@ def _place(target: str, path: str, known: Dict[str, Set[str]]) -> Tuple[str, str
     the first part of the path.
     """
     name = target.split("@")[0]
+    if name.startswith("."):
+        return "(none)", UNKNOWN_BUCKET
     if "." in name:
         bucket, tenant = name.split(".", 1)
-        return tenant, bucket
-    if name in ("", "-"):
+        return (
+            tenant if _valid_name(tenant) else "(none)",
+            bucket if _valid_name(bucket) else UNKNOWN_BUCKET,
+        )
+    if name in ("", "-") or not _valid_name(name):
         return "(none)", UNKNOWN_BUCKET
     bucket = unquote(path.lstrip("/").split("/", 1)[0])
     if not bucket:
         return name, BUCKET_LIST
+    if not _valid_name(bucket):
+        return name, UNKNOWN_BUCKET
     # With the bucket in the host name, the path starts with the object instead.
     if known.get(name) and bucket not in known[name]:
         return name, UNKNOWN_BUCKET
@@ -117,12 +129,17 @@ def _place(target: str, path: str, known: Dict[str, Set[str]]) -> Tuple[str, str
 
 def parse_record(line: str, known: Optional[Dict[str, Set[str]]] = None) -> Optional[Dict[str, Any]]:
     """One line of the HTTP gateway log, or None if it is not one."""
+    if "\x00" in line:
+        return None
     match = _RECORD.match(line)
     if not match:
         return None
     try:
         when, day = parse_time(match["time"])
-    except (ValueError, IndexError):
+        status_code = int(match["status"])
+        bytes_out = int(match["size"]) if match["size"].isdigit() else 0
+        duration_ms = int(match["ms"] or 0)
+    except (ValueError, IndexError, OverflowError):
         return None
     # The query can hold signatures and tokens.
     path = match["path"].split("?", 1)[0]
@@ -134,9 +151,9 @@ def parse_record(line: str, known: Optional[Dict[str, Set[str]]] = None) -> Opti
         "user": "" if match["user"] == "-" else match["user"],
         "method": match["method"].upper(),
         "path": path,
-        "status_code": int(match["status"]),
-        "bytes_out": int(match["size"]) if match["size"].isdigit() else 0,
-        "duration_ms": int(match["ms"] or 0),
+        "status_code": status_code,
+        "bytes_out": bytes_out,
+        "duration_ms": duration_ms,
         "tenant_name": tenant,
         "namespace_name": bucket,
     }
@@ -290,11 +307,26 @@ def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
             data.seek(0)
             opener = next((o for magic, o in _OPENERS if head.startswith(magic)), None)
             with opener(data) if opener else contextlib.nullcontext(data) as stream:
-                for line in stream:
-                    traffic.uncompressed_bytes += len(line)
+                while True:
+                    chunk = stream.readline(MAX_LINE_BYTES + 1)
+                    if not chunk:
+                        break
+                    traffic.uncompressed_bytes += len(chunk)
                     if traffic.uncompressed_bytes > MAX_UNCOMPRESSED_BYTES:
                         raise IngestError("The log package exceeds the maximum uncompressed size limit")
-                    traffic.add_line(line.decode("utf-8", "replace").strip())
+                    if len(chunk) > MAX_LINE_BYTES and not chunk.endswith(b"\n"):
+                        traffic.unreadable += 1
+                        while True:
+                            rest = stream.readline(MAX_LINE_BYTES)
+                            if not rest:
+                                break
+                            traffic.uncompressed_bytes += len(rest)
+                            if traffic.uncompressed_bytes > MAX_UNCOMPRESSED_BYTES:
+                                raise IngestError("The log package exceeds the maximum uncompressed size limit")
+                            if rest.endswith(b"\n"):
+                                break
+                        continue
+                    traffic.add_line(chunk.decode("utf-8", "replace").strip())
     except (tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError, OSError, EOFError) as exc:
         traffic.broken_archives += 1
         logger.warning("HCP log package: %s could not be read: %s", name, exc)

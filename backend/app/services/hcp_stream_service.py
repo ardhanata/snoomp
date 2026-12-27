@@ -16,9 +16,13 @@ from app.models.hcp_stream import (
     HcpStreamAggregate,
 )
 from app.services.hcp_log_service import PROBE_PATH, percentile
-from app.services.hcp_service import generate_hcp_auth_header
+from app.services.hcp_service import _as_str, _get_bounded, generate_hcp_auth_header
 
 logger = logging.getLogger(__name__)
+
+SERVICES_CACHE_TTL_SEC = 60.0
+_services_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+_services_locks: Dict[str, asyncio.Lock] = {}
 
 #: /mapi/nodes/statistics reports network rates in KB per second, although the names say bytes.
 #: Found by comparison with the bytes in the access logs.
@@ -67,13 +71,14 @@ async def fetch_hcp_node_statistics(hcp: HcpTenant, db: Session) -> Dict[str, An
     url = f"https://{hcp.host}:{hcp.port}/mapi/nodes/statistics"
 
     async with httpx.AsyncClient(verify=not hcp.ignore_tls, timeout=8.0) as client:
-        resp = await client.get(url, headers=headers)
+        resp = await _get_bounded(client, url, headers)
         if resp.status_code in (401, 403):
             raise PermissionError(f"HCP did not accept the username or password (HTTP {resp.status_code}).")
         resp.raise_for_status()
         data = resp.json()
 
-    raw_nodes = data.get("nodes", {}).get("node", [])
+    nodes_obj = data.get("nodes") if isinstance(data, dict) else None
+    raw_nodes = nodes_obj.get("node", []) if isinstance(nodes_obj, dict) else []
     if isinstance(raw_nodes, dict):
         raw_nodes = [raw_nodes]
 
@@ -153,37 +158,65 @@ async def fetch_hcp_node_statistics(hcp: HcpTenant, db: Session) -> Dict[str, An
     }
 
 
+def _prune_services_cache(now: float) -> None:
+    stale = [k for k, (ts, _) in _services_cache.items() if now - ts >= SERVICES_CACHE_TTL_SEC]
+    for k in stale:
+        _services_cache.pop(k, None)
+        lock = _services_locks.get(k)
+        if lock is not None and not lock.locked():
+            _services_locks.pop(k, None)
+
+
 async def fetch_hcp_services_statistics(hcp: HcpTenant) -> List[Dict[str, Any]]:
     """
     Queries /mapi/services/statistics to inspect background service execution,
     tiering throughput, and objects examined per second.
     """
-    auth = generate_hcp_auth_header(hcp.username, hcp.password)
-    headers = {"Authorization": auth, "Accept": "application/json"}
-    url = f"https://{hcp.host}:{hcp.port}/mapi/services/statistics"
+    now = time.monotonic()
+    _prune_services_cache(now)
+    cached = _services_cache.get(hcp.id)
+    if cached is not None and now - cached[0] < SERVICES_CACHE_TTL_SEC:
+        return cached[1]
 
-    async with httpx.AsyncClient(verify=not hcp.ignore_tls, timeout=8.0) as client:
-        resp = await client.get(url, headers=headers)
-        if not resp.is_success:
+    lock = _services_locks.setdefault(hcp.id, asyncio.Lock())
+    async with lock:
+        now = time.monotonic()
+        cached = _services_cache.get(hcp.id)
+        if cached is not None and now - cached[0] < SERVICES_CACHE_TTL_SEC:
+            return cached[1]
+
+        auth = generate_hcp_auth_header(hcp.username, hcp.password)
+        headers = {"Authorization": auth, "Accept": "application/json"}
+        url = f"https://{hcp.host}:{hcp.port}/mapi/services/statistics"
+
+        async with httpx.AsyncClient(verify=not hcp.ignore_tls, timeout=8.0) as client:
+            resp = await _get_bounded(client, url, headers)
+            if not resp.is_success:
+                return []
+            data = resp.json()
+
+        services_obj = data.get("services") if isinstance(data, dict) else None
+        raw_services = services_obj.get("service", []) if isinstance(services_obj, dict) else []
+        if isinstance(raw_services, dict):
+            raw_services = [raw_services]
+        elif not isinstance(raw_services, list):
             return []
-        data = resp.json()
 
-    raw_services = data.get("services", {}).get("service", [])
-    if isinstance(raw_services, dict):
-        raw_services = [raw_services]
-
-    result = []
-    for s in raw_services:
-        result.append({
-            "name": s.get("name", "Unknown"),
-            "state": s.get("state", "UNKNOWN"),
-            "performance_level": s.get("performanceLevel", "NORMAL"),
-            "objects_examined": int(s.get("objectsExamined", 0)),
-            "objects_examined_per_second": float(s.get("objectsExaminedPerSecond", 0.0)),
-            "objects_serviced": int(s.get("objectsServiced", 0)),
-            "objects_serviced_per_second": float(s.get("objectsServicedPerSecond", 0.0)),
-        })
-    return result
+        result = []
+        for s in raw_services:
+            if not isinstance(s, dict):
+                continue
+            result.append({
+                "name": _as_str(s.get("name"), "Unknown"),
+                "state": _as_str(s.get("state"), "UNKNOWN"),
+                "performance_level": _as_str(s.get("performanceLevel"), "NORMAL"),
+                "objects_examined": int(s.get("objectsExamined", 0)),
+                "objects_examined_per_second": float(s.get("objectsExaminedPerSecond", 0.0)),
+                "objects_serviced": int(s.get("objectsServiced", 0)),
+                "objects_serviced_per_second": float(s.get("objectsServicedPerSecond", 0.0)),
+            })
+        _services_cache[hcp.id] = (time.monotonic(), result)
+        return result
 
 
 async def run_synthetic_namespace_probe(

@@ -223,15 +223,40 @@ class ServerBuilder:
         print(f"  {YELLOW('updated')}    {', '.join(payload)}")
         self.stats.updated += 1
 
+    def _index_roles_by_name(self, roles: list[dict]) -> dict[str, dict]:
+        blueprint_names = {s["name"] for s in self.cfg.get("roles", [])}
+        by_name: dict[str, dict] = {}
+        for role in roles:
+            name = role["name"]
+            if name in by_name and name in blueprint_names:
+                raise RuntimeError(
+                    f"Duplicate guild role name matching blueprint: {name!r}"
+                )
+            by_name[name] = role
+        return by_name
+
+    def _check_admin_escalation(self, role_label: str, cur_perms: int, new_perms: int) -> None:
+        admin_bit = PERMISSIONS["ADMINISTRATOR"]
+        if (
+            (new_perms & admin_bit)
+            and not (cur_perms & admin_bit)
+            and not getattr(self.args, "allow_admin_escalation", False)
+        ):
+            raise RuntimeError(
+                f"Refusing to grant ADMINISTRATOR to existing role {role_label}; "
+                "pass --allow-admin-escalation to override."
+            )
+
     def apply_roles(self) -> None:
         print(BLUE("\n[roles]"))
-        existing = {r["name"]: r for r in self.api.get(f"/guilds/{self.guild_id}/roles")}
+        existing = self._index_roles_by_name(self.api.get(f"/guilds/{self.guild_id}/roles"))
 
         # @everyone baseline
         everyone = existing.get("@everyone")
         base = perms_to_int(self.cfg.get("everyone_permissions", []))
         if everyone:
             self.everyone_id = everyone["id"]
+            self._check_admin_escalation("@everyone", int(everyone["permissions"]), base)
             if int(everyone["permissions"]) != base:
                 self.api.write(
                     "PATCH",
@@ -257,6 +282,11 @@ class ServerBuilder:
             if name in existing:
                 cur = existing[name]
                 self.role_ids[name] = cur["id"]
+                self._check_admin_escalation(
+                    f"@{name}",
+                    int(cur.get("permissions", 0)),
+                    int(desired["permissions"]),
+                )
                 drift = {
                     k: v for k, v in desired.items()
                     if str(cur.get(k)) != str(v)
@@ -548,9 +578,12 @@ class ServerBuilder:
 
         print(f"  {GREEN('ok')}    guild found -> {match['name']}")
 
+        guild_roles = self.api.get(f"/guilds/{self.guild_id}/roles")
+        self._index_roles_by_name(guild_roles)
+
         if not self.args.skip_role_order:
             member = self.api.get(f"/guilds/{self.guild_id}/members/{me['id']}")
-            all_roles = {r["id"]: r for r in self.api.get(f"/guilds/{self.guild_id}/roles")}
+            all_roles = {r["id"]: r for r in guild_roles}
             bot_top = max(
                 (all_roles[r]["position"] for r in member.get("roles", []) if r in all_roles),
                 default=0,
@@ -599,6 +632,8 @@ def main() -> int:
                    help="Run preflight diagnostics only (token, guild membership, role position)")
     p.add_argument("--skip-guild-settings", action="store_true")
     p.add_argument("--skip-role-order", action="store_true")
+    p.add_argument("--allow-admin-escalation", action="store_true",
+                   help="Allow granting ADMINISTRATOR to an existing role that lacks it")
     p.add_argument("-v", "--verbose", action="store_true")
     args = p.parse_args()
 

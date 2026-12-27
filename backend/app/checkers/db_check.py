@@ -2,21 +2,40 @@ import time
 import re
 import psycopg2
 from app.checkers.base import CheckerResult
+from app.checkers.validation import clamp_int, sanitize_db_error, validate_postgres_conn_str
 
-# Allowlist: only single, read-only SELECT statements.
+_MAX_QUERY_LEN = 500
+_SQL_COMMENTS = re.compile(r"--|/\*|\*/")
+_SELECT_START = re.compile(r"^SELECT\b", re.IGNORECASE)
 _DANGEROUS_SQL = re.compile(
-    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL)\b",
+    r"\b("
+    r"INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE|COPY|EXECUTE|CALL|"
+    r"INTO|WITH|DO|LOCK|"
+    r"pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|"
+    r"pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|"
+    r"lo_import|lo_export|lo_get|lo_put|set_config|"
+    r"dblink|dblink_exec|query_to_xml|pg_sleep|pg_advisory_lock"
+    r")\b|\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b|\bFOR\s+(?:KEY\s+)?SHARE\b",
     re.IGNORECASE,
 )
 
+
 def _validate_query(query: str) -> str:
-    q = query.strip().rstrip(";").strip()
-    if not q.upper().startswith("SELECT"):
-        raise ValueError(f"Verification query must be a SELECT statement, got: {q[:40]}")
+    if not isinstance(query, str) or "\x00" in query:
+        raise ValueError("Verification query must be a SELECT statement")
+    q = query.strip()
+    if not q or len(q) > _MAX_QUERY_LEN:
+        raise ValueError("Verification query exceeds allowed length")
+    if _SQL_COMMENTS.search(q):
+        raise ValueError("SQL comments are not allowed in verification query")
+    if q.endswith(";"):
+        q = q[:-1].strip()
     if ";" in q:
         raise ValueError("Multi-statement queries are not allowed")
+    if not _SELECT_START.match(q):
+        raise ValueError("Verification query must be a SELECT statement")
     if _DANGEROUS_SQL.search(q):
-        raise ValueError("Query contains a disallowed SQL keyword")
+        raise ValueError("Query contains a disallowed SQL keyword or function")
     return q
 
 # Budget for all server-wide stats combined; a missing stat does not mark the DB down.
@@ -50,23 +69,14 @@ def _stat(conn, sql: str, deadline: float):
 def check_postgres(connection_string: str, query: str = "SELECT 1", timeout: int = 3) -> CheckerResult:
     start = time.monotonic()
     conn = None
+    timeout = clamp_int(timeout, 3, 1, 4)
     try:
+        conn_str = validate_postgres_conn_str(connection_string)
         query = _validate_query(query)
 
-        conn_str = connection_string
-        if "connect_timeout" not in conn_str:
-            separator = " " if " " in conn_str else "&" if "?" in conn_str else "?"
-            # Standard DSN string uses spaces, URI uses query params
-            if conn_str.startswith("postgresql://") or conn_str.startswith("postgres://"):
-                if "?" in conn_str:
-                    conn_str += f"&connect_timeout={timeout}"
-                else:
-                    conn_str += f"?connect_timeout={timeout}"
-            else:
-                conn_str += f" connect_timeout={timeout}"
-                
-        conn = psycopg2.connect(conn_str, **_KEEPALIVE)
+        conn = psycopg2.connect(conn_str, connect_timeout=timeout, **_KEEPALIVE)
         with conn.cursor() as cursor:
+            cursor.execute("SET TRANSACTION READ ONLY")
             _limit_statements(cursor, timeout)
             cursor.execute(query)
             res = cursor.fetchone()
@@ -93,12 +103,11 @@ def check_postgres(connection_string: str, query: str = "SELECT 1", timeout: int
             status="up",
             response_time_ms=round(query_elapsed, 2),
             details={
-                "query_result": str(res[0]) if res else "None",
+                "query_ok": res is not None,
                 "connections_current": conn_count,
                 "mem_resident_mb": total_db_size,
                 "db_count": db_count,
                 "cache_hit_ratio": hit_ratio,
-                # Map metrics to standard percents for history saving
                 "cpu_percent": 0.0,
                 "mem_percent": float(conn_count),
                 "disk_percent": float(hit_ratio)
@@ -109,7 +118,7 @@ def check_postgres(connection_string: str, query: str = "SELECT 1", timeout: int
         return CheckerResult(
             status="down",
             response_time_ms=round(elapsed, 2),
-            error=f"Database Connection Failed: {str(e)}"
+            error=f"Database Connection Failed: {sanitize_db_error(str(e), connection_string)}"
         )
     finally:
         if conn is not None:

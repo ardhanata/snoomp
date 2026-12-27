@@ -6,6 +6,7 @@ import './styles/toast.css';
 import { ChartSkeleton } from './components/ChartSkeleton';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import type { DatabaseTab } from './components/DatabaseDetails';
+import ErrorBoundary from './components/ErrorBoundary';
 import FleetDashboard from './components/FleetDashboard';
 import MonitorDetail from './components/MonitorDetail';
 import MonitorSidebar from './components/MonitorSidebar';
@@ -52,6 +53,14 @@ const FULL_WIDTH: View[] = ['executive', 'incidents', 'preferences'];
 const isStatusPath = () => /^\/status(\/|$)/.test(window.location.pathname);
 const isResetPasswordPath = () => window.location.pathname === '/reset-password';
 
+const safeDecodeURIComponent = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return '';
+  }
+};
+
 function useTheme() {
   const [theme, setTheme] = useState(() => localStorage.getItem('snoomp_theme') || 'dark');
   const [accent, setAccent] = useState(() => localStorage.getItem('snoomp_accent') || '#3b82f6');
@@ -70,16 +79,39 @@ function App() {
   const signIn = (token: string, role: string | null) => {
     localStorage.setItem('snoomp_token', token);
     if (role) localStorage.setItem('snoomp_role', role);
+    else localStorage.removeItem('snoomp_role');
     setAccount({ token, role });
   };
   const signOut = useCallback(() => {
+    const currentToken = localStorage.getItem('snoomp_token');
+    if (currentToken) {
+      fetch(`${API_URL}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${currentToken}` },
+      }).catch(() => {});
+    }
     localStorage.removeItem('snoomp_token');
     localStorage.removeItem('snoomp_role');
     setAccount({ token: null, role: null });
   }, []);
 
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== 'snoomp_token' && e.key !== 'snoomp_role' && e.key !== null) return;
+      const nextToken = localStorage.getItem('snoomp_token');
+      if (!nextToken) {
+        setAccount({ token: null, role: null });
+        return;
+      }
+      setAccount({ token: nextToken, role: localStorage.getItem('snoomp_role') });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const showToast = useCallback((text: string, tone: ToastTone = 'success') => {
     clearTimeout(toastTimer.current);
     setToast({ text, tone, id: Date.now() });
@@ -87,7 +119,7 @@ function App() {
   }, []);
 
   if (isStatusPath()) {
-    const slug = decodeURIComponent(window.location.pathname.split('/')[2] ?? '');
+    const slug = safeDecodeURIComponent(window.location.pathname.split('/')[2] ?? '');
     return <React.Suspense fallback={null}>{slug ? <PublicStatusPage slug={slug} /> : <PublicStatusIndex />}</React.Suspense>;
   }
   return (
@@ -380,29 +412,37 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
           <div className={`sidebar-scrim ${drawerOpen ? 'is-open' : ''}`} onClick={() => setDrawerOpen(false)} aria-hidden="true" />
 
           <main id="main-content" className="main-content" ref={mainContentRef}>
-            {preferencesOpened.current ? (
-              <React.Suspense fallback={<ChartSkeleton height={360} />}>
-                <PreferencesPage isOpen={view === 'preferences'} onOpenMonitor={openMonitor} onToast={showToast} apiUrl={API_URL} token={token}
-                  onTokenChange={onToken} role={role} monitors={monitors} allTags={filters.allTags} onRenameTag={actions.renameTag}
-                  onDeleteTag={actions.deleteTag} accent={look.accent} onAccentChange={look.setAccent} isLight={theme === 'light'}
-                  onSaved={setInstanceSettings} />
-              </React.Suspense>
-            ) : null}
-            <React.Suspense fallback={<ChartSkeleton height={360} />}>{page()}</React.Suspense>
+            <ErrorBoundary inline resetKey={`${view}/${selectedMonitorId ?? ''}`}>
+              {preferencesOpened.current ? (
+                <React.Suspense fallback={<ChartSkeleton height={360} />}>
+                  <PreferencesPage isOpen={view === 'preferences'} onOpenMonitor={openMonitor} onToast={showToast} apiUrl={API_URL} token={token}
+                    onTokenChange={onToken} role={role} monitors={monitors} allTags={filters.allTags} onRenameTag={actions.renameTag}
+                    onDeleteTag={actions.deleteTag} accent={look.accent} onAccentChange={look.setAccent} isLight={theme === 'light'}
+                    onSaved={setInstanceSettings} />
+                </React.Suspense>
+              ) : null}
+              <React.Suspense fallback={<ChartSkeleton height={360} />}>{page()}</React.Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       )}
 
       <React.Suspense fallback={null}>
-        <BatchEditModal isOpen={isBatchEditOpen} onClose={() => setIsBatchEditOpen(false)} selectedCount={actions.selected.length}
-          selectedMonitors={actions.selected} existingTags={filters.allTags}
-          onApplyBatch={async edit => { await actions.editSelected(edit); setIsBatchEditOpen(false); }} />
-        <MonitorModal isOpen={formMonitor !== undefined} onClose={() => setFormMonitor(undefined)} onSave={saveMonitor}
-          canManageChannels={role === 'admin'} editingMonitor={formMonitor ?? null} globalThresholds={instanceSettings.thresholds}
-          defaults={instanceSettings.defaults} token={token} existingTags={filters.allTags} onToast={showToast} />
-        <UpdateModal isOpen={showUpdate} onClose={() => setShowUpdate(false)} apiUrl={API_URL} token={token} currentAppVersion={version.current}
-          canEdit={role === 'admin'}
-          onUpdateDetected={info => setVersion(old => ({ ...old, hasUpdate: info.has_update, latest: info.latest_version || old.latest }))} />
+        {isBatchEditOpen ? (
+          <BatchEditModal isOpen={isBatchEditOpen} onClose={() => setIsBatchEditOpen(false)} selectedCount={actions.selected.length}
+            selectedMonitors={actions.selected} existingTags={filters.allTags}
+            onApplyBatch={async edit => { await actions.editSelected(edit); setIsBatchEditOpen(false); }} />
+        ) : null}
+        {formMonitor !== undefined ? (
+          <MonitorModal isOpen onClose={() => setFormMonitor(undefined)} onSave={saveMonitor}
+            canManageChannels={role === 'admin'} editingMonitor={formMonitor ?? null} globalThresholds={instanceSettings.thresholds}
+            defaults={instanceSettings.defaults} token={token} existingTags={filters.allTags} onToast={showToast} />
+        ) : null}
+        {showUpdate ? (
+          <UpdateModal isOpen={showUpdate} onClose={() => setShowUpdate(false)} apiUrl={API_URL} token={token} currentAppVersion={version.current}
+            canEdit={role === 'admin'}
+            onUpdateDetected={info => setVersion(old => ({ ...old, hasUpdate: info.has_update, latest: info.latest_version || old.latest }))} />
+        ) : null}
         {reportMonitor ? (
           <MonitorReport key={reportMonitor.id} monitor={reportMonitor} session={session} onClose={() => setReportMonitor(null)}
             downloading={downloadingPdf} onDownload={getPdf} />

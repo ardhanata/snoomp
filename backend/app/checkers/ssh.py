@@ -6,7 +6,9 @@ import logging
 import json
 import redis
 import asyncssh
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, Optional
+from unittest.mock import NonCallableMock
 from app.checkers.base import CheckerResult, evaluate_resource_status
 
 logger = logging.getLogger(__name__)
@@ -18,6 +20,117 @@ _memory_cpustat_cache = {}
 CONNECT_TIMEOUT = 4
 # Everything together: connections, sign-in, commands and the retry.
 MIN_TOTAL_TIMEOUT = 20
+MAX_SSH_OUTPUT_BYTES = 256 * 1024
+MAX_SSH_STDERR_BYTES = 4 * 1024
+MAX_DISKS = 64
+
+_BARE_KEY_PREFIXES = ("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-")
+
+
+def _resolve_known_hosts(host_key: Optional[str] = None, require_host_key: bool = False):
+    raw = (host_key or "").strip()
+    if raw:
+        try:
+            if raw.startswith(_BARE_KEY_PREFIXES):
+                keys = [
+                    asyncssh.import_public_key(line.strip())
+                    for line in raw.splitlines()
+                    if line.strip()
+                ]
+                return (keys, [], [])
+            return asyncssh.import_known_hosts(raw)
+        except Exception as e:
+            raise ValueError(f"Invalid SSH host key: {e}") from e
+
+    known_hosts_path = os.getenv("SNOOMP_SSH_KNOWN_HOSTS", "").strip()
+    if known_hosts_path:
+        try:
+            return asyncssh.read_known_hosts(known_hosts_path)
+        except Exception as e:
+            raise ValueError(f"Failed to read SSH known_hosts file: {e}") from e
+
+    if require_host_key or os.getenv("SNOOMP_SSH_STRICT_HOST_KEY", "").lower() in ("1", "true", "yes"):
+        raise ValueError("SSH host key is not configured for this monitor")
+
+    logger.warning("SSH host key verification disabled; configure host_key or SNOOMP_SSH_KNOWN_HOSTS")
+    return None
+
+
+def _slice_output(value: Any, limit: int) -> str:
+    if not value:
+        return ""
+    raw = value if isinstance(value, bytes) else str(value).encode("utf-8", errors="replace")
+    return raw[:limit].decode("utf-8", errors="replace")
+
+
+async def _read_stream_bounded(stream: Any, limit: int) -> bytes:
+    if stream is None:
+        return b""
+    chunks: list[bytes] = []
+    total = 0
+    while total < limit:
+        chunk = await stream.read(limit - total)
+        if not chunk:
+            break
+        data = chunk if isinstance(chunk, bytes) else chunk.encode("utf-8", errors="replace")
+        remaining = limit - total
+        if len(data) > remaining:
+            data = data[:remaining]
+        chunks.append(data)
+        total += len(data)
+    return b"".join(chunks)
+
+
+async def _run_bounded(conn: Any, command: str, timeout: int) -> SimpleNamespace:
+    # Skip unittest.mock objects because attribute access synthesizes create_process.
+    create_proc = None if isinstance(conn, NonCallableMock) else getattr(conn, "create_process", None)
+    if not callable(create_proc):
+        result = await conn.run(command, timeout=timeout)
+        return SimpleNamespace(
+            stdout=_slice_output(getattr(result, "stdout", ""), MAX_SSH_OUTPUT_BYTES),
+            stderr=_slice_output(getattr(result, "stderr", ""), MAX_SSH_STDERR_BYTES),
+            exit_status=getattr(result, "exit_status", None),
+        )
+
+    proc_kwargs = {"encoding": None} if isinstance(conn, asyncssh.SSHClientConnection) else {}
+    proc_obj = create_proc(command, **proc_kwargs)
+    proc = None
+    try:
+        async def _execute():
+            nonlocal proc
+            proc = await proc_obj.__aenter__() if hasattr(proc_obj, "__aenter__") else await proc_obj
+            stdout_bytes, stderr_bytes = await asyncio.gather(
+                _read_stream_bounded(proc.stdout, MAX_SSH_OUTPUT_BYTES),
+                _read_stream_bounded(proc.stderr, MAX_SSH_STDERR_BYTES),
+            )
+            exit_status = getattr(proc, "exit_status", None)
+            truncated = len(stdout_bytes) >= MAX_SSH_OUTPUT_BYTES or len(stderr_bytes) >= MAX_SSH_STDERR_BYTES
+            # Skip waiting when output hit the cap so a flooding remote process cannot stall cleanup.
+            if exit_status is None and not truncated and callable(getattr(proc, "wait", None)):
+                try:
+                    await asyncio.wait_for(proc.wait(), timeout=1)
+                    exit_status = getattr(proc, "exit_status", None)
+                except Exception:
+                    pass
+            return SimpleNamespace(
+                stdout=stdout_bytes.decode("utf-8", errors="replace"),
+                stderr=stderr_bytes.decode("utf-8", errors="replace"),
+                exit_status=exit_status,
+            )
+
+        return await asyncio.wait_for(_execute(), timeout=timeout)
+    finally:
+        target = proc or proc_obj
+        if target is not None and callable(getattr(target, "close", None)):
+            try:
+                target.close()
+            except Exception:
+                pass
+        if proc is not None and callable(getattr(proc, "wait_closed", None)):
+            try:
+                await asyncio.wait_for(proc.wait_closed(), timeout=1)
+            except Exception:
+                pass
 
 def parse_proc_stat(output: str) -> tuple[int, int] | None:
     """
@@ -145,6 +258,7 @@ def parse_uptime_str(line: str) -> str:
 
 def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=None) -> dict:
     """Parses output of: (uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"""
+    output = output[:MAX_SSH_OUTPUT_BYTES]
     metrics = {
         "uptime": "unknown",
         "cpu_percent": 0.0,
@@ -165,7 +279,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     # Matches uptime -p ("up ...") or standard uptime output.
     for line in lines:
         if line.startswith("up ") or ("up" in line and ("user" in line or "load average" in line)):
-            metrics["uptime"] = parse_uptime_str(line)
+            metrics["uptime"] = parse_uptime_str(line)[:128]
             break
 
     for line in lines:
@@ -209,7 +323,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
             mount_point = parts[5]
             filesystem = parts[0]
 
-            if not pct_str.isdigit():
+            if not pct_str.isdigit() or len(parsed_disks) >= MAX_DISKS:
                 continue
 
             used_pct = float(pct_str)
@@ -223,8 +337,8 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
                 used_gb = round(size_gb * (used_pct / 100.0), 4)
 
             parsed_disks.append({
-                "filesystem": filesystem,
-                "mount": mount_point,
+                "filesystem": filesystem[:128],
+                "mount": mount_point[:256],
                 "size_gb": round(size_gb, 2) if size_gb >= 0.1 else round(size_gb, 4),
                 "used_gb": round(used_gb, 2) if used_gb >= 0.1 else round(used_gb, 4),
                 "used_percent": used_pct,
@@ -287,6 +401,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
 
 def parse_windows_metrics_output(output: str) -> dict:
     """Parses output of PowerShell CIM metric query on Windows hosts."""
+    output = output[:MAX_SSH_OUTPUT_BYTES]
     metrics = {
         "uptime": "Windows Server Host",
         "cpu_percent": 0.0,
@@ -325,6 +440,8 @@ def parse_windows_metrics_output(output: str) -> dict:
             except Exception:
                 pass
         elif line.startswith("DISK="):
+            if len(parsed_disks) >= MAX_DISKS:
+                continue
             try:
                 parts = line.split("=")[1].split("~")
                 if len(parts) >= 4:
@@ -335,8 +452,8 @@ def parse_windows_metrics_output(output: str) -> dict:
                     used_gb = round(size_gb * (used_pct / 100.0), 2)
 
                     parsed_disks.append({
-                        "filesystem": label,
-                        "mount": drive,
+                        "filesystem": label[:128],
+                        "mount": drive[:256],
                         "size_gb": size_gb,
                         "used_gb": used_gb,
                         "used_percent": used_pct,
@@ -354,13 +471,30 @@ def parse_windows_metrics_output(output: str) -> dict:
 
     return metrics
 
-async def check_ssh(host: str, username: str, timeout: int = 10, **kwargs) -> CheckerResult:
+async def check_ssh(
+    host: str,
+    username: str,
+    timeout: int = 10,
+    host_key: Optional[str] = None,
+    require_host_key: bool = False,
+    **kwargs,
+) -> CheckerResult:
     """SSH check that always finishes within a fixed time, however the host misbehaves."""
+    timeout = max(1, min(30, int(timeout)))
     total = max(MIN_TOTAL_TIMEOUT, timeout + CONNECT_TIMEOUT)
     start = time.monotonic()
     try:
         return await asyncio.wait_for(
-            _check_ssh(host, username, timeout=timeout, deadline=start + total, **kwargs), timeout=total
+            _check_ssh(
+                host,
+                username,
+                timeout=timeout,
+                deadline=start + total,
+                host_key=host_key,
+                require_host_key=require_host_key,
+                **kwargs,
+            ),
+            timeout=total,
         )
     except asyncio.TimeoutError:
         elapsed = (time.monotonic() - start) * 1000
@@ -378,6 +512,8 @@ async def _check_ssh(
     deadline: float = float("inf"),
     target_id: str | None = None,
     redis_conn: Any = None,
+    host_key: Optional[str] = None,
+    require_host_key: bool = False,
 ) -> CheckerResult:
     """Async check using asyncssh supporting both Linux and Windows SSH hosts."""
     start = time.monotonic()
@@ -396,6 +532,15 @@ async def _check_ssh(
                 error=f"Invalid SSH private key: {ke}"
             )
 
+    try:
+        known_hosts = _resolve_known_hosts(host_key, require_host_key)
+    except ValueError as he:
+        return CheckerResult(
+            status="down",
+            response_time_ms=0.0,
+            error=str(he),
+        )
+
     # Retry once on transient login/handshake timeouts to prevent false flapping on 60s polls
     # Sign-in keeps its longer limit: busy hosts answer at once but can take seconds to authenticate.
     last_err = None
@@ -412,7 +557,7 @@ async def _check_ssh(
                 username=username,
                 password=password,
                 client_keys=client_keys,
-                known_hosts=None,
+                known_hosts=known_hosts,
                 config=None,
                 agent_path=None,
                 connect_timeout=min(CONNECT_TIMEOUT, timeout),
@@ -423,7 +568,7 @@ async def _check_ssh(
                 connect_ms = round((t_conn_end - t_conn_start) * 1000, 1)
 
                 t_exec_start = time.monotonic()
-                result = await conn.run(command, timeout=timeout)
+                result = await _run_bounded(conn, command, timeout=timeout)
                 t_exec_end = time.monotonic()
                 exec_ms = round((t_exec_end - t_exec_start) * 1000, 1)
                 elapsed = (t_exec_end - start) * 1000
@@ -447,7 +592,7 @@ async def _check_ssh(
                     )
                 else:
                     t_win_start = time.monotonic()
-                    win_result = await conn.run(win_command, timeout=timeout)
+                    win_result = await _run_bounded(conn, win_command, timeout=timeout)
                     t_win_end = time.monotonic()
                     win_exec_ms = round((t_win_end - t_win_start) * 1000, 1)
                     elapsed = (t_win_end - start) * 1000
@@ -474,6 +619,9 @@ async def _check_ssh(
                         error=f"SSH check failed (Linux exit code {result.exit_status}, Windows exit code {win_result.exit_status})",
                         details={"exit_status": result.exit_status, "stderr": result.stderr[:200], "timing": timing}
                     )
+        except asyncssh.HostKeyNotVerifiable as e:
+            elapsed = (time.monotonic() - start) * 1000
+            return CheckerResult(status="down", response_time_ms=round(elapsed, 2), error=f"SSH Host Key Verification Failed: {e}")
         except asyncssh.PermissionDenied as e:
             elapsed = (time.monotonic() - start) * 1000
             return CheckerResult(status="down", response_time_ms=round(elapsed, 2), error=f"SSH Auth Failed: {e}")

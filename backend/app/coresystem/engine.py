@@ -23,6 +23,26 @@ ATTRIBUTES = {
 }
 # Titik tren baru dicatat setelah metrik sebagian besar server sudah masuk.
 HISTORY_MIN_COVERAGE = 0.8
+_MAX_RESPONSE_BYTES = 10 * 1024 * 1024
+_URL_RE = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s'\",)>]+", re.IGNORECASE)
+_SECRET_QUERY_RE = re.compile(
+    r"((?:^|[?&\s,;\"'(])(?:apikey|api_key|token|access_token|secret|password|pwd)=)[^&\s\"'),;]+",
+    re.IGNORECASE,
+)
+
+
+def _scrub_secret(text, api_key=""):
+    cleaned = str(text)
+    if api_key:
+        cleaned = cleaned.replace(api_key, "***")
+        encoded = urllib.parse.quote_plus(api_key)
+        if encoded != api_key:
+            cleaned = cleaned.replace(encoded, "***")
+        encoded_raw = urllib.parse.quote(api_key, safe="")
+        if encoded_raw not in (api_key, encoded):
+            cleaned = cleaned.replace(encoded_raw, "***")
+    cleaned = _URL_RE.sub("<url>", cleaned)
+    return _SECRET_QUERY_RE.sub(r"\1***", cleaned)
 
 
 class AppManError(Exception):
@@ -60,21 +80,22 @@ class AppMan:
         self.limiter.wait()
         try:
             with self.opener.open(url, timeout=self.timeout) as response:
-                body = response.read().decode("utf-8", errors="replace")
+                body = response.read(_MAX_RESPONSE_BYTES).decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             raise AppManError(f"{method}: HTTP {exc.code}") from None
         except (urllib.error.URLError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
             if isinstance(reason, socket.timeout) or "timed out" in str(reason):
                 raise AppManError(f"{method}: tidak selesai dalam {self.timeout} detik") from None
-            raise AppManError(f"{method}: tidak bisa terhubung ({reason})") from None
+            safe_reason = _scrub_secret(reason, self.api_key)
+            raise AppManError(f"{method}: tidak bisa terhubung ({safe_reason})") from None
         try:
             data = json.loads(body, strict=False)
         except ValueError:
             raise AppManError(f"{method}: respons bukan JSON") from None
         code = str(data.get("response-code"))
         if code != "4000":
-            raise AppManError(f"{method}: response-code {code}")
+            raise AppManError(f"{method}: response-code {_scrub_secret(code, self.api_key)}")
         return data.get("response", {}).get("result", [])
 
 
@@ -387,15 +408,19 @@ class Collector:
                 self.save_state()
                 self.warehouse.import_folder(self.import_folder)
             except AppManError as exc:
-                self.fail(str(exc))
+                self.fail(self._scrub(exc))
             except Exception as exc:  # thread harus tetap hidup
-                self.fail(f"Kesalahan internal: {type(exc).__name__}: {exc}")
+                self.fail(f"Kesalahan internal: {type(exc).__name__}: {self._scrub(exc)}")
             time.sleep(self.status_every if self.items else 10)
 
+    def _scrub(self, message):
+        return _scrub_secret(message, getattr(self.api, "api_key", ""))
+
     def fail(self, message):
+        safe = self._scrub(message)
         with self.lock:
-            self.error = message
-        print(f"Gagal: {message}", file=sys.stderr, flush=True)
+            self.error = safe
+        print(f"Gagal: {safe}", file=sys.stderr, flush=True)
 
     # -- metrik ----------------------------------------------------------
     def metric_ids(self):
@@ -456,7 +481,7 @@ class Collector:
                 self.failed.add(resource_id)
             took = time.time() - started
             print(f"{time.strftime('%H:%M:%S')}  GAGAL {name} [{self.items.get(resource_id, {}).get('TYPE', '?')}] "
-                  f"{took:.1f}s: {exc}", file=sys.stderr, flush=True)
+                  f"{took:.1f}s: {self._scrub(exc)}", file=sys.stderr, flush=True)
         finally:
             with self.lock:
                 self.in_flight.discard(resource_id)
@@ -651,6 +676,7 @@ class Collector:
     def payload(self, banner, since=None):
         """since: waktu titik riwayat terakhir yang sudah dimiliki layar. Bila masih sama,
         riwayat tidak dikirim ulang (riwayat adalah bagian terbesar dan hanya bertambah tiap menit)."""
+        archive = self.warehouse.info()
         with self.lock:
             now = time.time()
             data = build_snapshot(self.config, self.merged()) if self.items else None
@@ -668,7 +694,7 @@ class Collector:
                 "metrics": {"fresh": fresh, "total": total, "loading": attempted < total},
                 "data": data,
                 "historyLast": last,
-                "archive": self.warehouse.info(),
+                "archive": archive,
             }
             if since != last:
                 body["history"] = [{"t": p["t"], "systems": p["systems"]} for p in self.history]
@@ -678,7 +704,9 @@ class Collector:
     def trend(self, start, end, cstart=None, cend=None):
         names = [s["name"] for s in self.config["systems"]]
         main = self.warehouse.query(start, end, names)
-        level = "h" if end - start <= 8 * 24 * 3600 * 1000 else "d"
+        span_limit = 8 * 24 * 3600 * 1000
+        compare_within = cstart is None or cend is None or cend - cstart <= span_limit
+        level = "h" if end - start <= span_limit and compare_within else "d"
         compare = self.warehouse.query(cstart, cend, names, level) if cstart is not None else None
         return {"from": start, "to": end, "granularity": main["granularity"], "series": main["series"],
                 "compare": None if compare is None else {"from": cstart, "to": cend, **compare}}

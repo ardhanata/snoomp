@@ -1,13 +1,17 @@
+import asyncio
+import ipaddress
 import logging
+import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app import vault
 from app.database import get_db
 from app.auth.security import require_viewer, require_editor
 from app.models.hcp import HcpTenant
-from app.redaction import REDACTED
+from app.redaction import REDACTED, describe_error
 from app.services import hcp_service, hcp_sync, history
 from app.websockets import publish_update
 
@@ -15,10 +19,43 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/hcp", tags=["HCP Object Storage"])
 
+_HOSTNAME_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
+)
+
+
+def _validate_host(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned or "%" in cleaned:
+        raise ValueError("Host must be a valid hostname or IP address.")
+    try:
+        ipaddress.ip_address(cleaned)
+        return cleaned
+    except ValueError:
+        pass
+    if not _HOSTNAME_RE.fullmatch(cleaned):
+        raise ValueError("Host must be a valid hostname or IP address.")
+    return cleaned
+
+
+def _validate_username(value: str) -> str:
+    cleaned = value.strip()
+    if cleaned.upper().startswith("HCP ") or ":" in cleaned:
+        raise ValueError("Username must not start with 'HCP ' or contain ':'.")
+    return cleaned
+
+
+def _reject_sealed_password(password: str) -> None:
+    if password.startswith(vault.PREFIX):
+        raise HTTPException(
+            status_code=400,
+            detail="Password must not start with the internal encryption prefix.",
+        )
+
 
 class HcpTenantCreateUpdate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
-    host: str = Field(..., min_length=1)
+    host: str = Field(..., min_length=1, max_length=255)
     port: int = Field(9090, ge=1, le=65535)
     tenant_name: str = Field("*", max_length=100)
     is_cluster: bool = False
@@ -29,9 +66,19 @@ class HcpTenantCreateUpdate(BaseModel):
     enabled: bool = True
     check_interval: int = Field(300, ge=30, le=86400)
 
+    @field_validator("host")
+    @classmethod
+    def check_host(cls, v: str) -> str:
+        return _validate_host(v)
+
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, v: str) -> str:
+        return _validate_username(v)
+
 
 class HcpTestPayload(BaseModel):
-    host: str = Field(..., min_length=1)
+    host: str = Field(..., min_length=1, max_length=255)
     port: int = Field(9090, ge=1, le=65535)
     tenant_name: str = Field("*", max_length=100)
     is_cluster: bool = False
@@ -39,6 +86,16 @@ class HcpTestPayload(BaseModel):
     password: str = Field(...)
     ignore_tls: bool = False
     existing_tenant_id: Optional[str] = None
+
+    @field_validator("host")
+    @classmethod
+    def check_host(cls, v: str) -> str:
+        return _validate_host(v)
+
+    @field_validator("username")
+    @classmethod
+    def check_username(cls, v: str) -> str:
+        return _validate_username(v)
 
 
 @router.get("/tenants", dependencies=[Depends(require_viewer)])
@@ -60,6 +117,7 @@ def get_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
 @router.post("/tenants", dependencies=[Depends(require_editor)])
 async def create_hcp_tenant(payload: HcpTenantCreateUpdate, db: Session = Depends(get_db)):
     """Create a new HCP tenant or cluster endpoint and perform initial discovery sync."""
+    _reject_sealed_password(payload.password)
     effective_tenant = "*" if payload.is_cluster else (payload.tenant_name.strip() or "default")
     tenant = HcpTenant(
         name=payload.name,
@@ -91,12 +149,17 @@ def _keeps_password(submitted: str) -> bool:
     return not submitted or submitted == REDACTED
 
 
-def _require_same_endpoint(tenant: HcpTenant, host: str, port: int) -> None:
+def _require_same_endpoint(tenant: HcpTenant, host: str, port: int, ignore_tls: bool = False) -> None:
     """The stored password may only be sent to the address it was entered for."""
     if (host.strip().lower(), port) != ((tenant.host or "").strip().lower(), tenant.port):
         raise HTTPException(
             status_code=400,
             detail="The host or port changed. Enter the password again.",
+        )
+    if ignore_tls and not tenant.ignore_tls:
+        raise HTTPException(
+            status_code=400,
+            detail="TLS verification was turned off. Enter the password again.",
         )
 
 
@@ -107,8 +170,9 @@ async def update_hcp_tenant(tenant_id: str, payload: HcpTenantCreateUpdate, db: 
     if not tenant:
         raise HTTPException(status_code=404, detail="HCP tenant not found")
 
+    _reject_sealed_password(payload.password)
     if _keeps_password(payload.password):
-        _require_same_endpoint(tenant, payload.host, payload.port)
+        _require_same_endpoint(tenant, payload.host, payload.port, payload.ignore_tls)
 
     tenant.name = payload.name
     tenant.host = payload.host.strip()
@@ -163,21 +227,25 @@ async def sync_hcp_tenant(tenant_id: str, db: Session = Depends(get_db)):
 async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get_db)):
     """Executes a live verification probe against HCP MAPI endpoint without modifying DB."""
     pwd = payload.password
+    _reject_sealed_password(pwd)
     if _keeps_password(pwd) and payload.existing_tenant_id:
         existing = db.query(HcpTenant).filter(HcpTenant.id == payload.existing_tenant_id).first()
         if existing:
-            _require_same_endpoint(existing, payload.host, payload.port)
+            _require_same_endpoint(existing, payload.host, payload.port, payload.ignore_tls)
             pwd = existing.password
 
     try:
         if payload.is_cluster:
-            tenants = await hcp_service.list_hcp_tenants(
-                host=payload.host.strip(),
-                port=payload.port,
-                username=payload.username.strip(),
-                password=pwd,
-                ignore_tls=payload.ignore_tls,
-                timeout_sec=5.0,
+            tenants = await asyncio.wait_for(
+                hcp_service.list_hcp_tenants(
+                    host=payload.host.strip(),
+                    port=payload.port,
+                    username=payload.username.strip(),
+                    password=pwd,
+                    ignore_tls=payload.ignore_tls,
+                    timeout_sec=5.0,
+                ),
+                timeout=15.0,
             )
             sample_names = ", ".join(tenants[:6])
             suffix = "..." if len(tenants) > 6 else ""
@@ -188,14 +256,17 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
             }
 
         effective_tenant = payload.tenant_name.strip() or "default"
-        res = await hcp_service.query_hcp_tenant_mapi(
-            host=payload.host.strip(),
-            port=payload.port,
-            tenant_name=effective_tenant,
-            username=payload.username.strip(),
-            password=pwd,
-            ignore_tls=payload.ignore_tls,
-            timeout_sec=5.0,
+        res = await asyncio.wait_for(
+            hcp_service.query_hcp_tenant_mapi(
+                host=payload.host.strip(),
+                port=payload.port,
+                tenant_name=effective_tenant,
+                username=payload.username.strip(),
+                password=pwd,
+                ignore_tls=payload.ignore_tls,
+                timeout_sec=5.0,
+            ),
+            timeout=15.0,
         )
         ns_count = len(res.get("namespaces", []))
         used_fmt = res.get("tenant", {}).get("storage_used_formatted", "0 B")
@@ -220,7 +291,7 @@ async def test_hcp_connection(payload: HcpTestPayload, db: Session = Depends(get
             "response_time_ms": 0.0,
         }
     except Exception as e:
-        logger.warning("HCP connection test to %s:%s failed: %s", payload.host, payload.port, e)
+        logger.warning("HCP connection test to %r:%s failed: %s", payload.host, payload.port, describe_error(e))
         return {
             "status": "down",
             "error": "Could not connect to the HCP Management API. Check the host, port, and TLS settings.",

@@ -5,6 +5,14 @@ from app import vault
 from app.database import Base
 from app.redaction import REDACTED, is_channel_secret
 
+_PUBLIC_CHANNEL_FIELDS = frozenset({
+    "discordUsername", "discordPrefixMessage", "username", "telegramChatID",
+    "slackchannel", "slackusername", "smtpHost", "smtpPort", "smtpUsername",
+    "smtpFrom", "smtpTo", "smtpSecure", "httpMethod", "webhookContentType",
+    "opsgenieRegion", "matrixRoom", "mattermostChannel", "twilioFromPhone",
+    "twilioToPhone", "title",
+})
+
 class Notification(Base):
     """
     Notification alert channel powered by the Apprise alert engine.
@@ -27,7 +35,7 @@ class Notification(Base):
         raw_cfg = self.config_json or {}
         safe_cfg = {}
         for k, v in raw_cfg.items():
-            if v and is_channel_secret(k):
+            if v and (is_channel_secret(k) or k not in _PUBLIC_CHANNEL_FIELDS):
                 safe_cfg[k] = REDACTED
             else:
                 safe_cfg[k] = v

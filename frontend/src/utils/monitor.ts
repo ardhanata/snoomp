@@ -12,14 +12,22 @@ export function visibleVolumes(disks: any[] | undefined | null): any[] {
   return disks.filter(dk => {
     const mount = dk?.mount;
     if (typeof mount !== 'string' || mount === '') return false;
-    return !PSEUDO_FS_PREFIXES.some(prefix => mount.startsWith(prefix));
+    return !PSEUDO_FS_PREFIXES.some(prefix => mount === prefix || mount.startsWith(`${prefix}/`));
   });
 }
 
 /** Only the time, without the users and the load that `uptime` adds. */
-export function formatUptime(raw?: string | null): string {
-  if (!raw || raw.toLowerCase() === 'unknown') return 'n/a';
-  const match = raw.match(/\bup\s+(.*?)(?:,\s+\d+\s+user|,\s+load average|$)/);
-  const clean = (match ? match[1] : raw).trim();
-  return clean.replace(/\b(\d{1,2}):(\d{2})\b/, (_, h) => `${parseInt(h, 10)} hours`) || 'n/a';
+export function formatUptime(raw: unknown): string {
+  if (typeof raw !== 'string') return 'n/a';
+  const trimmed = raw.slice(0, 200).trim();
+  if (!trimmed || trimmed.toLowerCase() === 'unknown') return 'n/a';
+  const match = trimmed.match(/\bup\s+([^,\n\r]{1,120})(?:,\s+\d+\s+user|,\s+load average|$)/i);
+  const clean = (match ? match[1] : trimmed).trim();
+  return clean.replace(/\b(\d{1,2}):(\d{2})\b/, (_, h, m) => {
+    const hours = parseInt(h, 10);
+    const mins = parseInt(m, 10);
+    if (hours === 0 && mins > 0) return `${mins} min`;
+    if (mins > 0) return `${hours} h ${mins} min`;
+    return `${hours} hours`;
+  }) || 'n/a';
 }

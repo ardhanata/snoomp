@@ -160,7 +160,7 @@ async def sync(hcp: HcpTenant, db: Session, now: Optional[datetime.datetime] = N
     error: Optional[Exception] = None
     metrics: Dict[str, Any] = {}
     try:
-        metrics = await _read(hcp)
+        metrics = await asyncio.wait_for(_read(hcp), timeout=120.0 if hcp.is_cluster else 30.0)
     except Exception as exc:  # noqa: BLE001 — shown on the page as last_error
         error = exc
     now = now or datetime.datetime.utcnow()

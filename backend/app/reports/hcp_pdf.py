@@ -25,12 +25,16 @@ from app.reports.pdf import (
     S_SMALL,
     Rule,
     _cell,
+    _clip_text,
     _masthead,
     _render,
     _section,
     _style,
     _table,
 )
+
+MAX_HCP_TABLE_ROWS = 100
+MAX_HCP_CELL_CHARS = 160
 
 BLUE = colors.HexColor("#2563eb")
 BLUE_DARK = colors.HexColor("#1e40af")
@@ -395,10 +399,10 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
 
     right_meta = [
         f"<b>Generated:</b> {timestamp_str}",
-        f"<b>Cluster Host:</b> {escape(host_display)}",
+        f"<b>Cluster Host:</b> {escape(_clip_text(host_display, MAX_HCP_CELL_CHARS))}",
     ]
     if site_tag:
-        right_meta.append(f"<b>Site:</b> {escape(site_tag.upper())}")
+        right_meta.append(f"<b>Site:</b> {escape(_clip_text(site_tag.upper(), MAX_HCP_CELL_CHARS))}")
 
     status_label = "OK" if status == "ok" else "WARNING" if status in ("warning", "warn") else "CRITICAL"
     right_meta.append(f"<b>Overall Status:</b> <font color='#{overall_color.hexval()[2:]}'><b>[{status_label}]</b></font>")
@@ -487,19 +491,24 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         ]
     else:
         rows = []
-        for ns in breaches:
+        for ns in breaches[:MAX_HCP_TABLE_ROWS]:
             ns_status = (ns.get("status") or "ok").lower()
             col = _status_color(ns_status)
             badge_text = "CRIT" if ns_status == "critical" else "WARN" if ns_status in ("warning", "warn") else "OK"
             u_pct = float(ns.get("used_percent", 0))
 
             rows.append([
-                _cell(ns.get("tenant_name") or "default", bold=True),
-                _cell(ns.get("name") or "unknown"),
-                _cell(ns.get("storage_used_formatted") or "0 B"),
-                _cell(ns.get("hard_quota_formatted") or "Unlimited"),
+                _cell(ns.get("tenant_name") or "default", bold=True, max_chars=MAX_HCP_CELL_CHARS),
+                _cell(ns.get("name") or "unknown", max_chars=MAX_HCP_CELL_CHARS),
+                _cell(ns.get("storage_used_formatted") or "0 B", max_chars=MAX_HCP_CELL_CHARS),
+                _cell(ns.get("hard_quota_formatted") or "Unlimited", max_chars=MAX_HCP_CELL_CHARS),
                 InlineUsageCell(u_pct, width=65, col=col),
-                _cell(f"[{badge_text}]", colour=col, bold=True),
+                _cell(f"[{badge_text}]", colour=col, bold=True, max_chars=MAX_HCP_CELL_CHARS),
+            ])
+        if len(breaches) > MAX_HCP_TABLE_ROWS:
+            rows.append([
+                _cell(f"and {len(breaches) - MAX_HCP_TABLE_ROWS} more", 7.5, MUTED),
+                _cell(""), _cell(""), _cell(""), _cell(""), _cell(""),
             ])
 
         story += [
@@ -519,7 +528,7 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
 
     sorted_tenants = sorted(tenants, key=lambda t: t.get("name", "").lower())
     tenant_rows = []
-    for t in sorted_tenants:
+    for t in sorted_tenants[:MAX_HCP_TABLE_ROWS]:
         t_status = (t.get("status") or "ok").lower()
         col = _status_color(t_status)
         badge_text = "CRIT" if t_status == "critical" else "WARN" if t_status in ("warning", "warn") else "OK"
@@ -527,13 +536,18 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         t_pct = float(t.get("used_percent", 0))
 
         tenant_rows.append([
-            _cell(t.get("name") or "unknown", bold=True),
-            _cell(t.get("storage_used_formatted") or "0 B"),
-            _cell(t.get("hard_quota_formatted") or "Unlimited"),
+            _cell(t.get("name") or "unknown", bold=True, max_chars=MAX_HCP_CELL_CHARS),
+            _cell(t.get("storage_used_formatted") or "0 B", max_chars=MAX_HCP_CELL_CHARS),
+            _cell(t.get("hard_quota_formatted") or "Unlimited", max_chars=MAX_HCP_CELL_CHARS),
             InlineUsageCell(t_pct, width=65, col=col),
-            _cell(_format_objects(t.get("object_count"))),
-            _cell(delegated, size=7.5, colour=MUTED),
-            _cell(f"[{badge_text}]", colour=col, bold=True),
+            _cell(_format_objects(t.get("object_count")), max_chars=MAX_HCP_CELL_CHARS),
+            _cell(delegated, size=7.5, colour=MUTED, max_chars=MAX_HCP_CELL_CHARS),
+            _cell(f"[{badge_text}]", colour=col, bold=True, max_chars=MAX_HCP_CELL_CHARS),
+        ])
+    if len(sorted_tenants) > MAX_HCP_TABLE_ROWS:
+        tenant_rows.append([
+            _cell(f"and {len(sorted_tenants) - MAX_HCP_TABLE_ROWS} more", 7.5, MUTED),
+            _cell(""), _cell(""), _cell(""), _cell(""), _cell(""), _cell(""),
         ])
 
     story += [
@@ -569,10 +583,10 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
 
     right_meta = [
         f"<b>Generated:</b> {timestamp_str}",
-        f"<b>Tenant Host:</b> {escape(tenant_host)}:9090",
+        f"<b>Tenant Host:</b> {escape(_clip_text(tenant_host, MAX_HCP_CELL_CHARS))}:9090",
     ]
     if site_tag:
-        right_meta.append(f"<b>Site:</b> {escape(site_tag.upper())}")
+        right_meta.append(f"<b>Site:</b> {escape(_clip_text(site_tag.upper(), MAX_HCP_CELL_CHARS))}")
 
     status_label = "OK" if status == "ok" else "WARNING" if status in ("warning", "warn") else "CRITICAL"
     right_meta.append(f"<b>Overall Status:</b> <font color='#{overall_color.hexval()[2:]}'><b>[{status_label}]</b></font>")
@@ -653,7 +667,7 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         ]
     else:
         ns_rows = []
-        for ns in namespaces:
+        for ns in namespaces[:MAX_HCP_TABLE_ROWS]:
             ns_status = (ns.get("status") or "ok").lower()
             col = _status_color(ns_status)
             badge_text = "CRIT" if ns_status == "critical" else "WARN" if ns_status in ("warning", "warn") else "OK"
@@ -661,13 +675,18 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
             share = ns.get("tenant_used_percent")
 
             ns_rows.append([
-                _cell(ns.get("name") or "unknown", bold=True),
-                _cell(ns.get("storage_used_formatted") or "0 B"),
-                _cell(ns.get("hard_quota_formatted") or "Unlimited"),
+                _cell(ns.get("name") or "unknown", bold=True, max_chars=MAX_HCP_CELL_CHARS),
+                _cell(ns.get("storage_used_formatted") or "0 B", max_chars=MAX_HCP_CELL_CHARS),
+                _cell(ns.get("hard_quota_formatted") or "Unlimited", max_chars=MAX_HCP_CELL_CHARS),
                 InlineUsageCell(u_pct, width=62, col=col) if ns.get("hard_quota_bytes") else _cell("No quota", colour=MUTED),
                 _cell("No quota", colour=MUTED) if share is None else InlineUsageCell(float(share), width=62, col=BLUE),
-                _cell(_format_objects(ns.get("object_count"))),
-                _cell(f"[{badge_text}]", colour=col, bold=True),
+                _cell(_format_objects(ns.get("object_count")), max_chars=MAX_HCP_CELL_CHARS),
+                _cell(f"[{badge_text}]", colour=col, bold=True, max_chars=MAX_HCP_CELL_CHARS),
+            ])
+        if len(namespaces) > MAX_HCP_TABLE_ROWS:
+            ns_rows.append([
+                _cell(f"and {len(namespaces) - MAX_HCP_TABLE_ROWS} more", 7.5, MUTED),
+                _cell(""), _cell(""), _cell(""), _cell(""), _cell(""), _cell(""),
             ])
 
         story += [

@@ -26,7 +26,13 @@ FIRST, OWN = "Sementara1", "Milik-saya1"
 @pytest.fixture
 def client(db, monkeypatch):  # noqa: F811
     app.dependency_overrides[get_db] = lambda: db
-    for store in (auth._login_attempts, auth._user_failures, auth._forgot_attempts):
+    for store in (
+        auth._login_attempts,
+        auth._user_failures,
+        auth._forgot_attempts,
+        auth._forgot_user_attempts,
+        auth._known_good_ips,
+    ):
         store.clear()
     for role in ("admin", "editor", "viewer"):
         db.add(User(username=role, hashed_password=_HASH, role=role))
@@ -73,6 +79,7 @@ def test_a_new_user_must_replace_the_password_first(client, db, monkeypatch):  #
     budi = as_user(client, "budi", FIRST)
     assert budi("GET", "/auth/me").status_code == 200
     assert budi("GET", "/targets").status_code == 403
+    assert budi("POST", "/auth/ws-ticket").status_code == 403
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/api/ws?token={budi.token}") as ws:
             ws.receive_json()
@@ -81,7 +88,8 @@ def test_a_new_user_must_replace_the_password_first(client, db, monkeypatch):  #
     assert budi("GET", "/auth/me").status_code == 401
     budi = as_user(client, "budi")
     assert budi("GET", "/targets").status_code == 200
-    with client.websocket_connect(f"/api/ws?token={budi.token}") as ws:
+    ticket = budi("POST", "/auth/ws-ticket").json()["ticket"]
+    with client.websocket_connect(f"/api/ws?ticket={ticket}") as ws:
         assert ws.receive_json()["type"] == "initial_state"
 
 
@@ -141,9 +149,10 @@ def test_own_account_needs_the_current_password(client):
 def test_an_open_page_gets_no_data_after_the_account_is_disabled(client, db, monkeypatch):  # noqa: F811
     monkeypatch.setattr(websockets, "_SESSION_CHECK_SECONDS", 0.05)
     allowed = [True]
-    monkeypatch.setattr(websockets, "_may_listen", lambda token: allowed[0])
+    monkeypatch.setattr(websockets, "_session_valid", lambda _user, _tv: allowed[0])
     monkeypatch.setattr(websockets, "compile_initial_data", lambda _db: [])
-    with client.websocket_connect("/api/ws?token=x") as ws:
+    ticket = websockets.issue_ticket("viewer", 0)
+    with client.websocket_connect(f"/api/ws?ticket={ticket}") as ws:
         assert ws.receive_json()["type"] == "initial_state"
         ws.send_text("ping")
         assert ws.receive_text() == "pong"

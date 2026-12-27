@@ -30,15 +30,50 @@ ROOT = Path(__file__).resolve().parent.parent
 BACKEND = ROOT / "backend"
 
 
+def _validate_private_dir(path: Path) -> None:
+    if path.is_symlink():
+        raise RuntimeError(f"Refusing symlink cache path: {path}")
+    if os.name != "nt" and path.exists():
+        st = path.stat()
+        if st.st_uid != os.getuid() or (st.st_mode & 0o022) != 0:
+            raise RuntimeError(f"Unsafe cache directory ownership or permissions: {path}")
+
+
 def find_uv() -> str:
     """uv of the pinned version, installed in a private environment on first use."""
-    home = Path(tempfile.gettempdir()) / f"snoomp-uv-{UV_VERSION}"
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".cache")
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache_parent = base / "snoomp"
+    cache_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _validate_private_dir(cache_parent)
+
+    home = cache_parent / f"uv-{UV_VERSION}"
+    _validate_private_dir(home)
+
     folder = home / ("Scripts" if os.name == "nt" else "bin")
     uv = folder / ("uv.exe" if os.name == "nt" else "uv")
     if not uv.exists():
-        venv.create(home, with_pip=True)
-        python = folder / ("python.exe" if os.name == "nt" else "python")
-        subprocess.run([python, "-m", "pip", "install", "--quiet", f"uv=={UV_VERSION}"], check=True)
+        staging = Path(tempfile.mkdtemp(prefix=f".uv-{UV_VERSION}-", dir=cache_parent))
+        try:
+            staging_folder = staging / ("Scripts" if os.name == "nt" else "bin")
+            python = staging_folder / ("python.exe" if os.name == "nt" else "python")
+            venv.create(staging, with_pip=True)
+            subprocess.run(
+                [python, "-m", "pip", "install", "--quiet", "--only-binary", ":all:", f"uv=={UV_VERSION}"],
+                check=True,
+            )
+            if home.exists():
+                _validate_private_dir(home)
+                shutil.rmtree(home)
+            os.replace(staging, home)
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+    _validate_private_dir(home)
+    if uv.is_symlink():
+        raise RuntimeError(f"Refusing symlinked uv binary: {uv}")
     return str(uv)
 
 

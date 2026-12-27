@@ -19,7 +19,7 @@ _KEY_FILE = tempfile.NamedTemporaryFile(prefix="snoomp-kek-", delete=False)
 _KEY_FILE.write(base64.b64encode(b"k" * 32))
 _KEY_FILE.close()
 os.environ["SNOOMP_KEK_FILE"] = _KEY_FILE.name
-os.environ.setdefault("JWT_SECRET", "test_secret_for_e2e_tests_123")
+os.environ.setdefault("JWT_SECRET", "test_secret_for_e2e_tests_1234567890")
 os.environ.setdefault("DATABASE_URL", "postgresql://snoomp_admin:dummy@localhost:5432/snoomp_db")
 
 try:

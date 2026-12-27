@@ -1,5 +1,6 @@
+import httpx
 import pytest
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch, AsyncMock
 from app.services.hcp_service import (
     generate_hcp_auth_header,
     parse_quota_bytes,
@@ -71,19 +72,27 @@ def test_determine_quota_status():
 
 @pytest.mark.asyncio
 async def test_list_hcp_tenants_json_and_xml():
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        # Test JSON response
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.json.return_value = {"name": ["default", "finance", "engineering"]}
-        mock_get.return_value = mock_resp
+    mode = {"format": "json"}
 
+    def handler(request: httpx.Request) -> httpx.Response:
+        if mode["format"] == "json":
+            return httpx.Response(200, json={"name": ["default", "finance", "engineering"]})
+        return httpx.Response(
+            200,
+            text="<tenants><name>tenantA</name><name>tenantB</name></tenants>",
+            headers={"content-type": "application/xml"},
+        )
+
+    real_async_client = httpx.AsyncClient
+    transport = httpx.MockTransport(handler)
+    with patch(
+        "app.services.hcp_service.httpx.AsyncClient",
+        side_effect=lambda *args, **kwargs: real_async_client(*args, transport=transport, **kwargs),
+    ):
         tenants = await list_hcp_tenants("admin.hcp.local", 9090, "admin", "pass", True)
         assert tenants == ["default", "engineering", "finance"]
 
-        # Test XML fallback
-        mock_resp.json.side_effect = Exception("Not JSON")
-        mock_resp.text = "<tenants><name>tenantA</name><name>tenantB</name></tenants>"
+        mode["format"] = "xml"
         tenants_xml = await list_hcp_tenants("admin.hcp.local", 9090, "admin", "pass", True)
         assert tenants_xml == ["tenantA", "tenantB"]
 

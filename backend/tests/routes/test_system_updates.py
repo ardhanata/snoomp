@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import pytest
 from unittest.mock import patch, AsyncMock, MagicMock
 from app.routes.system import parse_semver, is_version_newer, check_updates
@@ -43,7 +44,7 @@ async def test_check_updates_success_mock():
 
     with patch("httpx.AsyncClient.get", AsyncMock(return_value=mock_resp)):
         with patch("app.routes.system.get_app_version", return_value="1.3.0"):
-            res = await check_updates(force=True, _user=None)
+            res = await check_updates(force=True, _user=SimpleNamespace(role="admin"))
             assert res["has_update"] is True
             assert res["latest_version"] == "1.4.0"
             assert res["current_version"] == "1.3.0"

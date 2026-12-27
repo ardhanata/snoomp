@@ -65,8 +65,8 @@ def trend(
     cstart: Optional[int] = Query(None, alias="cfrom", gt=0, lt=_MAX_MS),
     cend: Optional[int] = Query(None, alias="cto", gt=0, lt=_MAX_MS),
 ):
-    if end < start or end - start > _MAX_SPAN or (cstart is None) != (cend is None) or \
-            (cstart is not None and cend < cstart):
+    if (end < start or end - start > _MAX_SPAN or (cstart is None) != (cend is None)
+            or (cstart is not None and cend is not None and (cend < cstart or cend - cstart > _MAX_SPAN))):
         raise HTTPException(status_code=400, detail="parameter tidak valid")
     result = service.trend(start, end, cstart, cend)
     if result is None:

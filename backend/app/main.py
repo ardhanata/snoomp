@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app import vault
@@ -68,27 +68,41 @@ async def lifespan(app: FastAPI):
         user_count = db.query(User).count()
         admin_email = os.environ.get("SNOOMP_ADMIN_EMAIL", "").strip().lower() or None
         if user_count == 0:
-            # Generate a random admin password; print once to stdout, never to logger.
-            initial_password = os.environ.get("SNOOMP_ADMIN_PASSWORD") or secrets.token_urlsafe(16)
+            env_password = os.environ.get("SNOOMP_ADMIN_PASSWORD")
+            from_env = bool(env_password)
+            initial_password = env_password if from_env else secrets.token_urlsafe(16)
             admin_pwd = get_password_hash(initial_password)
             admin_user = User(
                 username="admin",
                 email=admin_email,
                 hashed_password=admin_pwd,
                 role="admin",
-                is_active=True
+                is_active=True,
+                password_temporary=True,
             )
             db.add(admin_user)
-            db.commit()
-            print(f"\n{'='*60}")
-            print(f"  SNOOMP FIRST-RUN: Admin account created")
-            print(f"  Username: admin")
-            print(f"  Password: {initial_password}")
-            if admin_email:
-                print(f"  Email: {admin_email}")
-            print(f"  ⚠  Change this password immediately after first login.")
-            print(f"{'='*60}\n")
-            logger.info("Default admin user created (password printed to stdout)")
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                logger.info("Admin account already created by another worker")
+            else:
+                print(f"\n{'='*60}")
+                print("  SNOOMP FIRST-RUN: Admin account created")
+                print("  Username: admin")
+                if from_env:
+                    print("  Password: initialized from SNOOMP_ADMIN_PASSWORD")
+                else:
+                    # Print generated password once to stdout, never to logger.
+                    print(f"  Password: {initial_password}")
+                if admin_email:
+                    print(f"  Email: {admin_email}")
+                print("  Change this password immediately after first login.")
+                print(f"{'='*60}\n")
+                if from_env:
+                    logger.info("Default admin user created from SNOOMP_ADMIN_PASSWORD")
+                else:
+                    logger.info("Default admin user created (password printed to stdout)")
         elif admin_email:
             admin_user = db.query(User).filter(User.username == "admin", User.email == None).first()
             if admin_user:
@@ -145,6 +159,83 @@ app = FastAPI(
     redoc_url="/redoc" if _api_docs else None,
     openapi_url="/openapi.json" if _api_docs else None,
 )
+
+_BODY_LIMIT_DEFAULT = 2 * 1024 * 1024
+_BODY_LIMIT_PUSH = 64 * 1024
+_BODY_LIMIT_BACKUP_IMPORT = 120 * 1024 * 1024
+
+
+class _BodyTooLarge(BaseException):
+    pass
+
+
+def _body_limit_for_path(path: str) -> int:
+    if path.startswith("/api/dashboard/push/"):
+        return _BODY_LIMIT_PUSH
+    if path == "/api/backup/import":
+        return _BODY_LIMIT_BACKUP_IMPORT
+    return _BODY_LIMIT_DEFAULT
+
+
+class RequestBodyLimitMiddleware:
+    """Enforce per-path request body byte limits without buffering."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        limit = _body_limit_for_path(scope.get("path", ""))
+        headers = scope.get("headers") or ()
+        content_length_values = [v for k, v in headers if k.lower() == b"content-length"]
+        if content_length_values:
+            try:
+                parsed_lengths = {int(v.decode("latin-1").strip()) for v in content_length_values}
+                if len(parsed_lengths) != 1:
+                    raise ValueError("conflicting content-length headers")
+                declared = next(iter(parsed_lengths))
+                if declared < 0:
+                    raise ValueError("negative content-length")
+            except (ValueError, UnicodeDecodeError):
+                response = JSONResponse(status_code=400, content={"detail": "Invalid Content-Length header."})
+                await response(scope, receive, send)
+                return
+            if declared > limit:
+                response = JSONResponse(status_code=413, content={"detail": "Request body too large."})
+                await response(scope, receive, send)
+                return
+
+        total_bytes = 0
+        response_started = False
+
+        async def send_wrapper(message):
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        async def receive_wrapper():
+            nonlocal total_bytes
+            message = await receive()
+            if message["type"] == "http.request":
+                total_bytes += len(message.get("body", b""))
+                if total_bytes > limit:
+                    raise _BodyTooLarge()
+            return message
+
+        try:
+            await self.app(scope, receive_wrapper, send_wrapper)
+        except _BodyTooLarge:
+            if not response_started:
+                response = JSONResponse(status_code=413, content={"detail": "Request body too large."})
+                await response(scope, receive, send)
+
+
+# Added before CORS and security headers so Starlette wraps 413/400 replies with both.
+app.add_middleware(RequestBodyLimitMiddleware)
 
 # CORS: explicit origin allowlist from environment, not wildcard.
 _allowed_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:8008").split(",") if o.strip()]

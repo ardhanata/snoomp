@@ -13,10 +13,17 @@ from sqlalchemy.orm import Session
 from app import audit
 from app.database import get_db
 from app.auth.security import require_admin
-from app.models.credential import Credential
+from app.models.credential import Credential, DEFAULT_PORTS
 from app.models.hcp import HcpTenant
 from app.models.target import Target
-from app.redaction import REDACTED, describe_error, redact_target_config, restore_target_config, reuses_secret_on_new_endpoint
+from app.redaction import (
+    REDACTED,
+    describe_error,
+    redact_target_config,
+    restore_target_config,
+    reuses_channel_secret_on_new_destination,
+    reuses_secret_on_new_endpoint,
+)
 from app.models.notification import Notification
 from app.models.status_page import StatusPage
 from app.models.setting import Setting
@@ -62,6 +69,23 @@ def _has_placeholder(value: Any) -> bool:
     return value == REDACTED
 
 
+def _port_set(allowed_ports: Any, kind: Optional[str]) -> Optional[set]:
+    if not allowed_ports:
+        default_port = DEFAULT_PORTS.get((kind or "").lower())
+        return {default_port} if default_port is not None else set()
+    if not isinstance(allowed_ports, list):
+        return None
+    out = set()
+    for p in allowed_ports:
+        if isinstance(p, bool):
+            return None
+        try:
+            out.add(int(p))
+        except (TypeError, ValueError):
+            return None
+    return out
+
+
 @router.get("/export")
 def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
     """
@@ -96,8 +120,14 @@ def export_backup(db: Session = Depends(get_db), _user=Depends(require_admin)):
             ],
             # Which secrets exist, but not the secrets
             "credentials": [{
-                "id": c.id, "name": c.name, "kind": c.kind, "username": c.username,
-                "allowed_hosts": c.allowed_hosts or [], "secrets": {k: REDACTED for k, v in (c.secret_json or {}).items() if v},
+                "id": c.id,
+                "name": c.name,
+                "kind": c.kind,
+                "username": c.username,
+                "allowed_hosts": c.allowed_hosts or [],
+                "allowed_ports": c.allowed_ports,
+                "ssh_host_keys": c.ssh_host_keys,
+                "secrets": {k: REDACTED for k, v in (c.secret_json or {}).items() if v},
             } for c in db.query(Credential)],
             "notifications": [
                 {
@@ -186,11 +216,26 @@ async def import_backup(
     try:
         # The file has no credentials, so those of the same monitor, channel or endpoint stay. They are
         # still encrypted here, and stay valid because the id does not change.
-        old_targets = {t.id: Target(type=t.type, host=t.host, port=t.port, config_json=t.config_json or {},
-                                    credential_id=t.credential_id) for t in db.query(Target)}
-        old_credentials = {c.id: (c.secret_json or {}, c.allowed_hosts or []) for c in db.query(Credential)}
-        old_channels = {n.id: n.config_json or {} for n in db.query(Notification)}
-        old_hcp = {h.id: (h.host, h.port, h.password_stored) for h in db.query(HcpTenant)}
+        old_targets = {
+            t.id: Target(
+                type=t.type,
+                host=t.host,
+                port=t.port,
+                path=t.path,
+                config_json=t.config_json or {},
+                credential_id=t.credential_id,
+            )
+            for t in db.query(Target)
+        }
+        old_credentials = {
+            c.id: (c.secret_json or {}, c.allowed_hosts or [], c.allowed_ports, c.ssh_host_keys, c.kind)
+            for c in db.query(Credential)
+        }
+        old_channels = {n.id: (n.type, n.config_json or {}, n.config_json_raw() or {}) for n in db.query(Notification)}
+        old_hcp = {
+            h.id: ((h.host or "").strip().lower(), h.port, bool(h.ignore_tls), h.password_stored)
+            for h in db.query(HcpTenant)
+        }
         old_settings = {s.key: s.value_json or {} for s in db.query(Setting)}
         #: Without its credentials an item stays off, or it would report an outage and lock accounts
         incomplete = []
@@ -212,7 +257,15 @@ async def import_backup(
         for n_data in data.get("notifications", []):
             nid = n_data.get("id")
             submitted = n_data.get("config_json") or {}
-            n_config = _without_placeholders(submitted, old_channels.get(nid, {}))
+            old_channel = old_channels.get(nid)
+            if old_channel is not None:
+                old_type, old_sealed, old_raw = old_channel
+                keep_secrets = not reuses_channel_secret_on_new_destination(
+                    old_type, old_raw, n_data.get("type", old_type), submitted
+                )
+                n_config = _without_placeholders(submitted, old_sealed if keep_secrets else {})
+            else:
+                n_config = _without_placeholders(submitted, {})
             if any(v == REDACTED and not n_config[k] for k, v in submitted.items()):
                 incomplete.append(n_data.get("name", "Restored Channel"))
                 n_data = {**n_data, "active": False}
@@ -242,9 +295,25 @@ async def import_backup(
         for c_data in data.get("credentials", []):
             cid, name = c_data.get("id"), c_data.get("name", "Restored credential")
             hosts = [h for h in c_data.get("allowed_hosts") or [] if isinstance(h, str)]
-            stored, permitted = old_credentials.get(cid, ({}, []))
-            # A file must not send a stored password to more addresses than the administrator permitted.
-            if not set(hosts) <= set(permitted):
+            ports = c_data.get("allowed_ports")
+            host_keys = c_data.get("ssh_host_keys")
+            kind = c_data.get("kind", "ssh")
+            old_cred = old_credentials.get(cid)
+            if old_cred is not None:
+                stored, permitted, old_ports, old_host_keys, old_kind = old_cred
+                new_port_set = _port_set(ports, kind)
+                old_port_set = _port_set(old_ports, old_kind)
+                # Keep stored secrets only when scope and pinned host keys do not widen or change.
+                if (
+                    kind != old_kind
+                    or not set(hosts) <= set(permitted)
+                    or new_port_set is None
+                    or old_port_set is None
+                    or not new_port_set <= old_port_set
+                    or (host_keys or {}) != (old_host_keys or {})
+                ):
+                    stored = {}
+            else:
                 stored = {}
             wanted = c_data.get("secrets") or {}
             secrets = {k: v for k, v in _without_placeholders(wanted, stored).items() if v}
@@ -258,8 +327,10 @@ async def import_backup(
                 # The same name with another id: another credential, which stays as it is.
                 credential_ids[cid] = c.id
                 continue
-            c.name, c.kind, c.username = name, c_data.get("kind", "ssh"), c_data.get("username")
+            c.name, c.kind, c.username = name, kind, c_data.get("username")
             c.allowed_hosts, c.secret_json = hosts, secrets
+            c.allowed_ports = ports if isinstance(ports, list) else None
+            c.ssh_host_keys = host_keys if isinstance(host_keys, dict) else None
             db.flush()
             credential_ids[cid] = c.id
 
@@ -269,11 +340,23 @@ async def import_backup(
             submitted, old = t_data.get("config_json") or {}, old_targets.get(tid)
             # A password goes only to the address it was entered for, also when a file says otherwise.
             same = old is not None and not reuses_secret_on_new_endpoint(
-                old, t_data.get("type", old.type), t_data.get("host", old.host), t_data.get("port", old.port), submitted)
+                old,
+                t_data.get("type", old.type),
+                t_data.get("host", old.host),
+                t_data.get("port", old.port),
+                submitted,
+                path=t_data.get("path", old.path),
+            )
             shared_id = t_data["credential_id"] if "credential_id" in t_data else old.credential_id if old else None
             shared_id = credential_ids.get(shared_id, shared_id)
             shared = db.get(Credential, shared_id) if shared_id else None
-            if shared_id and not (shared and shared.secret_json and shared.kind == t_data.get("type") and shared.permits(t_data.get("host"))):
+            target_port = t_data.get("port", old.port if old else None)
+            if shared_id and not (
+                shared
+                and shared.secret_json
+                and shared.kind == t_data.get("type")
+                and shared.permits(t_data.get("host"), port=target_port)
+            ):
                 incomplete.append(t_data.get("name", "Restored Target"))
                 t_data = {**t_data, "enabled": False}
                 shared = None
@@ -345,8 +428,15 @@ async def import_backup(
         for h_data in data.get("hcp_tenants", []):
             values = {key: h_data[key] for key in _HCP_FIELDS if h_data.get(key) is not None}
             if values.get("password") == REDACTED:
-                host, port, stored = old_hcp.get(values.get("id"), (None, None, ""))
-                values["password"] = stored if (host, port) == (values.get("host"), values.get("port")) else ""
+                old_host, old_port, old_ignore_tls, stored = old_hcp.get(values.get("id"), (None, None, False, ""))
+                new_host = (values.get("host") or "").strip().lower()
+                tls_downgrade = bool(values.get("ignore_tls", old_ignore_tls)) and not old_ignore_tls
+                same_hcp = (
+                    old_host is not None
+                    and (old_host, old_port) == (new_host, values.get("port"))
+                    and not tls_downgrade
+                )
+                values["password"] = stored if same_hcp else ""
                 if not values["password"]:
                     incomplete.append(values.get("name", "HCP"))
                     values["enabled"] = False

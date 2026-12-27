@@ -12,12 +12,68 @@ logger = logging.getLogger(__name__)
 #: Tenants and buckets. The name becomes part of an address, so it must not have / ? # or start with a dot.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
+MAX_MAPI_RESPONSE_BYTES = 10 * 1024 * 1024
+MAX_TENANTS = 500
+MAX_NAMESPACES_PER_TENANT = 1000
+
+
+def _filter_names(raw: Any, limit: int) -> List[str]:
+    if not isinstance(raw, list):
+        return []
+    seen = set()
+    result: List[str] = []
+    for item in raw:
+        name = str(item).strip()
+        if not name or len(name) > 255 or not NAME.fullmatch(name) or name in seen:
+            continue
+        seen.add(name)
+        result.append(name)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _as_str(val: Any, default: str = "") -> str:
+    if isinstance(val, str):
+        return val[:255]
+    if isinstance(val, (int, float, bool)):
+        return str(val)[:255]
+    return default
+
+
+async def _get_bounded(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: Dict[str, str],
+    max_bytes: int = MAX_MAPI_RESPONSE_BYTES,
+) -> httpx.Response:
+    async with client.stream("GET", url, headers=headers) as resp:
+        raw_len = resp.headers.get("content-length")
+        if raw_len and raw_len.strip().isdigit() and int(raw_len.strip()) > max_bytes:
+            raise ValueError("HCP response exceeded size limit")
+        buf = bytearray()
+        async for chunk in resp.aiter_bytes(65536):
+            if len(buf) + len(chunk) > max_bytes:
+                raise ValueError("HCP response exceeded size limit")
+            buf.extend(chunk)
+        # Drop encoding headers because aiter_bytes already yields decoded bytes.
+        materialized_headers = {
+            k: v for k, v in resp.headers.items()
+            if k.lower() not in ("content-encoding", "transfer-encoding", "content-length")
+        }
+        return httpx.Response(
+            resp.status_code,
+            headers=materialized_headers,
+            content=bytes(buf),
+            request=resp.request,
+        )
+
 
 def generate_hcp_auth_header(username: str, password: str) -> str:
     """
     Computes HCP Management API authorization header value.
     Supports:
-    1. Full token in password or username: 'HCP <b64>:<md5>' or '<b64>:<md5>'
+    1. Full token in password: 'HCP <b64>:<md5>' or '<b64>:<md5>'
     2. Access Key ID & Secret Key (32-char hex MD5 token) without double-hashing
     3. Standard username & password: computes HCP base64(username):md5(password)
     """
@@ -26,13 +82,9 @@ def generate_hcp_auth_header(username: str, password: str) -> str:
 
     if clean_p.startswith("HCP "):
         return clean_p
-    if clean_u.startswith("HCP "):
-        return clean_u
 
     if ":" in clean_p and not clean_u:
         return f"HCP {clean_p}"
-    if ":" in clean_u and not clean_p:
-        return f"HCP {clean_u}"
 
     is_md5_hex = bool(re.match(r"^[0-9a-fA-F]{32}$", clean_p))
     p_hash = clean_p.lower() if is_md5_hex else hashlib.md5(clean_p.encode("utf-8")).hexdigest()
@@ -183,32 +235,29 @@ async def query_hcp_tenant_mapi(
     timeout = httpx.Timeout(timeout_sec, connect=min(2.5, timeout_sec))
 
     async with httpx.AsyncClient(verify=not ignore_tls, timeout=timeout) as client:
-        # 1. Fetch Tenant details (quota configuration)
-        tenant_resp = await client.get(f"{base_url}?verbose=true", headers=headers)
+        tenant_resp = await _get_bounded(client, f"{base_url}?verbose=true", headers)
         if tenant_resp.status_code in (401, 403):
             raise PermissionError("HCP did not accept the username or password")
         if tenant_resp.status_code == 404:
             raise LookupError(f"HCP has no tenant '{tenant_name}'")
         tenant_resp.raise_for_status()
-        tenant_info = tenant_resp.json()
+        raw_tenant_info = tenant_resp.json()
+        tenant_info = raw_tenant_info if isinstance(raw_tenant_info, dict) else {}
 
-        # 2. Fetch Tenant aggregate statistics
-        stats_resp = await client.get(f"{base_url}/statistics", headers=headers)
+        stats_resp = await _get_bounded(client, f"{base_url}/statistics", headers)
         stats_resp.raise_for_status()
-        tenant_stats = stats_resp.json()
+        raw_tenant_stats = stats_resp.json()
+        tenant_stats = raw_tenant_stats if isinstance(raw_tenant_stats, dict) else {}
 
-        # 3. Fetch Tenant namespace list (gracefully handle restricted administration)
-        ns_names = []
+        ns_names: List[str] = []
         namespaces_accessible = True
         try:
-            ns_list_resp = await client.get(f"{base_url}/namespaces", headers=headers)
+            ns_list_resp = await _get_bounded(client, f"{base_url}/namespaces", headers)
             if ns_list_resp.status_code == 200:
                 ns_raw = ns_list_resp.json()
-                raw_names = ns_raw.get("name", [])
-                if isinstance(raw_names, str):
-                    ns_names = [raw_names]
-                elif isinstance(raw_names, list):
-                    ns_names = [str(n) for n in raw_names]
+                raw_names = ns_raw.get("name", []) if isinstance(ns_raw, dict) else []
+                raw_list = [raw_names] if isinstance(raw_names, str) else (raw_names if isinstance(raw_names, list) else [])
+                ns_names = _filter_names(raw_list, MAX_NAMESPACES_PER_TENANT)
             elif ns_list_resp.status_code in (401, 403):
                 namespaces_accessible = False
             else:
@@ -217,19 +266,20 @@ async def query_hcp_tenant_mapi(
             logger.warning(f"Could not list namespaces for tenant {tenant_name}: {e}")
             namespaces_accessible = False
 
-        # 4. Fetch per-namespace details & statistics in parallel (bounded concurrency)
         sem = asyncio.Semaphore(10)
 
         async def fetch_namespace_data(ns_name: str) -> Dict[str, Any]:
             async with sem:
                 try:
                     ns_url = f"{base_url}/namespaces/{ns_name}"
-                    prop_task = client.get(f"{ns_url}?verbose=true", headers=headers)
-                    stat_task = client.get(f"{ns_url}/statistics", headers=headers)
+                    prop_task = _get_bounded(client, f"{ns_url}?verbose=true", headers)
+                    stat_task = _get_bounded(client, f"{ns_url}/statistics", headers)
                     prop_r, stat_r = await asyncio.gather(prop_task, stat_task, return_exceptions=True)
 
-                    props = prop_r.json() if isinstance(prop_r, httpx.Response) and prop_r.is_success else {}
-                    stats = stat_r.json() if isinstance(stat_r, httpx.Response) and stat_r.is_success else {}
+                    raw_props = prop_r.json() if isinstance(prop_r, httpx.Response) and prop_r.is_success else {}
+                    raw_stats = stat_r.json() if isinstance(stat_r, httpx.Response) and stat_r.is_success else {}
+                    props = raw_props if isinstance(raw_props, dict) else {}
+                    stats = raw_stats if isinstance(raw_stats, dict) else {}
 
                     hard_bytes = parse_quota_bytes(props.get("hardQuota"))
                     soft_pct = float(props.get("softQuota", 85)) if props.get("softQuota") is not None else 85.0
@@ -245,7 +295,7 @@ async def query_hcp_tenant_mapi(
 
                     return {
                         "name": ns_name,
-                        "hard_quota_raw": props.get("hardQuota", "-1"),
+                        "hard_quota_raw": _as_str(props.get("hardQuota", "-1"), "-1"),
                         "hard_quota_bytes": hard_bytes,
                         "hard_quota_formatted": format_bytes(hard_bytes),
                         "soft_quota_pct": soft_pct,
@@ -260,8 +310,8 @@ async def query_hcp_tenant_mapi(
                         "shred_count": shred_count,
                         "shred_size": shred_size,
                         "status": status,
-                        "service_plan": props.get("servicePlan", ""),
-                        "hash_scheme": props.get("hashScheme", ""),
+                        "service_plan": _as_str(props.get("servicePlan", "")),
+                        "hash_scheme": _as_str(props.get("hashScheme", "")),
                         "indexing_enabled": bool(props.get("indexingEnabled", False)),
                         "description": "",
                     }
@@ -320,7 +370,7 @@ async def query_hcp_tenant_mapi(
         "tenant": {
             "name": tenant_name,
             "description": "",
-            "hard_quota_raw": tenant_info.get("hardQuota", "-1"),
+            "hard_quota_raw": _as_str(tenant_info.get("hardQuota", "-1"), "-1"),
             "hard_quota_bytes": tenant_hard_bytes,
             "hard_quota_formatted": format_bytes(tenant_hard_bytes),
             "soft_quota_pct": tenant_soft_pct,
@@ -369,7 +419,7 @@ async def list_hcp_tenants(
     }
     limits = httpx.Limits(max_keepalive_connections=5, max_connections=10)
     async with httpx.AsyncClient(verify=not ignore_tls, timeout=timeout_sec, limits=limits) as client:
-        resp = await client.get(base_url, headers=headers)
+        resp = await _get_bounded(client, base_url, headers)
         if resp.status_code in (401, 403):
             raise PermissionError(f"HCP did not accept the username or password (HTTP {resp.status_code}).")
         resp.raise_for_status()
@@ -377,10 +427,9 @@ async def list_hcp_tenants(
         try:
             data = resp.json()
         except Exception:
-            # Fallback regex extraction if XML is returned
-            names = re.findall(r"<name>([^<]+)</name>", resp.text)
+            names = _filter_names(re.findall(r"<name>([^<]+)</name>", resp.text), MAX_TENANTS)
             if names:
-                return sorted(list(set(names)))
+                return sorted(names)
             raise ValueError("Snoomp cannot read the answer from HCP.")
 
         if isinstance(data, list):
@@ -397,7 +446,7 @@ async def list_hcp_tenants(
         else:
             tenant_names = []
 
-        return sorted([str(t).strip() for t in tenant_names if str(t).strip()])
+        return sorted(_filter_names(tenant_names, MAX_TENANTS))
 
 
 async def query_hcp_cluster_mapi(
@@ -410,13 +459,16 @@ async def query_hcp_cluster_mapi(
 ) -> Dict[str, Any]:
     """Discover all tenants in the HCP cluster and aggregate storage and quota metrics."""
     start_time = time.perf_counter()
-    tenant_names = await list_hcp_tenants(
-        host=host,
-        port=port,
-        username=username,
-        password=password,
-        ignore_tls=ignore_tls,
-        timeout_sec=timeout_sec,
+    tenant_names = _filter_names(
+        await list_hcp_tenants(
+            host=host,
+            port=port,
+            username=username,
+            password=password,
+            ignore_tls=ignore_tls,
+            timeout_sec=timeout_sec,
+        ),
+        MAX_TENANTS,
     )
 
     if not tenant_names:

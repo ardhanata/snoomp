@@ -1,7 +1,11 @@
 # Environment and secrets
 .env
-.env.local
-.env.production
+.env.*
+!.env.example
+*.key
+*.pem
+*.enc
+snoomp-kek*
 
 # Python
 __pycache__/
@@ -29,6 +33,9 @@ frontend/dist/
 *.sqlite3
 *.dump
 *.sql
+backups/
+*.tar.gz
+*.tgz
 
 # Media & video recordings
 *.mp4

@@ -5,7 +5,7 @@ from sqlalchemy import Column, ForeignKey, String, Integer, Boolean, DateTime, J
 from sqlalchemy.orm import relationship, validates
 from app import vault
 from app.database import Base
-from app.models.credential import Credential
+from app.models.credential import Credential, DEFAULT_PORTS, permits, permits_port
 from app.redaction import redact_target_config
 
 
@@ -23,10 +23,12 @@ def normalize_tags(raw_tags: Any) -> List[str]:
     result = []
     for t in raw_tags:
         if isinstance(t, str):
-            clean = t.strip().lower()
+            clean = t.strip().lower()[:64]
             if clean and clean not in seen:
                 seen.add(clean)
                 result.append(clean)
+                if len(result) >= 50:
+                    break
     return result
 
 
@@ -94,9 +96,19 @@ class Target(Base):
                 raise vault.CredentialRefused("The shared credential of this monitor does not exist")
             return self.config_json_raw()
         # Also here, not only when a person saves the monitor: this is where the password leaves Snoomp.
-        if shared.kind != self.type or not shared.permits(self.host):
+        if (shared.kind or "").lower() != (self.type or "").lower() or not permits(shared.allowed_hosts or [], self.host):
             raise vault.CredentialRefused(f"The credential '{shared.name}' does not permit the address {self.host}")
-        return {**self.config_json_raw(), **shared.login()}
+        if not permits_port(shared.allowed_ports, shared.kind, self.port):
+            shown_port = self.port if self.port is not None else DEFAULT_PORTS.get((shared.kind or "").lower())
+            raise vault.CredentialRefused(f"The credential '{shared.name}' does not permit port {shown_port}")
+        merged = {**self.config_json_raw(), **shared.login()}
+        if (shared.kind or "").lower() == "ssh" and shared.ssh_host_keys:
+            pinned = shared.host_key_for(self.host, self.port)
+            if pinned:
+                merged["host_key"] = pinned
+            else:
+                merged["require_host_key"] = True
+        return merged
 
 
 vault.protect(Target, "config_json", vault.map_target, new_id=lambda: str(uuid.uuid4()))

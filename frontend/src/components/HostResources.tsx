@@ -34,7 +34,7 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>Since last reboot</div>
             </div>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: '14px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
-              {formatUptime(sm.metrics.uptime)}
+              {formatUptime(typeof sm.metrics?.uptime === 'string' ? sm.metrics.uptime : null)}
             </div>
           </div>
         </div>
@@ -70,7 +70,9 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
                   <tbody>
                     {visibleDisks.map((dk: any, idx: number) => {
                       const pct = dk.used_percent ?? dk.use_pct;
-                      const isNfs = dk.filesystem?.includes(':') || dk.mount?.includes('nfs');
+                      const fs = typeof dk.filesystem === 'string' ? dk.filesystem.trim() : '';
+                      const isWindowsDrive = /^[A-Za-z]:(?:\\.*|\/?)$/.test(fs);
+                      const isNfs = (Boolean(fs) && !isWindowsDrive && fs.includes(':')) || (typeof dk.mount === 'string' && dk.mount.toLowerCase().includes('nfs'));
                       return (
                         <tr key={idx} style={{ borderBottom: idx < visibleDisks.length - 1 ? '1px solid var(--border)' : 'none' }}>
                           <td style={{ padding: '8px 0', verticalAlign: 'middle' }}>

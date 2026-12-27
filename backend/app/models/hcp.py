@@ -42,6 +42,8 @@ class HcpTenant(Base):
         self.password_stored = value
 
     def to_dict(self, include_metrics: bool = True) -> Dict[str, Any]:
+        raw_username = self.username or ""
+        hide_username = raw_username.strip().upper().startswith("HCP ") or ":" in raw_username
         data = {
             "id": self.id,
             "name": self.name,
@@ -49,7 +51,7 @@ class HcpTenant(Base):
             "port": self.port,
             "tenant_name": self.tenant_name,
             "is_cluster": bool(self.is_cluster),
-            "username": self.username,
+            "username": REDACTED if hide_username else self.username,
             "password": REDACTED if self.password_stored else "",
             "ignore_tls": self.ignore_tls,
             "site": self.site,

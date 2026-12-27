@@ -1,12 +1,17 @@
 import time
 import redis
 from app.checkers.base import CheckerResult
+from app.checkers.validation import clamp_int, sanitize_db_error, validate_redis_conn_str
+
 
 def check_redis(connection_string: str, timeout: int = 3) -> CheckerResult:
     """Verifies connection to Redis and retrieves performance metrics."""
     start = time.monotonic()
+    r = None
+    timeout = clamp_int(timeout, 3, 1, 4)
     try:
-        r = redis.Redis.from_url(connection_string, socket_timeout=timeout)
+        conn_str = validate_redis_conn_str(connection_string)
+        r = redis.Redis.from_url(conn_str, socket_timeout=timeout, socket_connect_timeout=timeout)
         r.ping()
         elapsed = (time.monotonic() - start) * 1000
         
@@ -46,5 +51,11 @@ def check_redis(connection_string: str, timeout: int = 3) -> CheckerResult:
         return CheckerResult(
             status="down",
             response_time_ms=round(elapsed, 2),
-            error=f"Redis Connection Failed: {str(e)}"
+            error=f"Redis Connection Failed: {sanitize_db_error(str(e), connection_string)}"
         )
+    finally:
+        if r is not None:
+            try:
+                r.close()
+            except Exception:
+                pass

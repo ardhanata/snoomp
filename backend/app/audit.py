@@ -7,6 +7,7 @@ is rolled back leaves no entry. Work that Snoomp does on its own (checks, syncs)
 not logged. Secrets are named, never shown.
 """
 import datetime
+import re
 import uuid
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
@@ -36,7 +37,9 @@ _TRACKED = {
         "name": "Name", "type": "Type", "host": "Address", "port": "Port", "path": "Path", "check_interval": "Check interval",
         "enabled": "Active", "tags": "Tags", "config_json": "", "credential_id": "Shared credential"}),
     Credential: ("Credential", {
-        "name": "Name", "kind": "Type", "username": "Username", "allowed_hosts": "Permitted addresses", "secret_json": ""}),
+        "name": "Name", "kind": "Type", "username": "Username",
+        "allowed_hosts": "Permitted addresses", "allowed_ports": "Permitted ports",
+        "ssh_host_keys": "SSH host keys", "secret_json": ""}),
     Notification: ("Notification channel", {
         "name": "Name", "type": "Type", "is_default": "Default", "active": "Active", "config_json": ""}),
     StatusPage: ("Status page", {
@@ -101,16 +104,27 @@ def fact(field: str, value: Any) -> dict:
 
 
 # -- what --------------------------------------------------------------------------------------
+_AUDIT_SECRET_PARAM = re.compile(
+    r"([?&](?:token|apikey|api_key|push_token|ticket)=)[^&\s\"')]+",
+    re.IGNORECASE,
+)
+
+
+def _scrub(text: str) -> str:
+    return _AUDIT_SECRET_PARAM.sub(r"\1***", text)
+
+
 def _short(value: Any) -> Any:
     """A value for people to read. JSON types only."""
     if isinstance(value, datetime.datetime):
         return value.isoformat() + "Z"
-    if isinstance(value, str) and len(value) > _LONGEST_TEXT:
-        return value[:_LONGEST_TEXT] + "…"
+    if isinstance(value, str):
+        cleaned = _scrub(value)
+        return cleaned[:_LONGEST_TEXT] + "…" if len(cleaned) > _LONGEST_TEXT else cleaned
     if isinstance(value, dict):
-        return ", ".join(f"{k}: {v}" for k, v in value.items())[:_LONGEST_TEXT]
+        return _scrub(", ".join(f"{k}: {v}" for k, v in value.items()))[:_LONGEST_TEXT]
     if isinstance(value, (list, tuple, set)):
-        items = [str(v) for v in value]
+        items = [_scrub(str(v)) for v in value]
         more = len(items) - _LONGEST_LIST
         return items[:_LONGEST_LIST] + ([f"{more} more"] if more > 0 else [])
     return value

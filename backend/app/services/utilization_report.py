@@ -9,6 +9,7 @@ saturation analysis, and downsampled timeline intervals for reporting.
 from __future__ import annotations
 
 import datetime
+import random
 from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -49,6 +50,65 @@ def _metric_stats(samples: List[Tuple[float, datetime.datetime]]) -> Optional[Di
         "samples": n,
         "peak_time": peak_ts,
     }
+
+
+_MAX_EXACT_SAMPLES = 4096
+
+
+class _RunningStats:
+    """Track count, avg, min, max, current in O(1) memory with reservoir sampling for p95."""
+
+    def __init__(self, max_exact: int = _MAX_EXACT_SAMPLES):
+        self._max_exact = max_exact
+        self._rng = random.Random(0)
+        self.count = 0
+        self.total = 0.0
+        self.min_val = 0.0
+        self.max_val = 0.0
+        self.current = 0.0
+        self.peak_ts: Optional[str] = None
+        self._reservoir: List[float] = []
+
+    def add(self, value: float, ts: Optional[datetime.datetime]) -> None:
+        self.count += 1
+        self.total += value
+        self.current = value
+        if self.count == 1:
+            self.min_val = value
+            self.max_val = value
+            self.peak_ts = ts.isoformat() if ts else None
+        else:
+            if value < self.min_val:
+                self.min_val = value
+            if value > self.max_val:
+                self.max_val = value
+                self.peak_ts = ts.isoformat() if ts else None
+
+        if len(self._reservoir) < self._max_exact:
+            self._reservoir.append(value)
+        else:
+            j = self._rng.randint(0, self.count - 1)
+            if j < self._max_exact:
+                self._reservoir[j] = value
+
+    def __bool__(self) -> bool:
+        return self.count > 0
+
+    def to_dict(self) -> Optional[Dict[str, Any]]:
+        if not self.count:
+            return None
+        vals_sorted = sorted(self._reservoir)
+        m = len(vals_sorted)
+        p95_val = vals_sorted[min(m - 1, int(m * 0.95))]
+        return {
+            "current": round(self.current, 2),
+            "avg": round(self.total / self.count, 2),
+            "min": round(self.min_val, 2),
+            "max": round(self.max_val, 2),
+            "p95": round(p95_val, 2),
+            "samples": self.count,
+            "peak_time": self.peak_ts,
+        }
 
 
 class _Breaches:
@@ -152,16 +212,17 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
     has_resources = target.type.lower() in thresholds.RESOURCE_METRIC_TYPES
     limits = thresholds.resolve(target.config_json, get_section("thresholds", db))
     names = {"cpu": "CPU", "mem": "Memory", "disk": "Disk"}
-    samples: Dict[str, List[Tuple[float, datetime.datetime]]] = {k: [] for k in names}
+    samples: Dict[str, _RunningStats] = {k: _RunningStats() for k in names}
     breaches = {k: _Breaches(label, limits[f"{k}_warn"], limits[f"{k}_crit"]) for k, label in names.items()}
 
     bucket_count = {24: 24, 168: 14, 720: 30, 2160: 30}.get(hours, 30)
     bucket_seconds = (hours * 3600) / bucket_count
-    buckets: List[Dict[str, List[float]]] = [{k: [] for k in names} for _ in range(bucket_count)]
+    # Per-bucket [count, total, max_val] accumulators.
+    buckets: List[Dict[str, List[float]]] = [{k: [0, 0.0, 0.0] for k in names} for _ in range(bucket_count)]
 
-    db_conns: List[Tuple[float, datetime.datetime]] = []
-    db_cache_hits: List[Tuple[float, datetime.datetime]] = []
-    db_ops: List[Tuple[float, datetime.datetime]] = []
+    db_conns = _RunningStats()
+    db_cache_hits = _RunningStats()
+    db_ops = _RunningStats()
     counted: Optional[Tuple[float, datetime.datetime]] = None
     total_n = 0
 
@@ -177,22 +238,26 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
             for key, value in zip(names, row[1:4]):
                 if value is not None:
                     value = max(0.0, float(value))
-                    samples[key].append((value, at))
+                    samples[key].add(value, at)
                     breaches[key].add(value, at)
-                    bucket[key].append(value)
+                    acc = bucket[key]
+                    if acc[0] == 0 or value > acc[2]:
+                        acc[2] = value
+                    acc[0] += 1
+                    acc[1] += value
             continue
         details = row[4] if isinstance(row[4], dict) else {}
         for series, key in ((db_conns, "connections_current"), (db_cache_hits, "cache_hit_ratio"), (db_ops, "ops_per_sec")):
             if isinstance(details.get(key), (int, float)):
-                series.append((float(details[key]), at))
+                series.add(float(details[key]), at)
         counter = details.get("ops_total")
         if isinstance(counter, (int, float)):
             # MongoDB counts from its start; a lower number means that it was restarted.
             if counted and counter >= counted[0] and at > counted[1]:
-                db_ops.append(((counter - counted[0]) / (at - counted[1]).total_seconds(), at))
+                db_ops.add((counter - counted[0]) / (at - counted[1]).total_seconds(), at)
             counted = (counter, at)
 
-    cpu_stats, mem_stats, disk_stats = (_metric_stats(samples[k]) for k in names)
+    cpu_stats, mem_stats, disk_stats = (samples[k].to_dict() for k in names)
     latest_details = newest.details_json if isinstance(newest.details_json, dict) else {}
     latest_uptime = newest.uptime
 
@@ -256,9 +321,9 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
     database_summary = None
     if target.type.lower() in ["db", "mongodb", "redis"] or db_conns or db_cache_hits:
         database_summary = {
-            "connections": _metric_stats(db_conns),
-            "cache_hit_ratio": _metric_stats(db_cache_hits),
-            "ops_per_sec": _metric_stats(db_ops),
+            "connections": db_conns.to_dict(),
+            "cache_hit_ratio": db_cache_hits.to_dict(),
+            "ops_per_sec": db_ops.to_dict(),
         }
 
     share = lambda n: round(n / total_n * 100, 2) if total_n else 0.0  # noqa: E731
@@ -284,10 +349,11 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
     for i, b in enumerate(buckets if has_resources else []):
         entry: Dict[str, Any] = {
             "start": (window_start + datetime.timedelta(seconds=bucket_seconds * i)).isoformat(),
-            "samples": max(len(v) for v in b.values())}
-        for key, values in b.items():
-            entry[f"avg_{key}"] = round(sum(values) / len(values), 1) if values else None
-            entry[f"max_{key}"] = round(max(values), 1) if values else None
+            "samples": max(int(v[0]) for v in b.values())}
+        for key, acc in b.items():
+            count, total, max_val = int(acc[0]), acc[1], acc[2]
+            entry[f"avg_{key}"] = round(total / count, 1) if count else None
+            entry[f"max_{key}"] = round(max_val, 1) if count else None
         timeline.append(entry)
 
     recent_spikes = sorted((e for b in breaches.values() for e in b.recent), key=lambda e: e["timestamp"], reverse=True)[:_LISTED]

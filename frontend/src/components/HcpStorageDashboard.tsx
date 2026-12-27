@@ -24,7 +24,7 @@ import {
   CaretUp,
   Gauge,
 } from '@phosphor-icons/react';
-import { HcpTenantModal, deriveTenantHost } from './HcpTenantModal';
+import { HcpTenantModal, deriveTenantHost, isValidDnsLabel } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
 import { copyToClipboard } from '../utils/clipboard';
 import { plural } from '../utils/plural';
@@ -63,7 +63,7 @@ const BucketDetails = ({ ns }: { ns: any }) => {
     ['Ingested volume', ns.ingested_volume_formatted || 'n/a'],
     ['Average object size', ns.object_count ? formatBytes((ns.ingested_volume_bytes ?? used) / ns.object_count) : 'No objects'],
     ['To be shredded', ns.shred_count === undefined ? 'n/a' : ns.shred_count ? `${ns.shred_count.toLocaleString()} objects, ${formatBytes(ns.shred_size || 0)}` : 'None'],
-    ['Hash scheme', ns.hash_scheme || 'n/a'],
+    ['Hash scheme', typeof ns.hash_scheme === 'string' && ns.hash_scheme ? ns.hash_scheme : 'n/a'],
     ['Search indexing', ns.indexing_enabled === undefined ? 'n/a' : ns.indexing_enabled ? 'On' : 'Off'],
   ];
   return (
@@ -262,8 +262,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   const handleCopyS3Endpoint = async (ns: any) => {
     if (!activeTenant) return;
     const tenantPart = ns.tenant_name || activeTenant.tenant_name;
+    if (!isValidDnsLabel(ns.name) || !isValidDnsLabel(tenantPart)) {
+      triggerToast('Cannot copy S3 URL: invalid bucket or tenant name.', 'error');
+      return;
+    }
     const tenantHost = deriveTenantHost(tenantPart, activeTenant.host);
-    const s3Uri = `https://${ns.name}.${tenantHost}`;
+    if (!tenantHost) return;
+    const s3Uri = `https://${ns.name.trim()}.${tenantHost}`;
     if (!(await copyToClipboard(s3Uri))) return;
     setCopiedNamespace(ns.name);
     setTimeout(() => setCopiedNamespace(null), 2000);
@@ -823,7 +828,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           color: selectedSubTenantData.status === 'critical' ? 'var(--color-down)' : selectedSubTenantData.status === 'warning' ? 'var(--color-warning)' : 'var(--color-up)'
                         }}
                       >
-                        {selectedSubTenantData.status.toUpperCase()}
+                        {typeof selectedSubTenantData.status === 'string' && selectedSubTenantData.status
+                          ? selectedSubTenantData.status.toUpperCase()
+                          : 'UNKNOWN'}
                       </span>
                       {!selectedSubTenantData.namespaces_accessible && (
                         <span
@@ -848,6 +855,23 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       <span>Tenant FQDN:</span>
                       {(() => {
                         const tenantHost = deriveTenantHost(selectedSubTenantData.name, activeTenant?.host);
+                        if (!isValidDnsLabel(selectedSubTenantData.name) || !tenantHost) {
+                          return (
+                            <span
+                              style={{
+                                color: 'var(--text-secondary)',
+                                fontFamily: 'monospace',
+                                fontWeight: 600,
+                                background: 'rgba(var(--overlay-rgb), 0.06)',
+                                padding: '4px 8px',
+                                borderRadius: '4px',
+                                border: '1px solid var(--border)',
+                              }}
+                            >
+                              {tenantHost || selectedSubTenantData.name || 'n/a'}
+                            </span>
+                          );
+                        }
                         const tenantConsoleUrl = `https://${tenantHost}:8000`;
                         return (
                           <a
@@ -1436,7 +1460,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                   {(ns?.object_count ?? 0).toLocaleString()}
                                 </td>
                                 <td style={{ padding: '12px', color: 'var(--text-muted)', fontSize: '12px' }}>
-                                  {ns.service_plan || 'Default'}
+                                  {typeof ns.service_plan === 'string' && ns.service_plan ? ns.service_plan : 'Default'}
                                 </td>
                                 <td style={{ padding: '12px', textAlign: 'right' }}>
                                   <button
