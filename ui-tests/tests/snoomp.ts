@@ -28,8 +28,12 @@ export async function ok(answer: { ok(): boolean; status(): number; text(): Prom
 
 /** Above the limit it takes some checks in a row before Snoomp reports a problem. */
 export async function push(api: APIRequestContext, id: string, cpu: number, times = 6): Promise<void> {
+  const { push_token: pushToken } = await ok(await api.get(`/api/targets/${id}/push-token`));
   for (let n = 0; n < times; n++) {
-    await ok(await api.post(`/api/dashboard/push/${id}`, { data: { cpu_percent: cpu, mem_percent: 40, disk_percent: 30, uptime: '5 days' } }));
+    await ok(await api.post(`/api/dashboard/push/${id}`, {
+      headers: { 'X-Push-Token': pushToken },
+      data: { cpu_percent: cpu, mem_percent: 40, disk_percent: 30, uptime: '5 days' },
+    }));
   }
 }
 

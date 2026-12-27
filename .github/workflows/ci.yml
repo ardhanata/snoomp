@@ -87,7 +87,9 @@ jobs:
           echo "SMOKE_PASSWORD=$password" >> "$GITHUB_ENV"
           sed -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" \
               -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 16)|" \
+              -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$(openssl rand -hex 16)|" \
               -e "s|^SNOOMP_ADMIN_PASSWORD=.*|SNOOMP_ADMIN_PASSWORD=$password|" .env.example > .env
+          chmod 600 .env
       - name: Make the key
         run: sudo sh scripts/create-key.sh
       - name: Start

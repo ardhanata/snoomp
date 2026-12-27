@@ -78,7 +78,7 @@ async def lifespan(app: FastAPI):
                 hashed_password=admin_pwd,
                 role="admin",
                 is_active=True,
-                password_temporary=True,
+                password_temporary=not from_env,
             )
             db.add(admin_user)
             try:
@@ -97,7 +97,8 @@ async def lifespan(app: FastAPI):
                     print(f"  Password: {initial_password}")
                 if admin_email:
                     print(f"  Email: {admin_email}")
-                print("  Change this password immediately after first login.")
+                if not from_env:
+                    print("  Change this password immediately after first login.")
                 print(f"{'='*60}\n")
                 if from_env:
                     logger.info("Default admin user created from SNOOMP_ADMIN_PASSWORD")
