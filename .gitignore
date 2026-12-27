@@ -55,3 +55,7 @@ data/
 .agents/
 .codegraph/
 .superpowers/
+
+# Claude Code context (local machine only)
+CLAUDE.md
+CONTEXT.md
