@@ -170,7 +170,7 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
                     <tr key={`${svc.name ?? 'svc'}-${idx}`}>
                       <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{svc.name || 'n/a'}</td>
                       <td>{svc.display_name || svc.displayName || 'n/a'}</td>
-                      <td style={{ color: 'var(--muted)' }}>{svc.start_type || svc.startup_type || svc.startType || 'n/a'}</td>
+                      <td style={{ color: 'var(--muted)' }}>{svc.start_mode || 'n/a'}</td>
                       <td>
                         <span className={`service-status-badge ${badgeClass}`}>
                           {isRunning ? (

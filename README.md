@@ -139,6 +139,8 @@ two required values are `JWT_SECRET` and `POSTGRES_PASSWORD`. Set
 `ALLOWED_ORIGINS` to the URL users actually visit, e.g.
 `http://10.100.244.3:8008`.
 
+To monitor a Windows server through WinRM, prepare it as described in [deploy/windows](deploy/windows/README.md).
+
 ### Encryption of credentials
 
 Passwords, keys and webhooks of monitored systems are encrypted in the database. The master key is a file

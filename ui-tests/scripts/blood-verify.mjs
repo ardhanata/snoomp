@@ -61,9 +61,9 @@ function startMockDistServer() {
           { mount: 'E:', filesystem: 'Data', used_percent: 0, size_gb: 399.98 },
         ],
         services: [
-          { name: 'Spooler', display_name: 'Print Spooler', start_type: 'Automatic', status: 'Running' },
-          { name: 'MSSQLSERVER', display_name: 'SQL Server (MSSQLSERVER)', start_type: 'Automatic', status: 'Running' },
-          { name: 'W3SVC', display_name: 'World Wide Web Publishing Service', start_type: 'Manual', status: 'Stopped' },
+          { name: 'Spooler', display_name: 'Print Spooler', start_mode: 'Auto', status: 'Running' },
+          { name: 'MSSQLSERVER', display_name: 'SQL Server (MSSQLSERVER)', start_mode: 'Auto', status: 'Running' },
+          { name: 'W3SVC', display_name: 'World Wide Web Publishing Service', start_mode: 'Manual', status: 'Stopped' },
         ],
       },
     },
