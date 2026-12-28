@@ -156,6 +156,7 @@ export default function MonitorSidebar({
               display: 'inline-flex',
               alignItems: 'center',
               gap: '6px',
+              width: 'auto',
               background: 'transparent',
               border: 'none',
               color: 'var(--text)',
@@ -200,8 +201,8 @@ export default function MonitorSidebar({
               }}
               style={{
                 width: 'auto',
-                minWidth: 0,
-                maxWidth: '100px',
+                minWidth: '72px',
+                maxWidth: '96px',
                 minHeight: '32px',
                 padding: '4px 24px 4px 8px',
                 fontSize: '12px',
@@ -211,7 +212,7 @@ export default function MonitorSidebar({
                 color: 'var(--text)'
               }}
             >
-              <option value="none">Ungrouped</option>
+              <option value="none">None</option>
               <option value="tags">Tags</option>
               <option value="type">Type</option>
             </select>

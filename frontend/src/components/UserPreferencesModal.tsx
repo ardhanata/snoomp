@@ -949,7 +949,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                             value={raw}
                             spellCheck={false}
                             onChange={e => onUserThemeChange({ ...userTheme, [key]: e.target.value })}
-                            style={{ ...field, width: '132px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
+                            style={{ ...field, width: '164px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
                           />
                           {checkContrast ? (
                             <span className={`contrast-badge ${ratio === null ? '' : passesAa ? 'is-pass' : 'is-low'}`}>
@@ -1161,7 +1161,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                             value={raw}
                             spellCheck={false}
                             onChange={e => setAppearance(a => ({ ...a, [key]: e.target.value }))}
-                            style={{ ...field, width: '132px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
+                            style={{ ...field, width: '164px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
                           />
                           <span className={`contrast-badge ${ratio === null ? '' : passesAa ? 'is-pass' : 'is-low'}`}>
                             {ratio === null ? (

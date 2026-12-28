@@ -2260,7 +2260,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
+  width: auto;
   padding: var(--space-1) 0;
   font-size: 12px;
   font-weight: 700;

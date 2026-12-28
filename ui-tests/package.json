@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "test:visual": "node scripts/blood-verify.mjs",
+    "test:visual:chrome": "playwright test -c playwright.visual.config.ts",
+    "test:blood": "node scripts/blood-verify.mjs",
     "lint": "cd ../frontend && ../ui-tests/node_modules/.bin/eslint -c ../ui-tests/eslint.config.js src"
   },
   "devDependencies": {
@@ -14,5 +17,8 @@
     "eslint-plugin-react-hooks": "5.2.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0"
+  },
+  "optionalDependencies": {
+    "@context-dot-dev/blood-browser": "^0.1.12"
   }
 }

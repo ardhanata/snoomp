@@ -160,7 +160,7 @@ export default function MonitorReport({ monitor, session, onClose, downloading, 
                   No resource data
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto' }}>
-                  {utilizationData.message || 'This report is available for SSH, SNMP, push and database monitors.'}
+                  {utilizationData.message || 'This report is available for SSH, SNMP, WinRM, push and database monitors.'}
                 </div>
               </div>
             ) : (

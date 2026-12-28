@@ -7,7 +7,7 @@ import type { Checks } from './useMonitors';
 const MAX_CHECKS = 60;
 const MAX_METRICS = 500;
 const DATABASES = ['db', 'mongodb', 'redis'];
-const WITH_METRICS = ['snmp', 'ssh', 'push', ...DATABASES];
+const WITH_METRICS = ['snmp', 'ssh', 'winrm', 'push', ...DATABASES];
 const DATABASE_KEYS = ['connections_current', 'cache_hit_ratio', 'mem_resident_mb', 'mem_virtual_mb', 'ops_total', 'ops_per_sec', 'total_keys'];
 
 const newId = () => `live-${Date.now()}-${Math.random()}`;
