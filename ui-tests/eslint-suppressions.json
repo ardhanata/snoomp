@@ -1,0 +1,202 @@
+{
+  "src/App.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    },
+    "snoomp/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/components/BatchEditModal.tsx": {
+    "snoomp/no-emoji": {
+      "count": 2
+    },
+    "snoomp/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/components/DatabaseBackup.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/ErrorBoundary.tsx": {
+    "snoomp/no-raw-colour": {
+      "count": 8
+    }
+  },
+  "src/components/ExecutiveDashboard.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/FleetDashboard.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/HcpDataStreamDashboard.tsx": {
+    "no-restricted-syntax": {
+      "count": 3
+    },
+    "snoomp/design-scale": {
+      "count": 1
+    }
+  },
+  "src/components/HcpStorageDashboard.tsx": {
+    "no-restricted-syntax": {
+      "count": 3
+    },
+    "snoomp/design-scale": {
+      "count": 1
+    },
+    "snoomp/no-emoji": {
+      "count": 2
+    },
+    "snoomp/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/components/HcpTenantModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    },
+    "snoomp/no-emoji": {
+      "count": 1
+    }
+  },
+  "src/components/HttpLatencyProfiler.tsx": {
+    "snoomp/no-raw-colour": {
+      "count": 4
+    }
+  },
+  "src/components/IncidentsPage.tsx": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "src/components/MaintenanceDialog.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/components/MonitorDetail.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    },
+    "snoomp/design-scale": {
+      "count": 1
+    }
+  },
+  "src/components/MonitorModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 6
+    },
+    "snoomp/design-scale": {
+      "count": 8
+    },
+    "snoomp/no-emoji": {
+      "count": 3
+    }
+  },
+  "src/components/MonitorReport.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/MonitorRow.tsx": {
+    "snoomp/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/components/MonitorSidebar.tsx": {
+    "snoomp/design-scale": {
+      "count": 4
+    }
+  },
+  "src/components/NotificationDialog.tsx": {
+    "no-restricted-syntax": {
+      "count": 4
+    },
+    "snoomp/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/components/PreferencesTagsTab.tsx": {
+    "snoomp/no-raw-colour": {
+      "count": 2
+    }
+  },
+  "src/components/PublicStatusPage.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "src/components/ReportSchedulesTab.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    },
+    "snoomp/design-scale": {
+      "count": 4
+    }
+  },
+  "src/components/SignIn.tsx": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "src/components/StatusPages.tsx": {
+    "no-restricted-syntax": {
+      "count": 2
+    }
+  },
+  "src/components/TagChip.tsx": {
+    "snoomp/no-raw-colour": {
+      "count": 36
+    }
+  },
+  "src/components/TopBar.tsx": {
+    "snoomp/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/components/UpdateModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 1
+    },
+    "snoomp/no-raw-colour": {
+      "count": 1
+    }
+  },
+  "src/components/UserPreferencesModal.tsx": {
+    "no-restricted-syntax": {
+      "count": 6
+    },
+    "snoomp/design-scale": {
+      "count": 1
+    },
+    "snoomp/no-raw-colour": {
+      "count": 35
+    }
+  },
+  "src/hooks/useMonitorActions.ts": {
+    "no-restricted-syntax": {
+      "count": 5
+    }
+  },
+  "src/hooks/useMonitorDetails.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "src/hooks/useMonitors.ts": {
+    "no-restricted-syntax": {
+      "count": 3
+    }
+  },
+  "src/lib/settings.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  }
+}

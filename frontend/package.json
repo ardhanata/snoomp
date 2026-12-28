@@ -5,8 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview",
-    "lint:colors": "node scripts/check-inline-colors.cjs"
+    "preview": "vite preview"
   },
   "dependencies": {
     "@iconify-json/iconamoon": "^1.2.2",

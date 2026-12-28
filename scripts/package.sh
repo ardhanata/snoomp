@@ -72,7 +72,7 @@ tar -cf - \
 
 cp -a .env.example "$PKG_DIR/.env.example"
 
-for f in LICENSE CONTEXT.md CHANGELOG.md; do
+for f in LICENSE CHANGELOG.md; do
   [ -f "$f" ] && cp -a "$f" "$PKG_DIR/" || true
 done
 
