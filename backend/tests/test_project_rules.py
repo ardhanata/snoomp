@@ -4,7 +4,10 @@ Rules of the project that no single feature test would notice. They were prose f
 Each message says what to do. An entry in one of the lists below is a decision, so change a list only on purpose.
 """
 import ast
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -208,3 +211,60 @@ def test_types_with_metrics():
 def test_causes_of_an_incident():
     listed = re.search(r"export const CAUSES = \[(.*?)\]", frontend("components/IncidentsPage.tsx")).group(1)
     assert tuple(quoted(listed)) == incident.CAUSES
+
+
+# -- release notes -----------------------------------------------------------------------------
+_CODE_PREFIXES = ("backend/app/", "backend/worker/", "frontend/src/")
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8")
+
+
+def _porcelain_paths(output):
+    paths = set()
+    for line in output.splitlines():
+        if len(line) < 4:
+            continue
+        entry = line[3:]
+        if " -> " in entry:
+            entry = entry.split(" -> ", 1)[1]
+        paths.add(entry.strip('"').replace("\\", "/"))
+    return paths
+
+
+def test_changelog_is_updated_for_code_changes():
+    repo = BACKEND.parent
+    if not (repo / ".git").exists() or shutil.which("git") is None:
+        pytest.skip("Not a git checkout")
+
+    status = _git(repo, "status", "--porcelain")
+    if status.returncode != 0:
+        pytest.skip("git status unavailable")
+    dirty = _porcelain_paths(status.stdout)
+    if any(p.startswith(_CODE_PREFIXES) for p in dirty):
+        head_diff = _git(repo, "diff", "--name-only", "HEAD")
+        changed = dirty | {p.replace("\\", "/") for p in head_diff.stdout.splitlines() if p}
+        assert "CHANGELOG.md" in changed, (
+            "Update CHANGELOG.md in words for users when changing backend/app/, backend/worker/, or frontend/src/"
+        )
+        return
+
+    base_env = os.environ.get("GITHUB_BASE_REF")
+    if base_env:
+        base = f"origin/{base_env}"
+    else:
+        branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        if branch in ("", "main", "HEAD"):
+            return
+        base = "main"
+    if _git(repo, "rev-parse", "--verify", base).returncode != 0:
+        return
+    diff = _git(repo, "diff", "--name-only", f"{base}...HEAD")
+    if diff.returncode != 0:
+        return
+    changed = {p.replace("\\", "/") for p in diff.stdout.splitlines() if p}
+    if any(p.startswith(_CODE_PREFIXES) for p in changed):
+        assert "CHANGELOG.md" in changed, (
+            "Update CHANGELOG.md in words for users when changing backend/app/, backend/worker/, or frontend/src/"
+        )
