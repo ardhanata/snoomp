@@ -1,6 +1,6 @@
 # Snoomp 🛰️
 
-[![Version](https://img.shields.io/badge/version-1.3.0-blue.svg)](https://github.com/ardhanata/snoomp)
+[![Version](https://img.shields.io/badge/version-1.8.0-blue.svg)](https://github.com/ardhanata/snoomp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![React](https://img.shields.io/badge/frontend-React%2018%20%2B%20Vite-61DAFB.svg?logo=react&logoColor=black)](https://react.dev)
@@ -130,7 +130,7 @@ docker compose up -d --build
 ```
 
 Both containers are replaced together. To roll back, check out the previous
-tag and rebuild — `db_data` and `redis_data` are named volumes and survive.
+tag and rebuild — the data stays in the folders under `data/`.
 
 ### Configuration
 
@@ -138,6 +138,18 @@ All settings live in `.env`; see `.env.example` for the annotated list. The
 two required values are `JWT_SECRET` and `POSTGRES_PASSWORD`. Set
 `ALLOWED_ORIGINS` to the URL users actually visit, e.g.
 `http://10.100.244.3:8008`.
+
+### Encryption of credentials
+
+Passwords, keys and webhooks of monitored systems are encrypted in the database. The master key is a file
+outside the database, `.env` and the backups, and Snoomp does not start without it. Keep a copy in a safe place:
+without the key the credentials are lost.
+
+```bash
+sudo sh scripts/create-key.sh                                          # once, before the first start
+docker compose exec api python -m app.vault status                     # what is encrypted
+docker compose exec api python -m app.vault --help                     # change of keys, rollback, loss of the key
+```
 
 ### Notes on the container setup
 
@@ -174,7 +186,7 @@ database to PostgreSQL first.
 | Layer | Technologies |
 | :--- | :--- |
 | **Backend** | Python 3.11+, FastAPI, Uvicorn, SQLAlchemy, Alembic, Celery, Apprise, AsyncSSH, PySNMP, Psycopg2 |
-| **Frontend** | React 18, TypeScript, Vite, Chart.js, Lucide Icons, Vanilla CSS Design System |
+| **Frontend** | React 18, TypeScript, Vite, Recharts, Phosphor Icons, plain CSS |
 | **Data Layer** | PostgreSQL 16 / TimescaleDB, Redis 7 |
 | **Packaging** | Multi-stage Docker image (frontend baked in), Docker Compose |
 
