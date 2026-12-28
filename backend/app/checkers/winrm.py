@@ -240,7 +240,7 @@ def _parse_metrics_payload(raw_stdout: str, requested_services: list[str]) -> di
         volume_name = str(item.get("volume_name") or "").strip()
         disks.append({
             "mount": device_id,
-            "filesystem": volume_name or device_id,
+            "filesystem": volume_name,
             "size_gb": round(size_bytes / (1024.0 ** 3), 2),
             "used_gb": round(used_bytes / (1024.0 ** 3), 2),
             "used_percent": round(max(0.0, min(100.0, (used_bytes / size_bytes) * 100.0)), 1),

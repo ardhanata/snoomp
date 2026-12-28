@@ -26,7 +26,7 @@ interface Props {
 
 /** The list of monitors with its search, filters and groups, and the selection of several monitors. */
 export default function MonitorSidebar({
-  role, isOpen, onAdd, onEditSelected, monitorCount, filters, actions, openId, onOpen, isLight, settings, version, onShowUpdate,
+  role, isOpen, onAdd, onEditSelected, filters, actions, openId, onOpen, isLight, settings, version, onShowUpdate,
 }: Props) {
   const {
     searchTerm, setSearchTerm, selectedGroupTag, setSelectedGroupTag, selectedEnvTag, setSelectedEnvTag, selectedSiteTag, setSelectedSiteTag,
@@ -127,7 +127,7 @@ export default function MonitorSidebar({
           aria-pressed={!statusFilter}
           onClick={() => setStatusFilter(null)}
         >
-          <span className="sidebar-status-count all">{monitorCount}</span>
+          <span className="sidebar-status-count all">{sidebarCounts.all}</span>
           <span className="sidebar-status-label">All</span>
         </button>
         {STATUS_FILTERS.map(key => (
@@ -145,7 +145,7 @@ export default function MonitorSidebar({
       </div>
 
       <div style={{ padding: '0 var(--sidebar-gutter)', marginBottom: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', minWidth: 0 }}>
           <button
             type="button"
             className="sidebar-disclosure"
@@ -155,14 +155,15 @@ export default function MonitorSidebar({
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '8px',
+              gap: '6px',
               background: 'transparent',
               border: 'none',
               color: 'var(--text)',
               fontSize: '14px',
               fontWeight: 500,
               cursor: 'pointer',
-              padding: '4px 0'
+              padding: '4px 0',
+              flexShrink: 0
             }}
           >
             <CaretDown
@@ -174,13 +175,13 @@ export default function MonitorSidebar({
             />
             <span>Filters</span>
             {activeFilterCount > 0 && (
-              <span style={{ fontSize: '12px', background: 'var(--panel2)', color: 'var(--accent-text)', padding: '0px 8px', borderRadius: '12px', fontWeight: 600 }}>
+              <span style={{ fontSize: '12px', background: 'var(--panel2)', color: 'var(--accent-text)', padding: '0 6px', borderRadius: '12px', fontWeight: 600 }}>
                 {activeFilterCount}
               </span>
             )}
           </button>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flexShrink: 1 }}>
             <label htmlFor="sidebar-group-by-select" style={{ fontSize: '12px', color: 'var(--muted)', whiteSpace: 'nowrap' }}>
               Group by
             </label>
@@ -199,9 +200,10 @@ export default function MonitorSidebar({
               }}
               style={{
                 width: 'auto',
-                flexShrink: 0,
+                minWidth: 0,
+                maxWidth: '100px',
                 minHeight: '32px',
-                padding: '4px 8px',
+                padding: '4px 24px 4px 8px',
                 fontSize: '12px',
                 borderRadius: '8px',
                 background: 'var(--panel)',

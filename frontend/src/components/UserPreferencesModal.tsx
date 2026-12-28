@@ -21,7 +21,10 @@ import {
   fetchSettings, saveSettings, testDiscord, parseDecimal,
   FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, isFailedChecks,
 } from '../lib/settings';
-import { THEME_PRESETS, contrastRatio, getPresetPanelColor, hexToRgb, isSafeLogoUrl } from '../lib/theme';
+import {
+  EMPTY_USER_THEME, THEME_PRESETS, contrastRatio, getPresetPanelColor, hexToRgb, isSafeLogoUrl,
+  type ThemePresetId, type UserThemeOverride,
+} from '../lib/theme';
 
 export interface SlaConfig {
   normal: number;
@@ -43,6 +46,8 @@ interface PreferencesPageProps {
   /** Accent is a personal choice, not an instance one — applied immediately. */
   accent: string;
   onAccentChange: (color: string) => void;
+  userTheme: UserThemeOverride;
+  onUserThemeChange: (next: UserThemeOverride) => void;
   monitors?: any[];
   onOpenMonitor: (monitor: any) => void;
   allTags?: string[];
@@ -83,6 +88,7 @@ function toDraft(n: number | null | undefined): string {
 
 const PreferencesPage: React.FC<PreferencesPageProps> = ({
   isOpen, onToast, apiUrl, token, onTokenChange, role, onSaved, accent, onAccentChange,
+  userTheme, onUserThemeChange,
   onOpenMonitor, monitors = [], allTags = [], onRenameTag, onDeleteTag, onAddTag, isLight,
 }) => {
   const wantedTab = useUrlParam('section', 'sla');
@@ -772,9 +778,23 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
             {/* ── Appearance ── */}
             {activeTab === 'appearance' && (() => {
               const currentPreset = appearance.theme_preset || 'default';
-              const panelBg = getPresetPanelColor(currentPreset, isLight ? 'light' : 'dark');
+              const effectivePreset = userTheme.preset || currentPreset;
+              const panelBg = (userTheme.panel && hexToRgb(userTheme.panel))
+                ? userTheme.panel
+                : getPresetPanelColor(effectivePreset, isLight ? 'light' : 'dark');
               const safePreviewLogo = isSafeLogoUrl(appearance.brand_logo);
               const isDataLogo = (appearance.brand_logo || '').toLowerCase().startsWith('data:');
+              const hasUserThemeOverride = Boolean(
+                userTheme.preset || userTheme.bg || userTheme.panel || userTheme.accent || userTheme.up || userTheme.down || userTheme.warn,
+              );
+              const userColorRows: { key: keyof Omit<UserThemeOverride, 'preset'>; label: string; fallback: string; checkContrast: boolean }[] = [
+                { key: 'bg', label: 'Background', fallback: isLight ? '#f4f6fa' : '#08101d', checkContrast: false },
+                { key: 'panel', label: 'Panel surface', fallback: isLight ? '#ffffff' : '#101a2b', checkContrast: false },
+                { key: 'accent', label: 'Accent color', fallback: isLight ? '#2563eb' : '#0369a1', checkContrast: true },
+                { key: 'up', label: 'Operational (Up)', fallback: isLight ? '#0f7a35' : '#4ac26b', checkContrast: true },
+                { key: 'down', label: 'Down / Critical', fallback: isLight ? '#c4261d' : '#ff6b63', checkContrast: true },
+                { key: 'warn', label: 'Warning / Degraded', fallback: isLight ? '#8a5700' : '#e0a93a', checkContrast: true },
+              ];
 
               const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
                 setLogoError('');
@@ -822,10 +842,146 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
                 <fieldset style={card}>
                   <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
-                    Theme preset
+                    Your theme (this browser)
+                  </legend>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: 'var(--space-3)' }}>
+                    <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
+                      Customize your own preset and colors immediately. Saved in this browser only, available to all roles.
+                    </p>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={!hasUserThemeOverride}
+                      onClick={() => onUserThemeChange({ ...EMPTY_USER_THEME })}
+                    >
+                      Reset personal theme
+                    </button>
+                  </div>
+
+                  <div className="preset-grid" role="radiogroup" aria-label="Personal theme preset" style={{ marginBottom: 'var(--space-4)' }}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={userTheme.preset === ''}
+                      className={`preset-card ${userTheme.preset === '' ? 'is-selected' : ''}`}
+                      onClick={() => onUserThemeChange({ ...userTheme, preset: '' })}
+                    >
+                      <div style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <strong style={{ fontSize: '14px', color: 'var(--text)' }}>Instance default</strong>
+                        {userTheme.preset === '' ? <CheckCircle size={16} weight="fill" style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" /> : null}
+                      </div>
+                      <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.4 }}>
+                        Follow the admin default ({THEME_PRESETS.find(p => p.id === currentPreset)?.label ?? 'Default'}).
+                      </span>
+                    </button>
+                    {THEME_PRESETS.map(preset => {
+                      const selected = userTheme.preset === preset.id;
+                      return (
+                        <button
+                          key={`user-${preset.id}`}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          className={`preset-card ${selected ? 'is-selected' : ''}`}
+                          onClick={() => onUserThemeChange({ ...userTheme, preset: preset.id as ThemePresetId })}
+                        >
+                          <div style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                            <strong style={{ fontSize: '14px', color: 'var(--text)' }}>{preset.label}</strong>
+                            {selected ? <CheckCircle size={16} weight="fill" style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" /> : null}
+                          </div>
+                          <div className="preset-swatches" aria-hidden="true">
+                            <span className="preset-swatch" style={{ background: preset.swatches.surface }} />
+                            <span className="preset-swatch" style={{ background: preset.swatches.accent }} />
+                            <span className="preset-swatch" style={{ background: preset.swatches.up }} />
+                          </div>
+                          <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.4 }}>{preset.description}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
+                    <span style={{ fontSize: '12px', color: 'var(--muted)', marginRight: '4px' }}>Quick accents:</span>
+                    {['#2563eb', '#0369a1', '#4f46e5', '#047857', '#7c3aed', '#be185d', '#b45309'].map(c => (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-label={`Use personal accent color ${c}`}
+                        aria-pressed={(userTheme.accent || accent).toLowerCase() === c}
+                        onClick={() => {
+                          onAccentChange(c);
+                          onUserThemeChange({ ...userTheme, accent: c });
+                        }}
+                        style={{
+                          width: '28px', height: '28px', borderRadius: '50%', background: c,
+                          cursor: 'pointer', flexShrink: 0,
+                          border: (userTheme.accent || accent).toLowerCase() === c
+                            ? '2px solid var(--text-primary)'
+                            : '2px solid transparent',
+                          outlineOffset: '2px',
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                    {userColorRows.map(({ key, label, fallback, checkContrast }) => {
+                      const raw = userTheme[key] || '';
+                      const isValid = Boolean(hexToRgb(raw));
+                      const ratio = (checkContrast && isValid) ? contrastRatio(raw, panelBg) : null;
+                      const passesAa = ratio !== null && ratio >= 4.5;
+                      return (
+                        <div key={`user-color-${key}`} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                          <input
+                            id={`pref-user-${key}`}
+                            type="color"
+                            value={isValid ? raw : fallback}
+                            onChange={e => onUserThemeChange({ ...userTheme, [key]: e.target.value.toLowerCase() })}
+                            style={{ width: '44px', height: '32px', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: 'pointer', flexShrink: 0 }}
+                          />
+                          <label htmlFor={`pref-user-${key}`} style={{ fontSize: '14px', color: 'var(--text-primary)', flex: '1 1 160px' }}>
+                            {label}
+                          </label>
+                          <input
+                            aria-label={`Personal ${label} hex value`}
+                            type="text"
+                            placeholder="Preset default"
+                            value={raw}
+                            spellCheck={false}
+                            onChange={e => onUserThemeChange({ ...userTheme, [key]: e.target.value })}
+                            style={{ ...field, width: '132px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
+                          />
+                          {checkContrast ? (
+                            <span className={`contrast-badge ${ratio === null ? '' : passesAa ? 'is-pass' : 'is-low'}`}>
+                              {ratio === null ? (
+                                <span>Default</span>
+                              ) : passesAa ? (
+                                <>
+                                  <CheckCircle size={12} weight="fill" aria-hidden="true" />
+                                  <span>{ratio.toFixed(1)}:1 AA</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Warning size={12} weight="fill" aria-hidden="true" />
+                                  <span>{ratio.toFixed(1)}:1 Low contrast</span>
+                                </>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="contrast-badge">{isValid ? 'Custom' : 'Default'}</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Instance default theme
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    Applies to all users across dark and light modes.
+                    Admin default for all users who have not set a personal theme above.
                   </p>
                   <div className="preset-grid" role="radiogroup" aria-label="Theme preset">
                     {THEME_PRESETS.map(preset => {
@@ -1077,41 +1233,6 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                         </React.Fragment>
                       ))}
                     </div>
-                  </div>
-                </fieldset>
-
-                <fieldset style={card}>
-                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
-                    Your accent color
-                  </legend>
-                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    This color applies only to this browser when no instance accent override is set.
-                  </p>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                    {['#2563eb', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'].map(c => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-label={`Use accent color ${c}`}
-                        aria-pressed={accent.toLowerCase() === c}
-                        onClick={() => onAccentChange(c)}
-                        style={{
-                          width: '32px', height: '32px', borderRadius: '50%', background: c,
-                          cursor: 'pointer', flexShrink: 0,
-                          border: accent.toLowerCase() === c
-                            ? '2px solid var(--text-primary)'
-                            : '2px solid transparent',
-                          outlineOffset: '2px',
-                        }}
-                      />
-                    ))}
-                    <input
-                      aria-label="Custom accent color"
-                      type="color"
-                      value={accent}
-                      onChange={e => onAccentChange(e.target.value)}
-                      style={{ width: '44px', height: '32px', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: 'pointer' }}
-                    />
                   </div>
                 </fieldset>
               </div>

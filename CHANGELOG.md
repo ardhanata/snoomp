@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-28
+
+### Added
+- **Windows Server monitoring via WinRM / CIM-WMI:** agentless HTTPS (port 5986) monitoring using `pypsrp` with `100 - %idle` CPU calculation, memory, logical drives, uptime, Windows Services status alerts, and shared credentials scoped by host and port. Resilient `[wmisearcher]` / `Get-WmiObject` fallback queries with sanitized error surfacing.
+- **Scheduled emailed PDF reports:** recurring daily, weekly, and monthly WIB schedules for fleet, executive, monitor, utilization, HCP cluster, and HCP tenant PDFs delivered via verified TLS SMTP with admin-only recipient management and change-log auditing.
+- **Custom theme & branding:** preset palettes (`Default`, `NOC Dark`, `Slate`, `Emerald`, `High Contrast`), brand name, safe PNG/WebP logo upload or URL (blocking SVG/CSS/`javascript:`), semantic color tokens with WCAG AA contrast checks, PDF masthead and public status page branding, plus per-user editable themes stored in the browser.
+- **Full-page Add / Edit Monitor view:** dedicated `/monitors/new` and `/monitors/:id/edit` routes with a 2-column layout, collapsed optional CSV import, dirty-form confirmation, and sticky Test Connection / Save bar.
+
+### Fixed
+- **Sidebar filter layout & counts:** kept the `Group by` dropdown flush inside the sidebar edge and aligned the `All` status count tile with the active tag/search filter.
+- **Windows Volumes display:** removed duplicate `C:` / `C:` label fallback when a drive has no volume name.
+- **Button contrast:** calibrated preset primary accents so buttons use crisp white text meeting WCAG AA 4.5:1 across dark and light modes.
+- **Dialog scrolling:** fixed inner wrapper height so auto-height modals scroll cleanly to the bottom.
+- **Tag color saves:** preserved custom theme and branding fields when updating tag colors.
+- **Security audit hardening:** closed all reported findings across authentication, secret handling, checkers, worker, reports, HCP, notifications, and deployment scripts (DB migration `0002` + `0003`).
+
 ## [1.7.0] - 2026-12-25
 
 ### Security

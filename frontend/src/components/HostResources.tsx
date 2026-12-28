@@ -86,7 +86,7 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
                                 </span>
                               )}
                             </div>
-                            {dk.filesystem && (
+                            {dk.filesystem && dk.filesystem.trim().toLowerCase() !== String(dk.mount || '').trim().toLowerCase() && (
                               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--muted)', marginTop: '4px', maxWidth: '160px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={dk.filesystem}>
                                 {dk.filesystem}
                               </div>

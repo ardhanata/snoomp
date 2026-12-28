@@ -26,7 +26,7 @@ import { downloadPdf } from './lib/downloadPdf';
 import { API_URL, authHeaders } from './lib/session';
 import type { Session } from './lib/session';
 import { InstanceSettings, applyAppearance, fetchSettings, readCache } from './lib/settings';
-import { applyAccent, usePrintSurface } from './lib/theme';
+import { applyAccent, readUserTheme, saveUserTheme, usePrintSurface, type UserThemeOverride } from './lib/theme';
 import { withMaintenance } from './utils/maintenance';
 import { formatDateTime } from './utils/time';
 import { HCP_PARAMS, INCIDENT_PARAMS } from './utils/urlState';
@@ -72,12 +72,14 @@ const safeDecodeURIComponent = (value: string): string => {
 function useTheme() {
   const [theme, setTheme] = useState(() => localStorage.getItem('snoomp_theme') || 'dark');
   const [accent, setAccent] = useState(() => localStorage.getItem('snoomp_accent') || '#3b82f6');
+  const [userTheme, setUserTheme] = useState<UserThemeOverride>(() => readUserTheme());
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('snoomp_theme', theme);
     localStorage.setItem('snoomp_accent', accent);
-  }, [theme, accent]);
-  return { theme, setTheme, accent, setAccent };
+    saveUserTheme(userTheme);
+  }, [theme, accent, userTheme]);
+  return { theme, setTheme, accent, setAccent, userTheme, setUserTheme };
 }
 
 function App() {
@@ -230,11 +232,11 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
     return () => { current = false; };
   }, [token]);
   useEffect(() => {
-    applyAppearance(instanceSettings.appearance, theme);
-    if (!instanceSettings.appearance.accent_color) {
+    applyAppearance(instanceSettings.appearance, theme, look.userTheme);
+    if (!look.userTheme.accent && !instanceSettings.appearance.accent_color) {
       applyAccent(look.accent, theme);
     }
-  }, [instanceSettings.appearance, theme, look.accent]);
+  }, [instanceSettings.appearance, theme, look.accent, look.userTheme]);
 
   const [version, setVersion] = useState({ current: `v${__APP_VERSION__}`, latest: '', hasUpdate: false });
   useEffect(() => {
@@ -485,7 +487,8 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
                 <React.Suspense fallback={<ChartSkeleton height={360} />}>
                   <PreferencesPage isOpen={view === 'preferences'} onOpenMonitor={openMonitor} onToast={showToast} apiUrl={API_URL} token={token}
                     onTokenChange={onToken} role={role} monitors={monitors} allTags={filters.allTags} onRenameTag={actions.renameTag}
-                    onDeleteTag={actions.deleteTag} accent={look.accent} onAccentChange={look.setAccent} isLight={theme === 'light'}
+                    onDeleteTag={actions.deleteTag} accent={look.accent} onAccentChange={look.setAccent}
+                    userTheme={look.userTheme} onUserThemeChange={look.setUserTheme} isLight={theme === 'light'}
                     onSaved={setInstanceSettings} />
                 </React.Suspense>
               ) : null}

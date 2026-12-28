@@ -1317,7 +1317,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 12px' }}>
                     An empty field uses the value from Preferences.
                   </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' }}>
+                  <div className="monitor-thresholds-grid">
                     {thresholdFields.map(([key, label, unit]) => {
                       const inherited = globalThresholds?.[key];
                       return (

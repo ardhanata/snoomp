@@ -1,4 +1,4 @@
-import { applyAppearanceTokens } from './theme';
+import { applyAppearanceTokens, type UserThemeOverride } from './theme';
 
 // Instance-wide /api/settings client. localStorage caches for first paint only;
 // server responses always win.
@@ -177,7 +177,11 @@ export async function testDiscord(apiUrl: string, token: string | null): Promise
 }
 
 /** Push chart colours and appearance theme tokens into CSS custom properties. */
-export function applyAppearance(appearance: AppearanceSettings, currentTheme?: string) {
+export function applyAppearance(
+  appearance: AppearanceSettings,
+  currentTheme?: string,
+  userTheme?: UserThemeOverride | null,
+) {
   if (!appearance) return;
   const root = document.documentElement;
   if (appearance.chart_1) {
@@ -192,7 +196,7 @@ export function applyAppearance(appearance: AppearanceSettings, currentTheme?: s
     root.style.setProperty('--chart-3', appearance.chart_3);
     root.style.setProperty('--c3', appearance.chart_3);
   }
-  applyAppearanceTokens(appearance, currentTheme);
+  applyAppearanceTokens(appearance, currentTheme, userTheme);
 }
 
 /** Failed checks in a row before an alert, as people type it. The server stores one less, as `retries`. */

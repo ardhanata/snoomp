@@ -48,7 +48,7 @@ export function useMonitorFilters(monitors: any[]) {
         && (!selectedEnvTag || tags.some((t: string) => matchesEnvironment(t, selectedEnvTag)))
         && (!selectedSiteTag || tagIncludes(tags, selectedSiteTag));
     });
-    const counts = { up: 0, down: 0, warn: 0 };
+    const counts = { all: tagFiltered.length, up: 0, down: 0, warn: 0 };
     for (const m of tagFiltered) {
       const bucket = statusBucket(m);
       if (bucket) counts[bucket]++;
