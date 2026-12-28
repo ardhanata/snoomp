@@ -214,57 +214,18 @@ def test_causes_of_an_incident():
 
 
 # -- release notes -----------------------------------------------------------------------------
-_CODE_PREFIXES = ("backend/app/", "backend/worker/", "frontend/src/")
-
-
-def _git(repo, *args):
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, encoding="utf-8")
-
-
-def _porcelain_paths(output):
-    paths = set()
-    for line in output.splitlines():
-        if len(line) < 4:
-            continue
-        entry = line[3:]
-        if " -> " in entry:
-            entry = entry.split(" -> ", 1)[1]
-        paths.add(entry.strip('"').replace("\\", "/"))
-    return paths
-
-
 def test_changelog_is_updated_for_code_changes():
-    repo = BACKEND.parent
-    if not (repo / ".git").exists() or shutil.which("git") is None:
+    """Counts the commits of the branch and the changes that are not committed yet as one change."""
+    def git(*args):
+        done = subprocess.run(["git", *args], cwd=BACKEND.parent, capture_output=True, text=True, encoding="utf-8")
+        return done.stdout.splitlines() if done.returncode == 0 else None
+
+    if shutil.which("git") is None or git("rev-parse", "HEAD") is None:
         pytest.skip("Not a git checkout")
-
-    status = _git(repo, "status", "--porcelain")
-    if status.returncode != 0:
-        pytest.skip("git status unavailable")
-    dirty = _porcelain_paths(status.stdout)
-    if any(p.startswith(_CODE_PREFIXES) for p in dirty):
-        head_diff = _git(repo, "diff", "--name-only", "HEAD")
-        changed = dirty | {p.replace("\\", "/") for p in head_diff.stdout.splitlines() if p}
-        assert "CHANGELOG.md" in changed, (
-            "Update CHANGELOG.md in words for users when changing backend/app/, backend/worker/, or frontend/src/"
-        )
-        return
-
-    base_env = os.environ.get("GITHUB_BASE_REF")
-    if base_env:
-        base = f"origin/{base_env}"
-    else:
-        branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-        if branch in ("", "main", "HEAD"):
-            return
-        base = "main"
-    if _git(repo, "rev-parse", "--verify", base).returncode != 0:
-        return
-    diff = _git(repo, "diff", "--name-only", f"{base}...HEAD")
-    if diff.returncode != 0:
-        return
-    changed = {p.replace("\\", "/") for p in diff.stdout.splitlines() if p}
-    if any(p.startswith(_CODE_PREFIXES) for p in changed):
-        assert "CHANGELOG.md" in changed, (
-            "Update CHANGELOG.md in words for users when changing backend/app/, backend/worker/, or frontend/src/"
-        )
+    pull_request = os.environ.get("GITHUB_BASE_REF")
+    committed = git("diff", "--name-only", f"origin/{pull_request}...HEAD" if pull_request else "main...HEAD")
+    # A shallow checkout has no base to compare with. Without this line the rule would pass there unseen.
+    assert committed is not None or not pull_request, "The checkout in ci.yml needs fetch-depth: 0"
+    changed = {*(committed or []), *git("diff", "--name-only", "HEAD"), *git("ls-files", "--others", "--exclude-standard", "--full-name", ":/")}
+    code = sorted(p for p in changed if p.startswith(("backend/app/", "backend/worker/", "frontend/src/")))
+    assert not code or "CHANGELOG.md" in changed, f"Describe the change in CHANGELOG.md, in words for users: {code[:5]}"
