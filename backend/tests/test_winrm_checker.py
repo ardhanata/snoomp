@@ -211,3 +211,38 @@ def test_winrm_credential_and_target_validation():
     reading = findings.read_error("Windows service not running: W3SVC", SimpleNamespace(type="winrm", port=5986))
     assert reading.cause == "Application"
     assert "W3SVC" in reading.text
+
+
+def test_winrm_surfaces_sanitized_streams_error():
+    secret = "TopSecretPW!123"
+    streams = SimpleNamespace(error=[f"Access denied while querying WMI with {secret}"])
+    mock_client = MagicMock()
+    mock_client.execute_ps.return_value = ("", streams, True)
+
+    with patch("pypsrp.client.Client", return_value=mock_client):
+        res = asyncio.run(winrm.check_winrm(host="10.0.0.10", username="snoomp", password=secret))
+
+    assert res.status == "down"
+    assert "Access denied while querying WMI" in res.error
+    assert secret not in res.error
+    assert res.error != "WinRM command failed"
+
+
+def test_winrm_all_null_metrics_with_errors_reports_down():
+    payload = json.dumps({
+        "cpu_idle_percent": None,
+        "cpu_load_percent": None,
+        "mem_total_kb": None,
+        "mem_free_kb": None,
+        "disks": [],
+        "services": [],
+        "errors": ["Access is denied"],
+    })
+    mock_client = MagicMock()
+    mock_client.execute_ps.return_value = (payload, SimpleNamespace(error=[]), False)
+
+    with patch("pypsrp.client.Client", return_value=mock_client):
+        res = asyncio.run(winrm.check_winrm(host="10.0.0.10", username="snoomp", password="pw"))
+
+    assert res.status == "down"
+    assert "Access is denied" in res.error

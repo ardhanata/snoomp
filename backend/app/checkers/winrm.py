@@ -8,7 +8,7 @@ from typing import Any, Optional
 
 from app.checkers.base import CheckerResult, evaluate_resource_status
 from app.checkers.validation import clamp_int
-from app.redaction import describe_error
+from app.redaction import _scrub_error_text, describe_error
 
 VALID_AUTH_METHODS = frozenset({"ntlm", "negotiate", "basic"})
 SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._ -]{1,128}$")
@@ -75,29 +75,46 @@ def _build_collection_script(services: list[str]) -> str:
     svc_list = validate_service_names(services)
     lines = [
         "$ErrorActionPreference = 'SilentlyContinue'",
-        "function Q($q) { ([wmisearcher]$q).Get() }",
+        "$script:qerr = @()",
+        "function Q($q) {",
+        "  try { return @(([wmisearcher]$q).Get()) }",
+        "  catch {",
+        "    try { return @(Get-WmiObject -Query $q -ErrorAction Stop) }",
+        "    catch { $script:qerr += [string]$_.Exception.Message; return @() }",
+        "  }",
+        "}",
+        "function P($o, $k) {",
+        "  if ($null -eq $o) { return $null }",
+        "  try {",
+        "    if ($o.Properties -and $o.Properties[$k]) { return $o.Properties[$k].Value }",
+        "  } catch {}",
+        "  return $o.$k",
+        "}",
         "$idle = $null",
         "$load = $null",
         "$perf = Q \"SELECT PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'\" | Select-Object -First 1",
-        "if ($perf -and $null -ne $perf.Properties['PercentIdleTime'].Value) {",
-        "  $idle = [double]$perf.Properties['PercentIdleTime'].Value",
+        "$idleVal = P $perf 'PercentIdleTime'",
+        "if ($null -ne $idleVal) {",
+        "  $idle = [double]$idleVal",
         "} else {",
-        "  $loads = @(Q 'SELECT LoadPercentage FROM Win32_Processor' | ForEach-Object { $_.Properties['LoadPercentage'].Value } | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ })",
+        "  $loads = @(Q 'SELECT LoadPercentage FROM Win32_Processor' | ForEach-Object { P $_ 'LoadPercentage' } | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ })",
         "  if ($loads.Count -gt 0) { $load = ($loads | Measure-Object -Average).Average }",
         "}",
         "$os = Q 'SELECT TotalVisibleMemorySize, FreePhysicalMemory, LastBootUpTime, CSName, Caption FROM Win32_OperatingSystem' | Select-Object -First 1",
         "$cs = Q 'SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem' | Select-Object -First 1",
         "$uptime_s = $null",
-        "if ($os -and $os.Properties['LastBootUpTime'].Value) {",
-        "  $boot = [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$os.Properties['LastBootUpTime'].Value)",
-        "  $uptime_s = [math]::Max(0, [math]::Floor(((Get-Date) - $boot).TotalSeconds))",
+        "$bootRaw = P $os 'LastBootUpTime'",
+        "if ($bootRaw) {",
+        "  try { $boot = [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$bootRaw) }",
+        "  catch { try { $boot = $os.ConvertToDateTime($bootRaw) } catch { $boot = $null } }",
+        "  if ($boot) { $uptime_s = [math]::Max(0, [math]::Floor(((Get-Date) - $boot).TotalSeconds)) }",
         "}",
         "$disks = @(Q 'SELECT DeviceID, VolumeName, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3' | ForEach-Object {",
         "  [ordered]@{",
-        "    device_id = $_.Properties['DeviceID'].Value",
-        "    volume_name = $_.Properties['VolumeName'].Value",
-        "    size = $_.Properties['Size'].Value",
-        "    free_space = $_.Properties['FreeSpace'].Value",
+        "    device_id = P $_ 'DeviceID'",
+        "    volume_name = P $_ 'VolumeName'",
+        "    size = P $_ 'Size'",
+        "    free_space = P $_ 'FreeSpace'",
         "  }",
         "})",
     ]
@@ -107,17 +124,17 @@ def _build_collection_script(services: list[str]) -> str:
             f"$wanted = @({quoted})",
             "$all_svc = @{}",
             "Q 'SELECT Name, DisplayName, State, StartMode FROM Win32_Service' | ForEach-Object {",
-            "  $sn = $_.Properties['Name'].Value",
-            "  if ($sn) { $all_svc[[string]$sn.ToLowerInvariant()] = $_ }",
+            "  $sn = P $_ 'Name'",
+            "  if ($sn) { $all_svc[([string]$sn).ToLowerInvariant()] = $_ }",
             "}",
             "$services = @($wanted | ForEach-Object {",
             "  $hit = $all_svc[$_.ToLowerInvariant()]",
             "  if ($hit) {",
             "    [ordered]@{",
-            "      name = $hit.Properties['Name'].Value",
-            "      display_name = $hit.Properties['DisplayName'].Value",
-            "      status = $hit.Properties['State'].Value",
-            "      start_mode = $hit.Properties['StartMode'].Value",
+            "      name = P $hit 'Name'",
+            "      display_name = P $hit 'DisplayName'",
+            "      status = P $hit 'State'",
+            "      start_mode = P $hit 'StartMode'",
             "    }",
             "  } else {",
             "    [ordered]@{",
@@ -136,14 +153,15 @@ def _build_collection_script(services: list[str]) -> str:
         "$payload = [ordered]@{",
         "  cpu_idle_percent = $idle",
         "  cpu_load_percent = $load",
-        "  mem_total_kb = if ($os) { $os.Properties['TotalVisibleMemorySize'].Value } else { $null }",
-        "  mem_free_kb = if ($os) { $os.Properties['FreePhysicalMemory'].Value } else { $null }",
+        "  mem_total_kb = P $os 'TotalVisibleMemorySize'",
+        "  mem_free_kb = P $os 'FreePhysicalMemory'",
         "  uptime_seconds = $uptime_s",
-        "  hostname = if ($os) { $os.Properties['CSName'].Value } else { $null }",
-        "  os_name = if ($os) { $os.Properties['Caption'].Value } else { $null }",
-        "  cpu_cores = if ($cs) { $cs.Properties['NumberOfLogicalProcessors'].Value } else { $null }",
+        "  hostname = P $os 'CSName'",
+        "  os_name = P $os 'Caption'",
+        "  cpu_cores = P $cs 'NumberOfLogicalProcessors'",
         "  disks = $disks",
         "  services = $services",
+        "  errors = @($script:qerr | Where-Object { $_ } | Select-Object -Unique | Select-Object -First 3)",
         "}",
         "$payload | ConvertTo-Json -Depth 4 -Compress",
     ])
@@ -270,6 +288,14 @@ def _parse_metrics_payload(raw_stdout: str, requested_services: list[str]) -> di
 
     services_down = [s["name"] for s in services if str(s.get("status", "")).lower() != "running"]
 
+    raw_errors = data.get("errors")
+    errors = [
+        str(e).strip() for e in (raw_errors if isinstance(raw_errors, list) else [])
+        if isinstance(e, str) and e.strip()
+    ]
+    if cpu_percent is None and mem_percent is None and disk_percent is None and errors:
+        raise ValueError("; ".join(errors[:2]))
+
     return {
         "cpu_percent": cpu_percent,
         "mem_percent": mem_percent,
@@ -291,6 +317,21 @@ def _scrub_password(message: str, password: Optional[str]) -> str:
     if password and len(password) >= 4:
         return message.replace(password, "***")
     return message
+
+
+def _format_streams_error(streams: Any, password: Optional[str]) -> str:
+    items = getattr(streams, "error", None) or []
+    parts = []
+    for err in items:
+        text = " ".join(str(err).split())
+        if text:
+            parts.append(text)
+        if len(parts) >= 3:
+            break
+    if not parts:
+        return "WinRM command failed"
+    combined = _scrub_password(_scrub_error_text("; ".join(parts)), password)
+    return combined[:300]
 
 
 def _check_winrm_sync(
@@ -341,10 +382,10 @@ def _check_winrm_sync(
             read_timeout=read_timeout,
             operation_timeout=operation_timeout,
         )
-        output, _streams, had_errors = client.execute_ps(script)
+        output, streams, had_errors = client.execute_ps(script)
         elapsed_ms = round((time.monotonic() - start) * 1000, 2)
-        if had_errors and not output:
-            return CheckerResult("down", elapsed_ms, "WinRM command failed")
+        if had_errors and not (output or "").strip():
+            return CheckerResult("down", elapsed_ms, _format_streams_error(streams, password))
 
         details = _parse_metrics_payload(output, svc_list)
         services_down = details["services_down"]
