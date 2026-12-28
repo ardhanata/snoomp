@@ -75,30 +75,29 @@ def _build_collection_script(services: list[str]) -> str:
     svc_list = validate_service_names(services)
     lines = [
         "$ErrorActionPreference = 'SilentlyContinue'",
-        "$perf = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter \"Name='_Total'\" | Select-Object -First 1",
+        "function Q($q) { ([wmisearcher]$q).Get() }",
         "$idle = $null",
         "$load = $null",
-        "if ($perf -and $null -ne $perf.PercentIdleTime) {",
-        "  $idle = [double]$perf.PercentIdleTime",
+        "$perf = Q \"SELECT PercentIdleTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'\" | Select-Object -First 1",
+        "if ($perf -and $null -ne $perf.Properties['PercentIdleTime'].Value) {",
+        "  $idle = [double]$perf.Properties['PercentIdleTime'].Value",
         "} else {",
-        "  $procs = @(Get-CimInstance -ClassName Win32_Processor)",
-        "  $loads = @($procs | Where-Object { $null -ne $_.LoadPercentage } | ForEach-Object { [double]$_.LoadPercentage })",
-        "  if ($loads.Count -gt 0) {",
-        "    $load = ($loads | Measure-Object -Average).Average",
-        "  }",
+        "  $loads = @(Q 'SELECT LoadPercentage FROM Win32_Processor' | ForEach-Object { $_.Properties['LoadPercentage'].Value } | Where-Object { $null -ne $_ } | ForEach-Object { [double]$_ })",
+        "  if ($loads.Count -gt 0) { $load = ($loads | Measure-Object -Average).Average }",
         "}",
-        "$os = Get-CimInstance -ClassName Win32_OperatingSystem | Select-Object -First 1",
-        "$cs = Get-CimInstance -ClassName Win32_ComputerSystem | Select-Object -First 1",
+        "$os = Q 'SELECT TotalVisibleMemorySize, FreePhysicalMemory, LastBootUpTime, CSName, Caption FROM Win32_OperatingSystem' | Select-Object -First 1",
+        "$cs = Q 'SELECT NumberOfLogicalProcessors FROM Win32_ComputerSystem' | Select-Object -First 1",
         "$uptime_s = $null",
-        "if ($os -and $os.LastBootUpTime) {",
-        "  $uptime_s = [math]::Max(0, [math]::Floor(((Get-Date) - $os.LastBootUpTime).TotalSeconds))",
+        "if ($os -and $os.Properties['LastBootUpTime'].Value) {",
+        "  $boot = [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$os.Properties['LastBootUpTime'].Value)",
+        "  $uptime_s = [math]::Max(0, [math]::Floor(((Get-Date) - $boot).TotalSeconds))",
         "}",
-        "$disks = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter \"DriveType=3\" | ForEach-Object {",
+        "$disks = @(Q 'SELECT DeviceID, VolumeName, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3' | ForEach-Object {",
         "  [ordered]@{",
-        "    device_id = $_.DeviceID",
-        "    volume_name = $_.VolumeName",
-        "    size = $_.Size",
-        "    free_space = $_.FreeSpace",
+        "    device_id = $_.Properties['DeviceID'].Value",
+        "    volume_name = $_.Properties['VolumeName'].Value",
+        "    size = $_.Properties['Size'].Value",
+        "    free_space = $_.Properties['FreeSpace'].Value",
         "  }",
         "})",
     ]
@@ -107,17 +106,18 @@ def _build_collection_script(services: list[str]) -> str:
         lines.extend([
             f"$wanted = @({quoted})",
             "$all_svc = @{}",
-            "Get-CimInstance -ClassName Win32_Service | ForEach-Object {",
-            "  if ($_.Name) { $all_svc[$_.Name.ToLowerInvariant()] = $_ }",
+            "Q 'SELECT Name, DisplayName, State, StartMode FROM Win32_Service' | ForEach-Object {",
+            "  $sn = $_.Properties['Name'].Value",
+            "  if ($sn) { $all_svc[[string]$sn.ToLowerInvariant()] = $_ }",
             "}",
             "$services = @($wanted | ForEach-Object {",
             "  $hit = $all_svc[$_.ToLowerInvariant()]",
             "  if ($hit) {",
             "    [ordered]@{",
-            "      name = $hit.Name",
-            "      display_name = $hit.DisplayName",
-            "      status = $hit.State",
-            "      start_mode = $hit.StartMode",
+            "      name = $hit.Properties['Name'].Value",
+            "      display_name = $hit.Properties['DisplayName'].Value",
+            "      status = $hit.Properties['State'].Value",
+            "      start_mode = $hit.Properties['StartMode'].Value",
             "    }",
             "  } else {",
             "    [ordered]@{",
@@ -136,12 +136,12 @@ def _build_collection_script(services: list[str]) -> str:
         "$payload = [ordered]@{",
         "  cpu_idle_percent = $idle",
         "  cpu_load_percent = $load",
-        "  mem_total_kb = if ($os) { $os.TotalVisibleMemorySize } else { $null }",
-        "  mem_free_kb = if ($os) { $os.FreePhysicalMemory } else { $null }",
+        "  mem_total_kb = if ($os) { $os.Properties['TotalVisibleMemorySize'].Value } else { $null }",
+        "  mem_free_kb = if ($os) { $os.Properties['FreePhysicalMemory'].Value } else { $null }",
         "  uptime_seconds = $uptime_s",
-        "  hostname = if ($os) { $os.CSName } else { $null }",
-        "  os_name = if ($os) { $os.Caption } else { $null }",
-        "  cpu_cores = if ($cs) { $cs.NumberOfLogicalProcessors } else { $null }",
+        "  hostname = if ($os) { $os.Properties['CSName'].Value } else { $null }",
+        "  os_name = if ($os) { $os.Properties['Caption'].Value } else { $null }",
+        "  cpu_cores = if ($cs) { $cs.Properties['NumberOfLogicalProcessors'].Value } else { $null }",
         "  disks = $disks",
         "  services = $services",
         "}",
@@ -319,9 +319,9 @@ def _check_winrm_sync(
         return CheckerResult("down", 0.0, _scrub_password(str(exc), password))
 
     connect_timeout = clamp_int(timeout, WINRM_CONNECT_TIMEOUT_MAX, 1, WINRM_CONNECT_TIMEOUT_MAX)
-    # pypsrp requires read_timeout > operation_timeout.
-    operation_timeout = max(connect_timeout + 4, 8)
-    read_timeout = max(connect_timeout + 6, 10)
+    # Keep read_timeout > operation_timeout and under the API's 18s test budget.
+    operation_timeout = 12
+    read_timeout = 15
     script = _build_collection_script(svc_list)
 
     start = time.monotonic()

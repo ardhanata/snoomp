@@ -44,14 +44,22 @@ const IncidentsPage = React.lazy(() => import('./components/IncidentsPage'));
 const ExecutiveDashboard = React.lazy(() => import('./components/ExecutiveDashboard'));
 
 const TITLES: Partial<Record<View, string>> = {
-  executive: 'Executive Dashboard', 'status-pages': 'Status Pages', incidents: 'Incidents', preferences: 'Preferences', hcp: 'HCP Storage',
+  executive: 'Executive Dashboard', 'status-pages': 'Status Pages', incidents: 'Incidents', preferences: 'Preferences', hcp: 'HCP Storage', 'monitor-form': 'Monitor',
 };
 /** Pages without the list of monitors. */
-const FULL_WIDTH: View[] = ['executive', 'incidents', 'preferences'];
+const FULL_WIDTH: View[] = ['executive', 'incidents', 'preferences', 'monitor-form'];
 
 /** /status and /status/<name> need no account. */
 const isStatusPath = () => /^\/status(\/|$)/.test(window.location.pathname);
 const isResetPasswordPath = () => window.location.pathname === '/reset-password';
+
+const parseMonitorFormPath = (pathname: string): { mode: 'new' } | { mode: 'edit'; id: string } | null => {
+  if (pathname === '/monitors/new' || pathname === '/monitors/new/') return { mode: 'new' };
+  const match = pathname.match(/^\/monitors\/([^/]+)\/edit\/?$/);
+  if (!match) return null;
+  const id = safeDecodeURIComponent(match[1]);
+  return id ? { mode: 'edit', id } : null;
+};
 
 const safeDecodeURIComponent = (value: string): string => {
   try {
@@ -149,14 +157,32 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
   const { token, role, signOut, toast: showToast } = session;
   const { theme, setTheme } = look;
   const [firstParams] = useState(() => new URLSearchParams(window.location.search));
-  const [view, setView] = useState<View>((firstParams.get('view') as View) || 'dashboard');
+  const [firstFormRoute] = useState(() => (role === 'viewer' ? null : parseMonitorFormPath(window.location.pathname)));
+  const [view, setView] = useState<View>(() => (firstFormRoute ? 'monitor-form' : ((firstParams.get('view') as View) || 'dashboard')));
   const fullWidth = FULL_WIDTH.includes(view);
   // Kept when another page opens, so that a change that is not saved stays.
   const preferencesOpened = useRef(false);
   if (view === 'preferences') preferencesOpened.current = true;
 
   const [selection, setSelectedMonitor] = useState<any>(null);
+  /** The monitor in the form; null for a new one, undefined when it is closed. */
+  const [formMonitor, setFormMonitor] = useState<any>(() => (firstFormRoute?.mode === 'new' ? null : undefined));
+  const pendingEditId = useRef<string | null>(firstFormRoute?.mode === 'edit' ? firstFormRoute.id : null);
   const data = useMonitors(session, list => {
+    const editId = pendingEditId.current;
+    if (editId) {
+      pendingEditId.current = null;
+      const editMatch = list.find(m => m.id === editId) ?? null;
+      if (editMatch) {
+        setSelectedMonitor(editMatch);
+        setFormMonitor(editMatch);
+        setView('monitor-form');
+        return;
+      }
+      setFormMonitor(undefined);
+      setView('dashboard');
+      return;
+    }
     // A shared link to a monitor.
     const wanted = new URLSearchParams(window.location.search).get('monitor');
     const match = wanted ? list.find(m => m.id === wanted) : null;
@@ -222,8 +248,6 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
 
   const [showUpdate, setShowUpdate] = useState(false);
   const [isBatchEditOpen, setIsBatchEditOpen] = useState(false);
-  /** The monitor in the form; null for a new one, undefined when it is closed. */
-  const [formMonitor, setFormMonitor] = useState<any>(undefined);
   const [reportMonitor, setReportMonitor] = useState<any>(null);
 
   const [downloadingPdf, setDownloadingPdf] = useState<string | null>(null);
@@ -265,9 +289,11 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
   // -- the address of the page ----------------------------------------------------------------
   useEffect(() => {
     const brandName = (instanceSettings.appearance.brand_name || '').trim() || 'Snoomp';
-    const title = view === 'dashboard' ? selectedMonitor?.name : TITLES[view];
+    const title = view === 'monitor-form'
+      ? (formMonitor?.id ? 'Edit monitor' : 'Add monitor')
+      : view === 'dashboard' ? selectedMonitor?.name : TITLES[view];
     document.title = title ? `${title} - ${brandName}` : brandName;
-  }, [view, selectedMonitor?.name, instanceSettings.appearance.brand_name]);
+  }, [view, selectedMonitor?.name, formMonitor?.id, instanceSettings.appearance.brand_name]);
 
   // Another page or monitor starts at its top.
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [view, selectedMonitorId]);
@@ -279,40 +305,63 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
   useEffect(() => {
     if (data.loading) return;
     // Another page or monitor is a step for the Back button; a filter is not.
-    const place = `${view}/${selectedMonitorId ?? ''}`;
+    const formKey = view === 'monitor-form' ? (formMonitor?.id ?? 'new') : '';
+    const place = `${view}/${view === 'monitor-form' ? formKey : (selectedMonitorId ?? '')}`;
     shownPlace.current ??= place;
     const moved = shownPlace.current !== place;
     // Safari permits some 100 changes in 30 seconds, and the search changes with each key.
     const timer = setTimeout(() => {
       const url = new URL(window.location.href);
-      const values: Record<string, string | null | undefined> = {
-        q: searchTerm, group: selectedGroupTag, env: selectedEnvTag, site: selectedSiteTag, status: statusFilter,
-        groupBy: groupBy !== 'none' ? groupBy : null,
-        dbTab: databaseTab !== 'slow_queries' ? databaseTab : null,
-        view: view !== 'dashboard' ? view : null,
-        monitor: selectedMonitorId,
-      };
-      for (const [key, value] of Object.entries(values)) {
-        if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+      if (view === 'monitor-form') {
+        url.pathname = formMonitor?.id ? `/monitors/${encodeURIComponent(formMonitor.id)}/edit` : '/monitors/new';
+        url.search = '';
+      } else {
+        if (parseMonitorFormPath(url.pathname)) url.pathname = '/';
+        const values: Record<string, string | null | undefined> = {
+          q: searchTerm, group: selectedGroupTag, env: selectedEnvTag, site: selectedSiteTag, status: statusFilter,
+          groupBy: groupBy !== 'none' ? groupBy : null,
+          dbTab: databaseTab !== 'slow_queries' ? databaseTab : null,
+          view: view !== 'dashboard' ? view : null,
+          monitor: selectedMonitorId,
+        };
+        for (const [key, value] of Object.entries(values)) {
+          if (value) url.searchParams.set(key, value); else url.searchParams.delete(key);
+        }
+        if (view !== 'dashboard' || selectedMonitorId) url.searchParams.delete('period');
+        if (view !== 'executive') url.searchParams.delete('execPeriod');
+        if (view !== 'preferences') url.searchParams.delete('section');
+        if (view !== 'incidents') INCIDENT_PARAMS.forEach(key => url.searchParams.delete(key));
+        if (view !== 'hcp') HCP_PARAMS.forEach(key => url.searchParams.delete(key));
       }
-      if (view !== 'dashboard' || selectedMonitorId) url.searchParams.delete('period');
-      if (view !== 'executive') url.searchParams.delete('execPeriod');
-      if (view !== 'preferences') url.searchParams.delete('section');
-      if (view !== 'incidents') INCIDENT_PARAMS.forEach(key => url.searchParams.delete(key));
-      if (view !== 'hcp') HCP_PARAMS.forEach(key => url.searchParams.delete(key));
       if (url.toString() !== window.location.href) window.history[moved ? 'pushState' : 'replaceState']({}, '', url.toString());
       shownPlace.current = place;
     }, moved ? 0 : 300);
     return () => clearTimeout(timer);
-  }, [data.loading, searchTerm, selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter, groupBy, databaseTab, view, selectedMonitorId]);
+  }, [data.loading, searchTerm, selectedGroupTag, selectedEnvTag, selectedSiteTag, statusFilter, groupBy, databaseTab, view, selectedMonitorId, formMonitor?.id]);
 
   // Back and Forward.
   useEffect(() => {
     const onPopState = () => {
+      const formRoute = role === 'viewer' ? null : parseMonitorFormPath(window.location.pathname);
+      if (formRoute) {
+        if (formRoute.mode === 'new') {
+          shownPlace.current = 'monitor-form/new';
+          setFormMonitor(null);
+          setView('monitor-form');
+        } else {
+          const found = monitorsRef.current.find(m => m.id === formRoute.id) ?? null;
+          shownPlace.current = `monitor-form/${found?.id ?? ''}`;
+          setSelectedMonitor(found);
+          setFormMonitor(found ?? undefined);
+          setView(found ? 'monitor-form' : 'dashboard');
+        }
+        return;
+      }
       const params = new URLSearchParams(window.location.search);
       const nextView = (params.get('view') as View) || 'dashboard';
       const monitor = monitorsRef.current.find(m => m.id === params.get('monitor')) ?? null;
       shownPlace.current = `${nextView}/${monitor?.id ?? ''}`;
+      setFormMonitor(undefined);
       setView(nextView);
       setSelectedMonitor(monitor);
       syncFromUrl(params);
@@ -320,10 +369,13 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [syncFromUrl]);
+  }, [syncFromUrl, role]);
 
   // -- links between the pages ----------------------------------------------------------------
-  const openView = useCallback((next: View) => { setSelectedMonitor(null); setView(next); }, []);
+  const openView = useCallback((next: View) => { setSelectedMonitor(null); setFormMonitor(undefined); setView(next); }, []);
+  const openAddMonitor = useCallback(() => { setFormMonitor(null); setDrawerOpen(false); setView('monitor-form'); }, []);
+  const openEditMonitor = useCallback((m: any) => { setSelectedMonitor(m); setFormMonitor(m); setDrawerOpen(false); setView('monitor-form'); }, []);
+  const closeMonitorForm = useCallback(() => { setFormMonitor(undefined); setView('dashboard'); }, []);
   const openMonitor = useCallback((m: any) => {
     setSelectedMonitor(monitorsRef.current.find(x => x.id === m.id) ?? m);
     setDrawerOpen(false);
@@ -350,17 +402,22 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
   const saveMonitor = async (values: any) => {
     if (!values) {
       // A CSV import has already made its monitors.
-      setFormMonitor(undefined);
+      closeMonitorForm();
       data.refresh();
       data.refreshStats();
     } else if (await actions.save(values, formMonitor)) {
-      setFormMonitor(undefined);
+      closeMonitorForm();
     }
   };
 
   const page = () => {
     switch (view) {
       case 'preferences': return null;
+      case 'monitor-form': return (
+        <MonitorModal isOpen onClose={closeMonitorForm} onSave={saveMonitor}
+          canManageChannels={role === 'admin'} editingMonitor={formMonitor ?? null} globalThresholds={instanceSettings.thresholds}
+          defaults={instanceSettings.defaults} token={token} existingTags={filters.allTags} onToast={showToast} />
+      );
       case 'executive': return (
         <ExecutiveDashboard monitors={monitors} token={token} apiUrl={API_URL} onOpenIncidents={openAllIncidents} onOpenSystem={openSystem}
           onOpenMonitor={openMonitor} onOpenHcp={openHcp} onDownload={downloadExecutive} downloading={downloadingPdf === 'executive'} />
@@ -376,7 +433,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
       default: return selectedMonitor ? (
         <MonitorDetail key={selectedMonitor.id} monitor={selectedMonitor} details={details} session={session} actions={actions}
           isLight={theme === 'light'} tagColors={instanceSettings.appearance?.tag_colors} onPages={pagesWith([selectedMonitor.id])}
-          databaseTab={databaseTab} onDatabaseTab={setDatabaseTab} onEdit={() => setFormMonitor(selectedMonitor)}
+          databaseTab={databaseTab} onDatabaseTab={setDatabaseTab} onEdit={() => openEditMonitor(selectedMonitor)}
           onReport={() => setReportMonitor(selectedMonitor)} onDeleted={() => setSelectedMonitor(null)}
           onOpenIncidents={openIncidents} onOpenStatusPages={() => openView('status-pages')} />
       ) : (
@@ -414,7 +471,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
       ) : (
         <div className="app-layout">
           {fullWidth ? null : (
-            <MonitorSidebar role={role} isOpen={drawerOpen} onAdd={() => { setFormMonitor(null); setView('dashboard'); }}
+            <MonitorSidebar role={role} isOpen={drawerOpen} onAdd={openAddMonitor}
               onEditSelected={() => setIsBatchEditOpen(true)} monitorCount={monitors.length} filters={filters} actions={actions}
               openId={view === 'dashboard' ? selectedMonitorId ?? null : null} onOpen={openMonitor} isLight={theme === 'light'}
               settings={instanceSettings} version={version} onShowUpdate={() => setShowUpdate(true)} />
@@ -443,11 +500,6 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
           <BatchEditModal isOpen={isBatchEditOpen} onClose={() => setIsBatchEditOpen(false)} selectedCount={actions.selected.length}
             selectedMonitors={actions.selected} existingTags={filters.allTags}
             onApplyBatch={async edit => { await actions.editSelected(edit); setIsBatchEditOpen(false); }} />
-        ) : null}
-        {formMonitor !== undefined ? (
-          <MonitorModal isOpen onClose={() => setFormMonitor(undefined)} onSave={saveMonitor}
-            canManageChannels={role === 'admin'} editingMonitor={formMonitor ?? null} globalThresholds={instanceSettings.thresholds}
-            defaults={instanceSettings.defaults} token={token} existingTags={filters.allTags} onToast={showToast} />
         ) : null}
         {showUpdate ? (
           <UpdateModal isOpen={showUpdate} onClose={() => setShowUpdate(false)} apiUrl={API_URL} token={token} currentAppVersion={version.current}

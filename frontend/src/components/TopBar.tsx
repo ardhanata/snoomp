@@ -5,7 +5,7 @@ import { SnoompLogo } from './SnoompLogo';
 import type { Ref } from 'react';
 
 /** The pages of the menu. */
-export type View = 'dashboard' | 'status-pages' | 'executive' | 'incidents' | 'hcp' | 'preferences';
+export type View = 'dashboard' | 'status-pages' | 'executive' | 'incidents' | 'hcp' | 'preferences' | 'monitor-form';
 
 interface Props {
   view: View;

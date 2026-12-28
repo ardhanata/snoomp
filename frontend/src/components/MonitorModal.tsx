@@ -1,9 +1,8 @@
 import '../styles/incidents.css';
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { plural } from '../utils/plural';
-import { Bell, Plus, X } from '@phosphor-icons/react';
-import Dialog from './Dialog';
-import IconButton from './IconButton';
+import { ArrowLeft, Bell, Plus } from '@phosphor-icons/react';
+import { confirmAction } from './ConfirmDialog';
 import NotificationDialog, { NotificationItem } from './NotificationDialog';
 import { permits, SharedCredential } from '../lib/credentials';
 import { DEFAULT_SETTINGS, DefaultsSettings, FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, REDACTED, isFailedChecks } from '../lib/settings';
@@ -151,9 +150,35 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [testMessage, setTestMessage] = useState('');
   
   const csvFileRef = React.useRef<HTMLInputElement>(null);
+  const dirtyRef = useRef(false);
   const [csvImporting, setCsvImporting] = useState(false);
   const [csvMonitors, setCsvMonitors] = useState<any[]>([]);
   const [csvLoadedInfo, setCsvLoadedInfo] = useState<string | null>(null);
+
+  useEffect(() => {
+    dirtyRef.current = false;
+  }, [editingMonitor, isOpen]);
+
+  const requestClose = useCallback(async () => {
+    if (dirtyRef.current && !(await confirmAction({
+      title: 'Discard what you entered?',
+      body: 'The changes are not saved.',
+      action: 'Discard changes',
+    }))) return;
+    dirtyRef.current = false;
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!isOpen || isNotifDialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      requestClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, isNotifDialogOpen, requestClose]);
 
   const parseHostFromUri = (uri: string, defaultHost: string) => {
     const trimmed = uri.trim();
@@ -730,525 +755,570 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   };
 
   const waitSeconds = (isFailedChecks(failedChecks) ? Number(failedChecks) - 1 : defaults.retries) * Number(checkInterval);
+  const reportsResources = ['snmp', 'ssh', 'winrm', 'push'].includes(type);
+  const thresholdFields: [string, string, string][] = [
+    ...(reportsResources ? [
+      ['cpu_warn', 'CPU warning', '%'],
+      ['cpu_crit', 'CPU critical', '%'],
+      ['mem_warn', 'Memory warning', '%'],
+      ['mem_crit', 'Memory critical', '%'],
+      ['disk_warn', 'Disk warning', '%'],
+      ['disk_crit', 'Disk critical', '%'],
+    ] as [string, string, string][] : []),
+    ['latency_warn', 'Latency warning', 'ms'],
+    ['latency_crit', 'Latency critical', 'ms'],
+  ];
+  const overrideCount = Object.values(thresholds).filter(v => (v ?? '').trim() !== '').length;
+  const availableGroupTags = (existingTags && existingTags.length > 0)
+    ? normalizeTags(existingTags.filter(t => !isReservedTag(t)))
+    : ['soa', 'mis', 'db', 'http', 'server'];
 
   // Guard must remain after all hooks to prevent conditional render violations
   if (!isOpen) return null;
 
   return (
-    <Dialog guardInput isOpen={isOpen} onClose={onClose} aria-labelledby="monitor-modal-title" className="modal-content">
-        <div className="modal-header">
-          <h3 id="monitor-modal-title">{editingMonitor ? 'Edit monitor' : 'Add monitor'}</h3>
-          <IconButton
-            icon={<X size={16} />}
-            variant="neutral"
-            size="sm"
-            title="Close modal"
-            aria-label="Close modal"
-            onClick={onClose}
-          />
+    <section className="monitor-form-page" aria-labelledby="monitor-modal-title">
+      <header className="monitor-form-header">
+        <button
+          type="button"
+          className="secondary monitor-form-back"
+          onClick={requestClose}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          Back
+        </button>
+        <div className="monitor-form-heading">
+          <h1 id="monitor-modal-title">{editingMonitor ? 'Edit monitor' : 'Add monitor'}</h1>
+          <p className="monitor-form-subtitle">
+            {editingMonitor
+              ? `${editingMonitor.name} (${String(editingMonitor.type || '').toUpperCase()})`
+              : 'Configure endpoint, protocol, thresholds, and alerting.'}
+          </p>
         </div>
-        
-        <form onSubmit={handleSubmit}>
-          <div className="form-row">
-            <div className="form-group">
-              <label htmlFor="monitor-name">Monitor name *</label>
-              <input 
-                id="monitor-name"
-                type="text" 
-                required={csvMonitors.length === 0} 
-                disabled={csvMonitors.length > 0}
-                placeholder={csvMonitors.length > 0 ? "Bulk CSV loaded" : "e.g. My Website API"}
-                value={name} 
-                onChange={(e) => setName(e.target.value)} 
-              />
-            </div>
-            
-            <div className="form-group">
-              <label htmlFor="monitor-type">Monitor Type *</label>
-              <select id="monitor-type" value={type} onChange={(e) => handleTypeChange(e.target.value)}>
-                <option value="http">HTTP / HTTPS</option>
-                <option value="ping">ICMP Ping</option>
-                <option value="tcp">TCP Port</option>
-                <option value="dns">DNS Query</option>
-                <option value="snmp">SNMP Metrics</option>
-                <option value="ssh">SSH System Metrics</option>
-                <option value="winrm">Windows Server (WinRM / WMI)</option>
-                <option value="db">PostgreSQL Database</option>
-                <option value="mongodb">MongoDB Database</option>
-                <option value="redis">Redis Cache Server</option>
-                <option value="push">Push Heartbeat (Passive)</option>
-              </select>
-            </div>
-          </div>
+      </header>
 
-          {/* CSV Bulk Upload Panel for selected type */}
-          {!editingMonitor && (
-            <div style={{
-              background: 'var(--surface-raised)',
-              border: '1px dashed var(--border)',
-              borderRadius: '8px',
-              padding: '12px 16px',
-              marginBottom: '16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px'
-            }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                  Bulk Import {type.toUpperCase()} Monitors via CSV
-                </span>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    className="secondary"
-                    style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
-                    onClick={handleDownloadSampleCsv}
-                  >
-                    Download Template
-                  </button>
-                  {csvMonitors.length > 0 ? (
-                    <button
-                      type="button"
-                      className="secondary"
-                      style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '8px', whiteSpace: 'nowrap', background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--down)', border: '1px solid rgba(var(--down-rgb), 0.3)' }}
-                      onClick={handleClearCsv}
-                    >
-                      ✕ Clear CSV
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="secondary"
-                      style={{ fontSize: '12px', padding: '4px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
-                      onClick={() => csvFileRef.current?.click()}
-                      disabled={csvImporting}
-                    >
-                      {csvImporting ? 'Importing…' : 'Select CSV File'}
-                    </button>
-                  )}
+      <form
+        className="monitor-form-shell"
+        onSubmit={handleSubmit}
+        onInput={() => { dirtyRef.current = true; }}
+        onChange={() => { dirtyRef.current = true; }}
+      >
+        <div className="monitor-form-grid">
+          <div className="monitor-form-col">
+            <div className="monitor-form-card">
+              <h2 className="monitor-form-card-title">Endpoint &amp; connection</h2>
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="monitor-name">Monitor name *</label>
+                  <input
+                    id="monitor-name"
+                    type="text"
+                    required={csvMonitors.length === 0}
+                    disabled={csvMonitors.length > 0}
+                    placeholder={csvMonitors.length > 0 ? 'Bulk CSV loaded' : 'e.g. My Website API'}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
                 </div>
-                <input
-                  ref={csvFileRef}
-                  type="file"
-                  accept=".csv"
-                  style={{ display: 'none' }}
-                  onChange={handleCsvBulkImport}
-                />
-              </div>
-              {csvLoadedInfo ? (
-                <div style={{
-                  padding: '8px 12px',
-                  borderRadius: '4px',
-                  fontSize: '12px',
-                  fontWeight: '600',
-                  background: 'rgba(var(--up-rgb), 0.15)',
-                  border: '1px solid rgba(var(--up-rgb), 0.3)',
-                  color: 'var(--up)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center'
-                }}>
-                  <span>ℹ️ {csvLoadedInfo}</span>
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 'normal' }}>
-                    The fields for one monitor are not available.
-                  </span>
+
+                <div className="form-group">
+                  <label htmlFor="monitor-type">Monitor Type *</label>
+                  <select id="monitor-type" value={type} onChange={(e) => handleTypeChange(e.target.value)}>
+                    <option value="http">HTTP / HTTPS</option>
+                    <option value="ping">ICMP Ping</option>
+                    <option value="tcp">TCP Port</option>
+                    <option value="dns">DNS Query</option>
+                    <option value="snmp">SNMP Metrics</option>
+                    <option value="ssh">SSH System Metrics</option>
+                    <option value="winrm">Windows Server (WinRM / WMI)</option>
+                    <option value="db">PostgreSQL Database</option>
+                    <option value="mongodb">MongoDB Database</option>
+                    <option value="redis">Redis Cache Server</option>
+                    <option value="push">Push Heartbeat (Passive)</option>
+                  </select>
                 </div>
-              ) : (
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  <span style={{ fontWeight: '600' }}>Format (header line optional):</span>
-                  <code style={{ display: 'block', background: 'var(--surface-sunken)', padding: '4px 8px', borderRadius: '4px', marginTop: '4px', fontFamily: 'var(--font-mono)', color: 'var(--accent-text)' }}>
-                    {getCsvFormatText()}
-                  </code>
-                  <span style={{ display: 'block', marginTop: '4px', color: 'var(--text-muted)' }}>
-                    The monitors get the tags below.
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {!(type === 'db' || type === 'mongodb' || type === 'redis') && (
-            <div className="form-group">
-              <label htmlFor="monitor-host">Hostname / IP / URL *</label>
-              <input 
-                id="monitor-host"
-                type="text" 
-                autoComplete="off"
-                spellCheck="false"
-                required={csvMonitors.length === 0} 
-                disabled={csvMonitors.length > 0}
-                placeholder={csvMonitors.length > 0 ? "Bulk CSV loaded" : (type === 'http' ? 'example.com' : '192.168.1.100')} 
-                value={host} 
-                onChange={(e) => setHost(e.target.value)} 
-              />
-            </div>
-          )}
-
-          <div className="form-row">
-            {!(type === 'db' || type === 'mongodb' || type === 'redis') && (
-              <div className="form-group">
-                <label htmlFor="monitor-port">Port (Optional)</label>
-                <input 
-                  id="monitor-port"
-                  type="number" 
-                  inputMode="numeric"
-                  disabled={csvMonitors.length > 0}
-                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : (type === 'ssh' ? '22' : type === 'snmp' ? '161' : type === 'winrm' ? (winrmUseSsl ? '5986' : '5985') : 'Leave empty')} 
-                  value={csvMonitors.length > 0 ? '' : port} 
-                  onChange={(e) => setPort(e.target.value === '' ? '' : Number(e.target.value))} 
-                />
               </div>
-            )}
-            
-            <div className="form-group">
-              <label htmlFor="monitor-interval">Check Interval (seconds)</label>
-              <input 
-                id="monitor-interval"
-                type="number" 
-                inputMode="numeric"
-                min="10" 
-                max="86400" 
-                value={checkInterval} 
-                onChange={(e) => setCheckInterval(Number(e.target.value))} 
-              />
-            </div>
-          </div>
 
-          {/* Conditional Checker Fields */}
-          {type === 'http' && (
-            <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              <div className="form-group">
-                <label htmlFor="monitor-scheme">Scheme</label>
-                <select id="monitor-scheme" value={scheme} disabled={csvMonitors.length > 0} onChange={(e) => setScheme(e.target.value)}>
-                  <option value="http">http://</option>
-                  <option value="https">https://</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label htmlFor="monitor-method">HTTP Method</label>
-                <select id="monitor-method" value={method} disabled={csvMonitors.length > 0} onChange={(e) => setMethod(e.target.value)}>
-                  <option value="GET">GET</option>
-                  <option value="POST">POST</option>
-                  <option value="PUT">PUT</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label htmlFor="monitor-timeout">Request timeout (seconds)</label>
-                <input id="monitor-timeout" type="number" inputMode="numeric" min="1" max="60" required
-                  value={timeoutSeconds || ''} onChange={(e) => setTimeoutSeconds(Number(e.target.value))} />
-              </div>
-              <div className="form-group" style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>
-                <input 
-                  type="checkbox" 
-                  disabled={csvMonitors.length > 0}
-                  style={{ width: 'auto' }} 
-                  id="ignoreTls" 
-                  checked={ignoreTls} 
-                  onChange={(e) => setIgnoreTls(e.target.checked)} 
-                />
-                <label htmlFor="ignoreTls" style={{ margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>Ignore certificate errors</label>
-              </div>
-            </div>
-          )}
-
-          {(type === 'ssh' || type === 'snmp' || type === 'winrm') && usable.length > 0 && !csvMonitors.length ? (
-            <div className="form-group">
-              <label htmlFor="monitor-credential">Credential</label>
-              <select id="monitor-credential" value={shared?.id ?? ''} onChange={(e) => setCredentialId(e.target.value)}>
-                <option value="">Only for this monitor</option>
-                {usable.map(c => <option key={c.id} value={c.id}>{c.name}{c.username ? ` (${c.username})` : ''}</option>)}
-              </select>
-              {shared && getEffectiveHost() && !permits(shared.allowed_hosts, getEffectiveHost()) ? <p className="inc-error" role="alert">This credential does not permit the address {getEffectiveHost()}. An administrator can add it.</p> : null}
-            </div>
-          ) : null}
-
-          {type === 'snmp' && !shared && (
-            <div className="form-group" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              <label htmlFor="monitor-snmp">SNMP Community String</label>
-              <input 
-                id="monitor-snmp"
-                type="text" 
-                spellCheck="false"
-                disabled={csvMonitors.length > 0}
-                placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "public"}
-                value={csvMonitors.length > 0 ? "" : snmpCommunity} 
-                onChange={(e) => setSnmpCommunity(e.target.value)} 
-              />
-            </div>
-          )}
-
-          {type === 'ssh' && (
-            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              {!shared && (
-                <>
-                  <div className="form-row">
-                    <div className="form-group">
-                      <label htmlFor="monitor-ssh-user">SSH Username</label>
-                      <input 
-                        id="monitor-ssh-user"
-                        type="text" 
-                        spellCheck="false"
-                        disabled={csvMonitors.length > 0}
-                        placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "root"}
-                        value={csvMonitors.length > 0 ? "" : sshUser} 
-                        onChange={(e) => setSshUser(e.target.value)} 
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label htmlFor="monitor-ssh-pass">SSH Password</label>
-                      <input 
-                        id="monitor-ssh-pass"
-                        type="password" 
-                        autoComplete="new-password"
-                        disabled={csvMonitors.length > 0}
-                        placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "Not necessary with an SSH key"} 
-                        value={csvMonitors.length > 0 ? "" : sshPassword} 
-                        onChange={(e) => setSshPassword(e.target.value)} 
-                      />
-                    </div>
-                  </div>
-                  <div className="form-group">
-                    <label htmlFor="monitor-ssh-key">SSH Private Key (PEM format)</label>
-                    <textarea 
-                      id="monitor-ssh-key"
-                      rows={3} 
-                      spellCheck="false"
-                      disabled={csvMonitors.length > 0}
-                      placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "-----BEGIN OPENSSH PRIVATE KEY-----"} 
-                      value={csvMonitors.length > 0 ? "" : sshKey} 
-                      onChange={(e) => setSshKey(e.target.value)} 
-                      style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
-                    />
-                  </div>
-                </>
-              )}
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="monitor-ssh-host-key">SSH Host Key (Optional)</label>
-                <textarea
-                  id="monitor-ssh-host-key"
-                  rows={2}
-                  spellCheck="false"
-                  disabled={csvMonitors.length > 0}
-                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "ssh-ed25519 AAAA... or known_hosts line"}
-                  value={csvMonitors.length > 0 ? "" : sshHostKey}
-                  onChange={(e) => setSshHostKey(e.target.value)}
-                  style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
-                />
-              </div>
-            </div>
-          )}
-
-          {type === 'winrm' && (
-            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              {!shared && (
-                <div className="form-row">
-                  <div className="form-group">
-                    <label htmlFor="monitor-winrm-user">WinRM Username</label>
-                    <input
-                      id="monitor-winrm-user"
-                      type="text"
-                      spellCheck="false"
-                      autoComplete="off"
-                      disabled={csvMonitors.length > 0}
-                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'DOMAIN\\monitor or monitor'}
-                      value={csvMonitors.length > 0 ? '' : sshUser}
-                      onChange={(e) => setSshUser(e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label htmlFor="monitor-winrm-pass">WinRM Password</label>
-                    <input
-                      id="monitor-winrm-pass"
-                      type="password"
-                      autoComplete="new-password"
-                      disabled={csvMonitors.length > 0}
-                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Account password'}
-                      value={csvMonitors.length > 0 ? '' : sshPassword}
-                      onChange={(e) => setSshPassword(e.target.value)}
-                    />
-                  </div>
+              {!(type === 'db' || type === 'mongodb' || type === 'redis') && (
+                <div className="form-group">
+                  <label htmlFor="monitor-host">Hostname / IP / URL *</label>
+                  <input
+                    id="monitor-host"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck="false"
+                    required={csvMonitors.length === 0}
+                    disabled={csvMonitors.length > 0}
+                    placeholder={csvMonitors.length > 0 ? 'Bulk CSV loaded' : (type === 'http' ? 'example.com' : '192.168.1.100')}
+                    value={host}
+                    onChange={(e) => setHost(e.target.value)}
+                  />
                 </div>
               )}
 
               <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="monitor-winrm-auth">Authentication method</label>
-                  <select
-                    id="monitor-winrm-auth"
-                    value={winrmAuth}
-                    disabled={csvMonitors.length > 0}
-                    onChange={(e) => setWinrmAuth(e.target.value)}
-                  >
-                    <option value="ntlm">NTLM</option>
-                    <option value="negotiate">Negotiate (Kerberos / NTLM)</option>
-                    <option value="basic">Basic</option>
-                  </select>
-                </div>
-                <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>
+                {!(type === 'db' || type === 'mongodb' || type === 'redis') && (
+                  <div className="form-group">
+                    <label htmlFor="monitor-port">Port (Optional)</label>
                     <input
-                      type="checkbox"
+                      id="monitor-port"
+                      type="number"
+                      inputMode="numeric"
                       disabled={csvMonitors.length > 0}
-                      style={{ width: 'auto' }}
-                      checked={winrmUseSsl}
-                      onChange={(e) => setWinrmUseSsl(e.target.checked)}
+                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : (type === 'ssh' ? '22' : type === 'snmp' ? '161' : type === 'winrm' ? (winrmUseSsl ? '5986' : '5985') : 'Leave empty')}
+                      value={csvMonitors.length > 0 ? '' : port}
+                      onChange={(e) => setPort(e.target.value === '' ? '' : Number(e.target.value))}
                     />
-                    <span>Use HTTPS (port 5986)</span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>
+                  </div>
+                )}
+
+                <div className="form-group">
+                  <label htmlFor="monitor-interval">Check Interval (seconds)</label>
+                  <input
+                    id="monitor-interval"
+                    type="number"
+                    inputMode="numeric"
+                    min="10"
+                    max="86400"
+                    value={checkInterval}
+                    onChange={(e) => setCheckInterval(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="monitor-path">Path / Endpoint Path</label>
+                <input
+                  id="monitor-path"
+                  type="text"
+                  disabled={csvMonitors.length > 0}
+                  placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'e.g. /healthz or /api/ping'}
+                  value={csvMonitors.length > 0 ? '' : path}
+                  onChange={(e) => setPath(e.target.value)}
+                />
+              </div>
+
+              {type === 'http' && (
+                <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+                  <div className="form-group">
+                    <label htmlFor="monitor-scheme">Scheme</label>
+                    <select id="monitor-scheme" value={scheme} disabled={csvMonitors.length > 0} onChange={(e) => setScheme(e.target.value)}>
+                      <option value="http">http://</option>
+                      <option value="https">https://</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="monitor-method">HTTP Method</label>
+                    <select id="monitor-method" value={method} disabled={csvMonitors.length > 0} onChange={(e) => setMethod(e.target.value)}>
+                      <option value="GET">GET</option>
+                      <option value="POST">POST</option>
+                      <option value="PUT">PUT</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="monitor-timeout">Request timeout (seconds)</label>
+                    <input
+                      id="monitor-timeout"
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="60"
+                      required
+                      value={timeoutSeconds || ''}
+                      onChange={(e) => setTimeoutSeconds(Number(e.target.value))}
+                    />
+                  </div>
+                  <div className="form-group" style={{ gridColumn: 'span 2', display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', marginBottom: 0 }}>
                     <input
                       type="checkbox"
                       disabled={csvMonitors.length > 0}
                       style={{ width: 'auto' }}
+                      id="ignoreTls"
                       checked={ignoreTls}
                       onChange={(e) => setIgnoreTls(e.target.checked)}
                     />
-                    <span>Ignore TLS certificate errors</span>
-                  </label>
+                    <label htmlFor="ignoreTls" style={{ margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>Ignore certificate errors</label>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label htmlFor="monitor-winrm-services">Windows Services to monitor</label>
-                <textarea
-                  id="monitor-winrm-services"
-                  rows={3}
-                  spellCheck="false"
-                  disabled={csvMonitors.length > 0}
-                  placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Spooler, W3SVC, MSSQLSERVER'}
-                  value={csvMonitors.length > 0 ? '' : winrmServices}
-                  onChange={(e) => setWinrmServices(e.target.value)}
-                  aria-describedby="monitor-winrm-services-hint"
-                  style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
-                />
-                <span id="monitor-winrm-services-hint" style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Comma or newline separated service names, e.g. Spooler, W3SVC, MSSQLSERVER
-                </span>
-              </div>
-            </div>
-          )}
+              {(type === 'ssh' || type === 'snmp' || type === 'winrm') && usable.length > 0 && !csvMonitors.length ? (
+                <div className="form-group" style={{ marginTop: '8px' }}>
+                  <label htmlFor="monitor-credential">Credential</label>
+                  <select id="monitor-credential" value={shared?.id ?? ''} onChange={(e) => setCredentialId(e.target.value)}>
+                    <option value="">Only for this monitor</option>
+                    {usable.map(c => <option key={c.id} value={c.id}>{c.name}{c.username ? ` (${c.username})` : ''}</option>)}
+                  </select>
+                  {shared && getEffectiveHost() && !permits(shared.allowed_hosts, getEffectiveHost()) ? <p className="inc-error" role="alert">This credential does not permit the address {getEffectiveHost()}. An administrator can add it.</p> : null}
+                </div>
+              ) : null}
 
-          {type === 'dns' && (
-            <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              <div className="form-group">
-                <label htmlFor="monitor-dns-type">Resolve Type</label>
-                <select id="monitor-dns-type" value={dnsType} disabled={csvMonitors.length > 0} onChange={(e) => setDnsType(e.target.value)}>
-                  <option value="A">A (IPv4)</option>
-                  <option value="AAAA">AAAA (IPv6)</option>
-                  <option value="CNAME">CNAME</option>
-                  <option value="MX">MX</option>
-                  <option value="TXT">TXT</option>
-                </select>
-              </div>
-              <div className="form-group">
-                <label htmlFor="monitor-dns-server">DNS Server IP (Optional)</label>
-                <input 
-                  id="monitor-dns-server"
-                  type="text" 
-                  spellCheck="false"
-                  disabled={csvMonitors.length > 0}
-                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "e.g. 8.8.8.8"}
-                  value={csvMonitors.length > 0 ? "" : dnsServer} 
-                  onChange={(e) => setDnsServer(e.target.value)} 
-                />
-              </div>
-            </div>
-          )}
-
-          {(type === 'db' || type === 'mongodb' || type === 'redis') && (
-            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-              <div className="form-group">
-                <label htmlFor="monitor-db-uri">
-                  {type === 'db' ? 'PostgreSQL Connection URI *' : type === 'mongodb' ? 'MongoDB Connection URI *' : 'Redis Connection URI *'}
-                </label>
-                <input 
-                  id="monitor-db-uri"
-                  type="text" 
-                  spellCheck="false"
-                  required={csvMonitors.length === 0} 
-                  disabled={csvMonitors.length > 0}
-                  placeholder={
-                    csvMonitors.length > 0 ? "Specified in CSV" :
-                    (type === 'db' ? 'postgresql://user:pass@host:5432/dbname' :
-                     type === 'mongodb' ? 'mongodb://user:pass@host:27017/dbname' :
-                     'redis://:password@host:6379/0')
-                  } 
-                  value={csvMonitors.length > 0 ? "" : dbConnStr} 
-                  onChange={(e) => setDbConnStr(e.target.value)} 
-                />
-              </div>
-              {type === 'db' && (
-                <div className="form-group">
-                  <label htmlFor="monitor-db-query">Verification Query</label>
-                  <input 
-                    id="monitor-db-query"
-                    type="text" 
+              {type === 'snmp' && !shared && (
+                <div className="form-group" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', marginBottom: 0, opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+                  <label htmlFor="monitor-snmp">SNMP Community String</label>
+                  <input
+                    id="monitor-snmp"
+                    type="text"
                     spellCheck="false"
                     disabled={csvMonitors.length > 0}
-                    placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "SELECT 1"}
-                    value={csvMonitors.length > 0 ? "" : dbQuery} 
-                    onChange={(e) => setDbQuery(e.target.value)} 
+                    placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'public'}
+                    value={csvMonitors.length > 0 ? '' : snmpCommunity}
+                    onChange={(e) => setSnmpCommunity(e.target.value)}
                   />
                 </div>
               )}
-            </div>
-          )}
 
-          <div className="form-group">
-            <label htmlFor="monitor-retries">Failed checks in a row before an alert</label>
-            <input id="monitor-retries" type="number" inputMode="numeric" min={1} max={MAX_FAILED_CHECKS} step={1} title={FAILED_CHECKS_HINT}
-              placeholder={`${defaults.retries + 1} (from Preferences)`} value={failedChecks} onChange={e => setFailedChecks(e.target.value)} />
-            {waitSeconds > 0 ? (
-              <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
-                The alert comes about {formatDuration(waitSeconds * 1000)} after the first failed check.
-              </p>
-            ) : null}
+              {type === 'ssh' && (
+                <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+                  {!shared && (
+                    <>
+                      <div className="form-row">
+                        <div className="form-group">
+                          <label htmlFor="monitor-ssh-user">SSH Username</label>
+                          <input
+                            id="monitor-ssh-user"
+                            type="text"
+                            spellCheck="false"
+                            disabled={csvMonitors.length > 0}
+                            placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'root'}
+                            value={csvMonitors.length > 0 ? '' : sshUser}
+                            onChange={(e) => setSshUser(e.target.value)}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label htmlFor="monitor-ssh-pass">SSH Password</label>
+                          <input
+                            id="monitor-ssh-pass"
+                            type="password"
+                            autoComplete="new-password"
+                            disabled={csvMonitors.length > 0}
+                            placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Not necessary with an SSH key'}
+                            value={csvMonitors.length > 0 ? '' : sshPassword}
+                            onChange={(e) => setSshPassword(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="monitor-ssh-key">SSH Private Key (PEM format)</label>
+                        <textarea
+                          id="monitor-ssh-key"
+                          rows={3}
+                          spellCheck="false"
+                          disabled={csvMonitors.length > 0}
+                          placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
+                          value={csvMonitors.length > 0 ? '' : sshKey}
+                          onChange={(e) => setSshKey(e.target.value)}
+                          style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="monitor-ssh-host-key">SSH Host Key (Optional)</label>
+                    <textarea
+                      id="monitor-ssh-host-key"
+                      rows={2}
+                      spellCheck="false"
+                      disabled={csvMonitors.length > 0}
+                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'ssh-ed25519 AAAA... or known_hosts line'}
+                      value={csvMonitors.length > 0 ? '' : sshHostKey}
+                      onChange={(e) => setSshHostKey(e.target.value)}
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {type === 'winrm' && (
+                <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+                  {!shared && (
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label htmlFor="monitor-winrm-user">WinRM Username</label>
+                        <input
+                          id="monitor-winrm-user"
+                          type="text"
+                          spellCheck="false"
+                          autoComplete="off"
+                          disabled={csvMonitors.length > 0}
+                          placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'DOMAIN\\monitor or monitor'}
+                          value={csvMonitors.length > 0 ? '' : sshUser}
+                          onChange={(e) => setSshUser(e.target.value)}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label htmlFor="monitor-winrm-pass">WinRM Password</label>
+                        <input
+                          id="monitor-winrm-pass"
+                          type="password"
+                          autoComplete="new-password"
+                          disabled={csvMonitors.length > 0}
+                          placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Account password'}
+                          value={csvMonitors.length > 0 ? '' : sshPassword}
+                          onChange={(e) => setSshPassword(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="form-row">
+                    <div className="form-group">
+                      <label htmlFor="monitor-winrm-auth">Authentication method</label>
+                      <select
+                        id="monitor-winrm-auth"
+                        value={winrmAuth}
+                        disabled={csvMonitors.length > 0}
+                        onChange={(e) => setWinrmAuth(e.target.value)}
+                      >
+                        <option value="ntlm">NTLM</option>
+                        <option value="negotiate">Negotiate (Kerberos / NTLM)</option>
+                        <option value="basic">Basic</option>
+                      </select>
+                    </div>
+                    <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          disabled={csvMonitors.length > 0}
+                          style={{ width: 'auto' }}
+                          checked={winrmUseSsl}
+                          onChange={(e) => setWinrmUseSsl(e.target.checked)}
+                        />
+                        <span>Use HTTPS (port 5986)</span>
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          disabled={csvMonitors.length > 0}
+                          style={{ width: 'auto' }}
+                          checked={ignoreTls}
+                          onChange={(e) => setIgnoreTls(e.target.checked)}
+                        />
+                        <span>Ignore TLS certificate errors</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="monitor-winrm-services">Windows Services to monitor</label>
+                    <textarea
+                      id="monitor-winrm-services"
+                      rows={3}
+                      spellCheck="false"
+                      disabled={csvMonitors.length > 0}
+                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Spooler, W3SVC, MSSQLSERVER'}
+                      value={csvMonitors.length > 0 ? '' : winrmServices}
+                      onChange={(e) => setWinrmServices(e.target.value)}
+                      aria-describedby="monitor-winrm-services-hint"
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
+                    />
+                    <span id="monitor-winrm-services-hint" style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      Comma or newline separated service names, e.g. Spooler, W3SVC, MSSQLSERVER
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {type === 'dns' && (
+                <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="monitor-dns-type">Resolve Type</label>
+                    <select id="monitor-dns-type" value={dnsType} disabled={csvMonitors.length > 0} onChange={(e) => setDnsType(e.target.value)}>
+                      <option value="A">A (IPv4)</option>
+                      <option value="AAAA">AAAA (IPv6)</option>
+                      <option value="CNAME">CNAME</option>
+                      <option value="MX">MX</option>
+                      <option value="TXT">TXT</option>
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label htmlFor="monitor-dns-server">DNS Server IP (Optional)</label>
+                    <input
+                      id="monitor-dns-server"
+                      type="text"
+                      spellCheck="false"
+                      disabled={csvMonitors.length > 0}
+                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'e.g. 8.8.8.8'}
+                      value={csvMonitors.length > 0 ? '' : dnsServer}
+                      onChange={(e) => setDnsServer(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(type === 'db' || type === 'mongodb' || type === 'redis') && (
+                <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+                  <div className="form-group" style={{ marginBottom: type === 'db' ? '16px' : 0 }}>
+                    <label htmlFor="monitor-db-uri">
+                      {type === 'db' ? 'PostgreSQL Connection URI *' : type === 'mongodb' ? 'MongoDB Connection URI *' : 'Redis Connection URI *'}
+                    </label>
+                    <input
+                      id="monitor-db-uri"
+                      type="text"
+                      spellCheck="false"
+                      required={csvMonitors.length === 0}
+                      disabled={csvMonitors.length > 0}
+                      placeholder={
+                        csvMonitors.length > 0 ? 'Specified in CSV' :
+                        (type === 'db' ? 'postgresql://user:pass@host:5432/dbname' :
+                         type === 'mongodb' ? 'mongodb://user:pass@host:27017/dbname' :
+                         'redis://:password@host:6379/0')
+                      }
+                      value={csvMonitors.length > 0 ? '' : dbConnStr}
+                      onChange={(e) => setDbConnStr(e.target.value)}
+                    />
+                  </div>
+                  {type === 'db' && (
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label htmlFor="monitor-db-query">Verification Query</label>
+                      <input
+                        id="monitor-db-query"
+                        type="text"
+                        spellCheck="false"
+                        disabled={csvMonitors.length > 0}
+                        placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'SELECT 1'}
+                        value={csvMonitors.length > 0 ? '' : dbQuery}
+                        onChange={(e) => setDbQuery(e.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {!editingMonitor && (
+              <details className="monitor-form-card" open={csvMonitors.length > 0}>
+                <summary className="monitor-form-summary">
+                  <span>Bulk import {type.toUpperCase()} monitors via CSV</span>
+                  <span className="monitor-form-summary-note">
+                    {csvMonitors.length > 0 ? `${plural(csvMonitors.length, 'monitor')} loaded` : 'Optional'}
+                  </span>
+                </summary>
+                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <button
+                      type="button"
+                      className="secondary"
+                      style={{ fontSize: '12px', padding: '6px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
+                      onClick={handleDownloadSampleCsv}
+                    >
+                      Download Template
+                    </button>
+                    {csvMonitors.length > 0 ? (
+                      <button
+                        type="button"
+                        className="secondary"
+                        style={{ fontSize: '12px', padding: '6px 12px', borderRadius: '8px', whiteSpace: 'nowrap', background: 'rgba(var(--down-rgb), 0.15)', color: 'var(--down)', border: '1px solid rgba(var(--down-rgb), 0.3)' }}
+                        onClick={handleClearCsv}
+                      >
+                        Clear CSV
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="secondary"
+                        style={{ fontSize: '12px', padding: '6px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
+                        onClick={() => csvFileRef.current?.click()}
+                        disabled={csvImporting}
+                      >
+                        {csvImporting ? 'Importing…' : 'Select CSV File'}
+                      </button>
+                    )}
+                    <input
+                      ref={csvFileRef}
+                      type="file"
+                      accept=".csv"
+                      style={{ display: 'none' }}
+                      onChange={handleCsvBulkImport}
+                    />
+                  </div>
+                  {csvLoadedInfo ? (
+                    <div style={{
+                      padding: '8px 12px',
+                      borderRadius: '4px',
+                      fontSize: '12px',
+                      fontWeight: '600',
+                      background: 'rgba(var(--up-rgb), 0.15)',
+                      border: '1px solid rgba(var(--up-rgb), 0.3)',
+                      color: 'var(--up)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      alignItems: 'center',
+                    }}>
+                      <span>{csvLoadedInfo}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 'normal' }}>
+                        Single-monitor fields are disabled while a CSV is loaded.
+                      </span>
+                    </div>
+                  ) : (
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                      <span style={{ fontWeight: '600' }}>Format (header line optional):</span>
+                      <code style={{ display: 'block', background: 'var(--surface-sunken)', padding: '6px 8px', borderRadius: '4px', marginTop: '4px', fontFamily: 'var(--font-mono)', color: 'var(--accent-text)', overflowWrap: 'anywhere' }}>
+                        {getCsvFormatText()}
+                      </code>
+                      <span style={{ display: 'block', marginTop: '4px', color: 'var(--text-muted)' }}>
+                        Imported monitors inherit the tags set on the right.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </details>
+            )}
           </div>
 
-          {/* ── Per-monitor alarm thresholds ──
-              Blank means inherit the fleet value shown in the placeholder, so
-              the common case needs no input at all. Resource fields only appear
-              for monitor types that actually report those metrics. */}
-          {(() => {
-            /* Must match RESOURCE_METRIC_TYPES in app/services/thresholds.py.
-               Database checkers reuse cpu/mem/disk_percent for cache hit ratio
-               and op counters, so utilisation ceilings are meaningless there —
-               offering the fields would imply an alarm that never fires. */
-            const reportsResources = ['snmp', 'ssh', 'winrm', 'push'].includes(type);
-            const fields: [string, string, string][] = [
-              ...(reportsResources ? [
-                ['cpu_warn', 'CPU warning', '%'],
-                ['cpu_crit', 'CPU critical', '%'],
-                ['mem_warn', 'Memory warning', '%'],
-                ['mem_crit', 'Memory critical', '%'],
-                ['disk_warn', 'Disk warning', '%'],
-                ['disk_crit', 'Disk critical', '%'],
-              ] as [string, string, string][] : []),
-              ['latency_warn', 'Latency warning', 'ms'],
-              ['latency_crit', 'Latency critical', 'ms'],
-            ];
-            const overrideCount = Object.values(thresholds).filter(v => (v ?? '').trim() !== '').length;
+          <div className="monitor-form-col">
+            <div className="monitor-form-card">
+              <h2 className="monitor-form-card-title">Status &amp; alerting rules</h2>
+              <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <input
+                  type="checkbox"
+                  style={{ width: 'auto' }}
+                  id="monitorEnabled"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
+                />
+                <label htmlFor="monitorEnabled" style={{ margin: 0, cursor: 'pointer' }}>Monitor is active</label>
+              </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="monitor-retries">Failed checks in a row before an alert</label>
+                <input
+                  id="monitor-retries"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={MAX_FAILED_CHECKS}
+                  step={1}
+                  title={FAILED_CHECKS_HINT}
+                  placeholder={`${defaults.retries + 1} (from Preferences)`}
+                  value={failedChecks}
+                  onChange={e => setFailedChecks(e.target.value)}
+                />
+                {waitSeconds > 0 ? (
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '4px 0 0' }}>
+                    The alert comes about {formatDuration(waitSeconds * 1000)} after the first failed check.
+                  </p>
+                ) : null}
+              </div>
+            </div>
 
-            return (
-              <details
-                open={overrideCount > 0}
-                style={{ marginBottom: '16px', background: 'var(--surface-raised)', borderRadius: '8px', border: '1px solid var(--border)' }}
-              >
-                <summary style={{ padding: '8px 12px', cursor: 'pointer', fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  Alarm Thresholds
-                  <span style={{ fontSize: '12px', fontWeight: 500, color: overrideCount > 0 ? 'var(--accent-text)' : 'var(--text-muted)' }}>
+            <div className="monitor-form-card">
+              <details open={reportsResources || overrideCount > 0}>
+                <summary className="monitor-form-summary">
+                  <span>Alarm thresholds</span>
+                  <span className="monitor-form-summary-note" style={{ color: overrideCount > 0 ? 'var(--accent-text)' : 'var(--text-muted)' }}>
                     {overrideCount > 0
                       ? `${overrideCount} override${overrideCount === 1 ? '' : 's'}`
                       : 'inheriting fleet defaults'}
                   </span>
                 </summary>
-
-                <div style={{ padding: '0 12px 12px' }}>
+                <div style={{ marginTop: '12px' }}>
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 12px' }}>
                     An empty field uses the value from Preferences.
                   </p>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px' }}>
-                    {fields.map(([key, label, unit]) => {
+                    {thresholdFields.map(([key, label, unit]) => {
                       const inherited = globalThresholds?.[key];
                       return (
                         <div key={key}>
@@ -1281,382 +1351,289 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   )}
                 </div>
               </details>
-            );
-          })()}
+            </div>
 
-          <div className="form-row">
-            <div className="form-group" style={{ flex: 1 }}>
-              <label htmlFor="monitor-tags">Tags (comma separated)</label>
-              <input 
-                id="monitor-tags"
-                type="text" 
-                autoComplete="off"
-                placeholder="Example: SOA, prod, Server" 
-                value={tagsStr} 
-                onChange={(e) => setTagsStr(e.target.value)} 
-              />
+            <div className="monitor-form-card">
+              <h2 className="monitor-form-card-title">Tags &amp; grouping</h2>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="monitor-tags">Tags (comma separated)</label>
+                <input
+                  id="monitor-tags"
+                  type="text"
+                  autoComplete="off"
+                  placeholder="Example: SOA, prod, Server"
+                  value={tagsStr}
+                  onChange={(e) => setTagsStr(e.target.value)}
+                />
 
-              {/* Environment Tag Quick Add */}
-              <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                  Environment Tag:
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                  {['prod', 'staging', 'dev'].map(env => {
-                    const currentList = getCurrentTagsList();
-                    const isActive = tagIncludes(currentList, env) || (env === 'staging' && tagIncludes(currentList, 'stag'));
-                    return (
-                      <button
-                        type="button"
-                        key={env}
-                        className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                        onClick={() => handleToggleEnvTag(env)}
-                        style={{
-                          fontSize: '12px',
-                          padding: '4px 12px',
-                          background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
-                          border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                          borderRadius: '12px',
-                          color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                          cursor: 'pointer',
-                          fontWeight: isActive ? '600' : 'normal',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        {isActive ? `✓ ${env}` : `+ ${env}`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                  Site:
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }} role="group" aria-label="Site location">
-                  {SITE_TAGS.map(site => {
-                    const isActive = tagIncludes(getCurrentTagsList(), site);
-                    return (
-                      <button
-                        type="button"
-                        key={site}
-                        id={`monitor-site-${site}`}
-                        aria-pressed={isActive}
-                        className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                        onClick={() => handleToggleSiteTag(site)}
-                        style={{
-                          fontSize: '12px',
-                          padding: '4px 12px',
-                          background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
-                          border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                          borderRadius: '12px',
-                          color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                          cursor: 'pointer',
-                          fontWeight: isActive ? '600' : 'normal',
-                          transition: 'all 0.15s ease'
-                        }}
-                      >
-                        {isActive ? `✓ ${site.toUpperCase()}` : `+ ${site.toUpperCase()}`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* System / Application Group Tags */}
-              {((existingTags && existingTags.length > 0) ? normalizeTags(existingTags.filter(t => !isReservedTag(t))) : ['soa', 'mis', 'db', 'http', 'server']).length > 0 && (
-                <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                    System or application tags:
+                    Environment Tag:
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                    {((existingTags && existingTags.length > 0) ? normalizeTags(existingTags.filter(t => !isReservedTag(t))) : ['soa', 'mis', 'db', 'http', 'server']).map(tag => {
+                    {['prod', 'staging', 'dev'].map(env => {
                       const currentList = getCurrentTagsList();
-                      const isActive = tagIncludes(currentList, tag);
+                      const isActive = tagIncludes(currentList, env) || (env === 'staging' && tagIncludes(currentList, 'stag'));
                       return (
                         <button
                           type="button"
-                          key={tag}
+                          key={env}
                           className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                          onClick={() => handleToggleGroupTag(tag)}
+                          onClick={() => handleToggleEnvTag(env)}
                           style={{
                             fontSize: '12px',
                             padding: '4px 12px',
-                            background: isActive ? 'rgba(var(--accent-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.04)',
+                            background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
                             border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
                             borderRadius: '12px',
                             color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
                             cursor: 'pointer',
-                            transition: 'all 0.15s ease'
+                            fontWeight: isActive ? '600' : 'normal',
+                            transition: 'all 0.15s ease',
                           }}
                         >
-                          {isActive ? `✓ ${tag}` : `+ ${tag}`}
+                          {isActive ? `✓ ${env}` : `+ ${env}`}
                         </button>
                       );
                     })}
                   </div>
                 </div>
-              )}
-            </div>
-            
-            <div className="form-group">
-              <label htmlFor="monitor-path">Path / Endpoint Path</label>
-              <input 
-                id="monitor-path"
-                type="text" 
-                disabled={csvMonitors.length > 0}
-                placeholder={csvMonitors.length > 0 ? "Specified in CSV" : "e.g. /healthz or /api/ping"} 
-                value={csvMonitors.length > 0 ? "" : path} 
-                onChange={(e) => setPath(e.target.value)} 
-              />
-            </div>
-          </div>
 
-          {/* Apprise Notification Channels Section */}
-          <div style={{
-            padding: '16px',
-            background: 'rgba(var(--accent-rgb), 0.04)',
-            border: '1px solid rgba(var(--accent-rgb), 0.18)',
-            borderRadius: '8px',
-            marginBottom: '20px'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Bell size={16} style={{ color: 'var(--accent-text)' }} />
-                <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                  Notifications
-                </span>
-              </div>
-              {canManageChannels ? <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setSelectedNotification(null);
-                  setIsNotifDialogOpen(true);
-                }}
-                style={{
-                  fontSize: '12px',
-                  padding: '4px 8px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  cursor: 'pointer'
-                }}
-              >
-                <Plus size={16} /> Add channel
-              </button> : null}
-            </div>
-
-            {availableNotifications.length === 0 ? (
-              <div style={{
-                padding: '8px 12px',
-                fontSize: '12px',
-                color: 'var(--text-muted)',
-                background: 'var(--bg-secondary)',
-                borderRadius: '8px',
-                border: '1px dashed var(--border)'
-              }}>
-                {canManageChannels ? 'No channels.' : 'No channels. An administrator can add one.'}
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {availableNotifications.map(n => {
-                  const isChecked = selectedNotificationIds.includes(n.id!);
-                  return (
-                    <div
-                      key={n.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '8px 12px',
-                        borderRadius: '8px',
-                        background: isChecked ? 'rgba(var(--accent-rgb), 0.08)' : 'var(--bg-secondary)',
-                        border: isChecked ? '1px solid rgba(var(--accent-rgb), 0.3)' : '1px solid var(--border)',
-                        transition: 'all 0.15s ease'
-                      }}
-                    >
-                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', flex: 1, minWidth: 0 }}>
-                        <input
-                          type="checkbox"
-                          style={{ width: 'auto', margin: 0 }}
-                          checked={isChecked}
-                          onChange={() => handleToggleNotification(n.id!)}
-                        />
-                        <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {n.name}
-                        </span>
-                        <span style={{
-                          fontSize: '12px',
-                          padding: '0px 8px',
-                          borderRadius: '4px',
-                          background: 'rgba(var(--overlay-rgb), 0.06)',
-                          color: 'var(--text-secondary)',
-                          textTransform: 'uppercase',
-                          fontWeight: 600
-                        }}>
-                          {n.type}
-                        </span>
-                        {n.is_default && (
-                          <span style={{
+                <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                    Site:
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }} role="group" aria-label="Site location">
+                    {SITE_TAGS.map(site => {
+                      const isActive = tagIncludes(getCurrentTagsList(), site);
+                      return (
+                        <button
+                          type="button"
+                          key={site}
+                          id={`monitor-site-${site}`}
+                          aria-pressed={isActive}
+                          className={`tag-badge-btn ${isActive ? 'active' : ''}`}
+                          onClick={() => handleToggleSiteTag(site)}
+                          style={{
                             fontSize: '12px',
-                            padding: '0px 4px',
-                            borderRadius: '4px',
-                            background: 'rgba(var(--up-rgb), 0.15)',
-                            color: 'var(--up)',
-                            fontWeight: 600
-                          }}>
-                            Default
-                          </span>
-                        )}
-                      </label>
+                            padding: '4px 12px',
+                            background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
+                            border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
+                            borderRadius: '12px',
+                            color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
+                            cursor: 'pointer',
+                            fontWeight: isActive ? '600' : 'normal',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          {isActive ? `✓ ${site.toUpperCase()}` : `+ ${site.toUpperCase()}`}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                      {canManageChannels ? <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedNotification(n);
-                          setIsNotifDialogOpen(true);
-                        }}
+                {availableGroupTags.length > 0 && (
+                  <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
+                      System or application tags:
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {availableGroupTags.map(tag => {
+                        const currentList = getCurrentTagsList();
+                        const isActive = tagIncludes(currentList, tag);
+                        return (
+                          <button
+                            type="button"
+                            key={tag}
+                            className={`tag-badge-btn ${isActive ? 'active' : ''}`}
+                            onClick={() => handleToggleGroupTag(tag)}
+                            style={{
+                              fontSize: '12px',
+                              padding: '4px 12px',
+                              background: isActive ? 'rgba(var(--accent-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.04)',
+                              border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
+                              borderRadius: '12px',
+                              color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
+                              cursor: 'pointer',
+                              transition: 'all 0.15s ease',
+                            }}
+                          >
+                            {isActive ? `✓ ${tag}` : `+ ${tag}`}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="monitor-form-card">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                <h2 className="monitor-form-card-title" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                  <Bell size={16} style={{ color: 'var(--accent-text)' }} aria-hidden="true" />
+                  Notifications
+                </h2>
+                {canManageChannels ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setSelectedNotification(null);
+                      setIsNotifDialogOpen(true);
+                    }}
+                    style={{ fontSize: '12px', padding: '4px 8px', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer' }}
+                  >
+                    <Plus size={16} aria-hidden="true" /> Add channel
+                  </button>
+                ) : null}
+              </div>
+
+              {availableNotifications.length === 0 ? (
+                <div style={{ padding: '10px 12px', fontSize: '12px', color: 'var(--text-muted)', background: 'var(--bg-secondary)', borderRadius: '8px', border: '1px dashed var(--border)' }}>
+                  {canManageChannels ? 'No channels.' : 'No channels. An administrator can add one.'}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {availableNotifications.map(n => {
+                    const isChecked = selectedNotificationIds.includes(n.id!);
+                    return (
+                      <div
+                        key={n.id}
                         style={{
-                          background: 'transparent',
-                          border: 'none',
-                          color: 'var(--accent-text)',
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                          padding: '4px 8px',
                           display: 'flex',
                           alignItems: 'center',
-                          gap: '4px'
+                          justifyContent: 'space-between',
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          background: isChecked ? 'rgba(var(--accent-rgb), 0.08)' : 'var(--bg-secondary)',
+                          border: isChecked ? '1px solid rgba(var(--accent-rgb), 0.3)' : '1px solid var(--border)',
                         }}
                       >
-                        Edit
-                      </button> : null}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Optional Advanced Custom Apprise URI toggle */}
-            <div style={{ marginTop: '8px' }}>
-              <button
-                type="button"
-                onClick={() => setShowAdvancedApprise(!showAdvancedApprise)}
-                style={{
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-muted)',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                  padding: 0,
-                  textDecoration: 'underline'
-                }}
-              >
-                {showAdvancedApprise ? 'Hide Apprise address' : '+ Add Apprise address'}
-              </button>
-              {showAdvancedApprise && (
-                <div style={{ marginTop: '8px' }}>
-                  <input
-                    id="monitor-apprise"
-                    type="text"
-                    inputMode="url"
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder="Example: mailto://user:pass@host or slack://token/channel"
-                    value={appriseUri}
-                    onChange={(e) => setAppriseUri(e.target.value)}
-                    style={{ fontSize: '12px', border: '1px solid rgba(var(--accent-rgb), 0.3)' }}
-                  />
-                  <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
-                    Snoomp also sends the alerts of this monitor to this address.
-                  </span>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: 'pointer', flex: 1, minWidth: 0 }}>
+                          <input
+                            type="checkbox"
+                            style={{ width: 'auto', margin: 0 }}
+                            checked={isChecked}
+                            onChange={() => handleToggleNotification(n.id!)}
+                          />
+                          <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {n.name}
+                          </span>
+                          <span style={{ fontSize: '12px', padding: '0 8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.06)', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
+                            {n.type}
+                          </span>
+                          {n.is_default && (
+                            <span style={{ fontSize: '12px', padding: '0 4px', borderRadius: '4px', background: 'rgba(var(--up-rgb), 0.15)', color: 'var(--up)', fontWeight: 600 }}>
+                              Default
+                            </span>
+                          )}
+                        </label>
+                        {canManageChannels ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedNotification(n);
+                              setIsNotifDialogOpen(true);
+                            }}
+                            style={{ background: 'transparent', border: 'none', color: 'var(--accent-text)', fontSize: '12px', cursor: 'pointer', padding: '4px 8px' }}
+                          >
+                            Edit
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
+
+              <div style={{ marginTop: '12px' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedApprise(!showAdvancedApprise)}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: '12px', cursor: 'pointer', padding: 0, textDecoration: 'underline' }}
+                >
+                  {showAdvancedApprise ? 'Hide Apprise address' : '+ Add Apprise address'}
+                </button>
+                {showAdvancedApprise && (
+                  <div style={{ marginTop: '8px' }}>
+                    <input
+                      id="monitor-apprise"
+                      type="text"
+                      inputMode="url"
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="Example: mailto://user:pass@host or slack://token/channel"
+                      value={appriseUri}
+                      onChange={(e) => setAppriseUri(e.target.value)}
+                      style={{ fontSize: '12px', border: '1px solid rgba(var(--accent-rgb), 0.3)' }}
+                    />
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'block' }}>
+                      Snoomp also sends the alerts of this monitor to this address.
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+        </div>
 
-          <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <input 
-              type="checkbox" 
-              style={{ width: 'auto' }} 
-              id="monitorEnabled" 
-              checked={enabled} 
-              onChange={(e) => setEnabled(e.target.checked)} 
-            />
-            <label htmlFor="monitorEnabled" style={{ margin: 0, cursor: 'pointer' }}>Monitor is active</label>
-          </div>
-
+        <div className="monitor-form-bar">
           {testStatus !== 'idle' && (
-            <div style={{
-              padding: '12px 12px',
-              borderRadius: '8px',
-              marginBottom: '16px',
-              fontSize: '14px',
-              fontWeight: '500',
-              background: testStatus === 'testing' ? 'rgba(var(--accent-rgb), 0.1)' : testStatus === 'success' ? 'rgba(var(--up-rgb), 0.1)' : 'rgba(var(--down-rgb), 0.1)',
-              border: `1px solid ${testStatus === 'testing' ? 'var(--accent)' : testStatus === 'success' ? 'var(--up)' : 'var(--down)'}`,
-              color: testStatus === 'testing' ? 'var(--accent-text)' : testStatus === 'success' ? 'var(--up)' : 'var(--down)'
-            }}>
+            <div
+              className={`monitor-form-test-banner is-${testStatus}`}
+              role="status"
+            >
               {testStatus === 'testing' && 'Testing connection…'}
               {testStatus === 'success' && `Connection Test Successful! ${testMessage}`}
               {testStatus === 'failed' && `Connection Test Failed: ${testMessage}`}
             </div>
           )}
 
-          <div className="form-actions" style={{ justifyContent: 'space-between', display: 'flex' }}>
-            <button 
-              type="button" 
-              className="accent-btn" 
-              onClick={handleTestConnection} 
+          <div className="monitor-form-bar-actions">
+            <button
+              type="button"
+              className="secondary"
+              onClick={handleTestConnection}
               disabled={testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0}
-              title={csvMonitors.length > 0 ? "Not available during a CSV import" : ""}
-              style={{
-                background: 'rgba(var(--accent-rgb), 0.2)',
-                border: '1px solid var(--accent)',
-                color: 'var(--text-primary)',
-                padding: '12px 16px',
-                borderRadius: '8px',
-                cursor: (testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0) ? 'not-allowed' : 'pointer',
-                opacity: (testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0) ? 0.5 : 1,
-              fontWeight: '600'
-            }}
-          >
-            {testStatus === 'testing' ? 'Testing…' : 'Test Connection'}
-          </button>
-            
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button type="button" className="secondary" onClick={onClose}>Cancel</button>
+              title={csvMonitors.length > 0 ? 'Not available during a CSV import' : ''}
+            >
+              {testStatus === 'testing' ? 'Testing…' : 'Test Connection'}
+            </button>
+
+            <div className="monitor-form-bar-right">
+              <button type="button" className="secondary" onClick={requestClose}>Cancel</button>
               <button type="submit" disabled={testStatus === 'testing'}>Save Monitor</button>
             </div>
           </div>
-        </form>
+        </div>
+      </form>
 
-        {/* Apprise Notification Dialog */}
-        <NotificationDialog
-          isOpen={isNotifDialogOpen}
-          onClose={() => setIsNotifDialogOpen(false)}
-          apiUrl={(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}
-          token={token}
-          notification={selectedNotification}
-          onSaved={async () => {
-            const previousIds = new Set(availableNotifications.map(n => n.id).filter(Boolean));
-            const fresh = await loadNotifications();
-            if (!selectedNotification && fresh.length > 0) {
-              const newest = fresh.find(n => n.id && !previousIds.has(n.id)) ?? fresh[fresh.length - 1];
-              if (newest?.id) {
-                setSelectedNotificationIds(prev => (prev.includes(newest.id!) ? prev : [...prev, newest.id!]));
-              }
+      <NotificationDialog
+        isOpen={isNotifDialogOpen}
+        onClose={() => setIsNotifDialogOpen(false)}
+        apiUrl={(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}
+        token={token}
+        notification={selectedNotification}
+        onSaved={async () => {
+          const previousIds = new Set(availableNotifications.map(n => n.id).filter(Boolean));
+          const fresh = await loadNotifications();
+          if (!selectedNotification && fresh.length > 0) {
+            const newest = fresh.find(n => n.id && !previousIds.has(n.id)) ?? fresh[fresh.length - 1];
+            if (newest?.id) {
+              setSelectedNotificationIds(prev => (prev.includes(newest.id!) ? prev : [...prev, newest.id!]));
             }
-          }}
-          onDeleted={async () => {
-            await loadNotifications();
-            if (selectedNotification?.id) {
-              setSelectedNotificationIds(prev => prev.filter(x => x !== selectedNotification.id));
-            }
-          }}
-        />
-    </Dialog>
+          }
+        }}
+        onDeleted={async () => {
+          await loadNotifications();
+          if (selectedNotification?.id) {
+            setSelectedNotificationIds(prev => prev.filter(x => x !== selectedNotification.id));
+          }
+        }}
+      />
+    </section>
   );
 };
 

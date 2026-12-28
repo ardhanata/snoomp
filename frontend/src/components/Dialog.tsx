@@ -91,7 +91,7 @@ export default function Dialog({ isOpen, onClose, children, className, style, 'a
       }}
     >
       {isOpen && (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           {children}
         </div>
       )}
