@@ -13,7 +13,7 @@ _SEVERITY = ["up", "warning", "degraded", "critical", "down", "off"]
 
 #: Types whose cpu/mem/disk readings are genuine percentages. DB checkers reuse
 #: those keys for unrelated quantities (cache hit ratio, op counts, connections).
-RESOURCE_METRIC_TYPES = frozenset({"snmp", "ssh", "push"})
+RESOURCE_METRIC_TYPES = frozenset({"snmp", "ssh", "push", "winrm"})
 
 _KEYS = (
     "cpu_warn", "cpu_crit",
@@ -128,6 +128,17 @@ def evaluate(
             breaches.append(f"Slowest step: {b_label} ({timing['bottleneck_pct']:.0f}% of the time)")
 
     reason = "Threshold exceeded: " + ", ".join(breaches) if breaches else None
+
+    # Keep stopped Windows services critical even when CPU/RAM/Disk stay below limits.
+    if (target_type or "").lower() == "winrm":
+        services_down = [
+            str(s) for s in (details.get("services_down") or [])
+            if isinstance(s, str) and s.strip()
+        ]
+        if services_down:
+            result = _worst(result, "critical")
+            svc_msg = f"Windows service not running: {', '.join(services_down)}"
+            reason = f"{svc_msg}; {reason}" if reason else svc_msg
 
     if is_resource_type:
         # Never report better than the checker's own connectivity verdict.

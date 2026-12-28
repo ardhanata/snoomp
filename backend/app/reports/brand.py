@@ -7,8 +7,17 @@ the centre of the infinity, y points down, and only M, L, C and Z are used.
 
 from __future__ import annotations
 
+import base64
+from io import BytesIO
+import re
+from typing import Optional
+from xml.sax.saxutils import escape
+
+from PIL import Image as PILImage
 from reportlab.lib import colors
-from reportlab.platypus import Flowable
+from reportlab.lib.enums import TA_LEFT
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import Flowable, Image as RLImage, Paragraph
 
 _LETTERS = (
     "M -484.5 -43.5 L -536.5 -41 C -541 -57 -552 -65.3 -571 -65.3 C -590 -65.3 -603.3 -58 -603.3 -47 C "
@@ -105,3 +114,76 @@ class Logo(Flowable):
         _fill(canv, _CAPS, BLUE)
         _fill(canv, _FOLDS, DEEP)
         canv.restoreState()
+
+
+_CTRL_AND_TAGS = re.compile(r"[\x00-\x1f\x7f<>]+")
+_HEX_COLOR_RE = re.compile(r"\A#[0-9a-fA-F]{6}\Z")
+_ALLOWED_LOGO_PREFIXES = ("data:image/png;base64,", "data:image/webp;base64,")
+_MAX_LOGO_BYTES = 65536
+_MAX_LOGO_B64_CHARS = ((_MAX_LOGO_BYTES + 2) // 3) * 4
+_MAX_LOGO_PIXELS = 4_000_000
+_WORDMARK_STYLE = ParagraphStyle(
+    "brand_wordmark",
+    fontName="Helvetica-Bold",
+    fontSize=14,
+    leading=17,
+    textColor=INK,
+    alignment=TA_LEFT,
+)
+
+
+def brand_name_of(brand: Optional[dict]) -> str:
+    if not isinstance(brand, dict):
+        return "Snoomp"
+    raw = brand.get("brand_name")
+    if not isinstance(raw, str):
+        return "Snoomp"
+    cleaned = _CTRL_AND_TAGS.sub("", raw).strip()[:40].strip()
+    return cleaned or "Snoomp"
+
+
+def brand_accent_color(brand: Optional[dict], fallback=INK):
+    if not isinstance(brand, dict):
+        return fallback
+    raw = brand.get("accent_color")
+    if not isinstance(raw, str):
+        return fallback
+    val = raw.strip()
+    if not _HEX_COLOR_RE.match(val):
+        return fallback
+    try:
+        return colors.HexColor(val)
+    except Exception:
+        return fallback
+
+
+def brand_logo_flowable(brand: Optional[dict], width: float = 80) -> Flowable:
+    if isinstance(brand, dict):
+        raw_uri = brand.get("brand_logo")
+        if isinstance(raw_uri, str) and raw_uri.startswith(_ALLOWED_LOGO_PREFIXES):
+            try:
+                _, payload = raw_uri.split(",", 1)
+                payload = payload.strip()
+                if 0 < len(payload) <= _MAX_LOGO_B64_CHARS:
+                    raw = base64.b64decode(payload, validate=True)
+                    if 0 < len(raw) <= _MAX_LOGO_BYTES:
+                        with PILImage.open(BytesIO(raw)) as img:
+                            w, h = img.size
+                            if w > 0 and h > 0 and w * h <= _MAX_LOGO_PIXELS:
+                                mode = "RGBA" if img.mode in ("RGBA", "LA", "PA") or (
+                                    img.mode == "P" and "transparency" in img.info
+                                ) else "RGB"
+                                png_buf = BytesIO()
+                                img.convert(mode).save(png_buf, format="PNG")
+                                png_buf.seek(0)
+                                scale = min(float(width) / w, 24.0 / h)
+                                flowable = RLImage(png_buf, width=w * scale, height=h * scale)
+                                flowable.hAlign = "LEFT"
+                                return flowable
+            except Exception:
+                pass
+
+    name = brand_name_of(brand)
+    if name.lower() != "snoomp":
+        return Paragraph(escape(name), _WORDMARK_STYLE)
+    return Logo(width)

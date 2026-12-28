@@ -77,7 +77,7 @@ def test_report_of_a_page_or_a_selection(fleet):
     fleet.commit()
     calls = []
 
-    def build(monitors, incidents, sla, scope, period, hcp):
+    def build(monitors, incidents, sla, scope, period, hcp, brand=None):
         calls.append(([m["id"] for m in monitors], len(incidents), scope, period))
         return b"%PDF"
 

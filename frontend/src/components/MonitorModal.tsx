@@ -29,6 +29,7 @@ interface MonitorModalProps {
 const FORM_KEYS = new Set([
   'notifications', 'notification_ids', 'thresholds', 'retries', 'scheme', 'method', 'ignore_tls', 'timeout', 'community',
   'username', 'password', 'private_key', 'host_key', 'resolve_type', 'dns_server', 'connection_string', 'query',
+  'auth_method', 'use_ssl', 'services',
 ]);
 
 function parseCsvRows(input: string): string[][] {
@@ -82,6 +83,7 @@ function parseCsvRows(input: string): string[][] {
 const CSV_COL_BOUNDS: Record<string, [number, number]> = {
   snmp: [2, 5],
   ssh: [2, 6],
+  winrm: [2, 7],
   http: [2, 8],
   ping: [2, 3],
   tcp: [2, 4],
@@ -121,6 +123,9 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [sshPassword, setSshPassword] = useState('');
   const [sshKey, setSshKey] = useState('');
   const [sshHostKey, setSshHostKey] = useState('');
+  const [winrmAuth, setWinrmAuth] = useState('ntlm');
+  const [winrmUseSsl, setWinrmUseSsl] = useState(true);
+  const [winrmServices, setWinrmServices] = useState('');
   const [snmpCommunity, setSnmpCommunity] = useState('public');
   /** Shared credential in place of the own fields. '' is none. */
   const [credentialId, setCredentialId] = useState('');
@@ -198,6 +203,17 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
   const handleTypeChange = (newType: string) => {
     setType(newType);
+    if (newType === 'winrm') {
+      setWinrmAuth('ntlm');
+      setWinrmUseSsl(true);
+      setWinrmServices('');
+      setIgnoreTls(false);
+      setSshUser('');
+      setSshPassword('');
+    } else if (newType === 'ssh') {
+      setSshUser('root');
+      setSshPassword('');
+    }
     handleClearCsv();
   };
 
@@ -205,6 +221,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const CSV_CONFIG: Record<string, { formatText: string; headers: string; sample: string }> = {
     snmp: { formatText: 'name, ip/hostname, port, snmp_community_string, check_interval', headers: 'name,host,port,community,check_interval', sample: 'Router SNMP,192.168.1.1,161,public,60' },
     ssh: { formatText: 'name, ip/hostname, port, ssh_username, ssh_password, check_interval', headers: 'name,host,port,username,password,check_interval', sample: 'Linux VM,10.0.0.5,22,root,secretpassword,60' },
+    winrm: { formatText: 'name, ip/hostname, port, username, password, auth_method, check_interval', headers: 'name,host,port,username,password,auth_method,check_interval', sample: 'Windows Server,10.0.0.10,5986,DOMAIN\\monitor,secretpassword,ntlm,60' },
     http: { formatText: 'name, ip/hostname, port, path, scheme(http/https), method(GET/POST/PUT), ignore_tls(true/false), check_interval', headers: 'name,host,port,path,scheme,method,ignore_tls,check_interval', sample: 'Google DNS API,google.com,,/,,GET,false,60' },
     ping: { formatText: 'name, ip/hostname, check_interval', headers: 'name,host,check_interval', sample: 'Google DNS Ping,8.8.8.8,60' },
     tcp: { formatText: 'name, ip/hostname, port, check_interval', headers: 'name,host,port,check_interval', sample: 'Web HTTP Port,127.0.0.1,80,60' },
@@ -272,10 +289,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setMethod(cfg.method || 'GET');
       setIgnoreTls(!!cfg.ignore_tls);
       setTimeoutSeconds(cfg.timeout || 10);
-      setSshUser(cfg.username || 'root');
+      setSshUser(cfg.username || (editingMonitor.type === 'winrm' ? '' : 'root'));
       setSshPassword(cfg.password || '');
       setSshKey(cfg.private_key || '');
       setSshHostKey(cfg.host_key || '');
+      setWinrmAuth(cfg.auth_method || 'ntlm');
+      setWinrmUseSsl(cfg.use_ssl !== false);
+      setWinrmServices(Array.isArray(cfg.services) ? cfg.services.join('\n') : '');
       setSnmpCommunity(cfg.community || 'public');
       setCredentialId(editingMonitor.credential_id || '');
       setDnsType(cfg.resolve_type || 'A');
@@ -314,6 +334,9 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       setSshPassword('');
       setSshKey('');
       setSshHostKey('');
+      setWinrmAuth('ntlm');
+      setWinrmUseSsl(true);
+      setWinrmServices('');
       setSnmpCommunity('public');
       setCredentialId('');
       setDnsType('A');
@@ -399,6 +422,14 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
           item.config_json.username = cols[3]?.trim() || 'root';
           item.config_json.password = cols[4]?.trim() || undefined;
           item.check_interval = parseInterval(cols[5]);
+        } else if (type === 'winrm') {
+          item.host = hostVal;
+          item.port = cols[2]?.trim() ? parseInt(cols[2], 10) : 5986;
+          item.config_json.username = cols[3]?.trim() || '';
+          item.config_json.password = cols[4]?.trim() || undefined;
+          item.config_json.auth_method = cols[5]?.trim().toLowerCase() || 'ntlm';
+          item.config_json.use_ssl = item.port !== 5985;
+          item.check_interval = parseInterval(cols[6]);
         } else if (type === 'http') {
           let cleanHost = hostVal;
           let parsedScheme = cols[4]?.trim() || 'http';
@@ -529,6 +560,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       config_json.password = sshPassword || undefined;
       config_json.private_key = sshKey || undefined;
       config_json.host_key = sshHostKey.trim() || undefined;
+    } else if (type === 'winrm') {
+      config_json.username = sshUser;
+      config_json.password = sshPassword || undefined;
+      config_json.auth_method = winrmAuth;
+      config_json.use_ssl = winrmUseSsl;
+      config_json.ignore_tls = ignoreTls;
+      config_json.services = winrmServices.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
     } else if (type === 'dns') {
       config_json.resolve_type = dnsType;
       config_json.dns_server = dnsServer || undefined;
@@ -627,6 +665,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       base_config_json.password = sshPassword || undefined;
       base_config_json.private_key = sshKey || undefined;
       base_config_json.host_key = sshHostKey.trim() || undefined;
+    } else if (type === 'winrm') {
+      base_config_json.username = sshUser;
+      base_config_json.password = sshPassword || undefined;
+      base_config_json.auth_method = winrmAuth;
+      base_config_json.use_ssl = winrmUseSsl;
+      base_config_json.ignore_tls = ignoreTls;
+      base_config_json.services = winrmServices.split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
     } else if (type === 'dns') {
       base_config_json.resolve_type = dnsType;
       base_config_json.dns_server = dnsServer || undefined;
@@ -727,6 +772,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 <option value="dns">DNS Query</option>
                 <option value="snmp">SNMP Metrics</option>
                 <option value="ssh">SSH System Metrics</option>
+                <option value="winrm">Windows Server (WinRM / WMI)</option>
                 <option value="db">PostgreSQL Database</option>
                 <option value="mongodb">MongoDB Database</option>
                 <option value="redis">Redis Cache Server</option>
@@ -847,7 +893,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   type="number" 
                   inputMode="numeric"
                   disabled={csvMonitors.length > 0}
-                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : (type === 'ssh' ? '22' : type === 'snmp' ? '161' : 'Leave empty')} 
+                  placeholder={csvMonitors.length > 0 ? "Specified in CSV" : (type === 'ssh' ? '22' : type === 'snmp' ? '161' : type === 'winrm' ? (winrmUseSsl ? '5986' : '5985') : 'Leave empty')} 
                   value={csvMonitors.length > 0 ? '' : port} 
                   onChange={(e) => setPort(e.target.value === '' ? '' : Number(e.target.value))} 
                 />
@@ -905,7 +951,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
             </div>
           )}
 
-          {(type === 'ssh' || type === 'snmp') && usable.length > 0 && !csvMonitors.length ? (
+          {(type === 'ssh' || type === 'snmp' || type === 'winrm') && usable.length > 0 && !csvMonitors.length ? (
             <div className="form-group">
               <label htmlFor="monitor-credential">Credential</label>
               <select id="monitor-credential" value={shared?.id ?? ''} onChange={(e) => setCredentialId(e.target.value)}>
@@ -988,6 +1034,96 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   onChange={(e) => setSshHostKey(e.target.value)}
                   style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
                 />
+              </div>
+            </div>
+          )}
+
+          {type === 'winrm' && (
+            <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginBottom: '16px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
+              {!shared && (
+                <div className="form-row">
+                  <div className="form-group">
+                    <label htmlFor="monitor-winrm-user">WinRM Username</label>
+                    <input
+                      id="monitor-winrm-user"
+                      type="text"
+                      spellCheck="false"
+                      autoComplete="off"
+                      disabled={csvMonitors.length > 0}
+                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'DOMAIN\\monitor or monitor'}
+                      value={csvMonitors.length > 0 ? '' : sshUser}
+                      onChange={(e) => setSshUser(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="monitor-winrm-pass">WinRM Password</label>
+                    <input
+                      id="monitor-winrm-pass"
+                      type="password"
+                      autoComplete="new-password"
+                      disabled={csvMonitors.length > 0}
+                      placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Account password'}
+                      value={csvMonitors.length > 0 ? '' : sshPassword}
+                      onChange={(e) => setSshPassword(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="monitor-winrm-auth">Authentication method</label>
+                  <select
+                    id="monitor-winrm-auth"
+                    value={winrmAuth}
+                    disabled={csvMonitors.length > 0}
+                    onChange={(e) => setWinrmAuth(e.target.value)}
+                  >
+                    <option value="ntlm">NTLM</option>
+                    <option value="negotiate">Negotiate (Kerberos / NTLM)</option>
+                    <option value="basic">Basic</option>
+                  </select>
+                </div>
+                <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      disabled={csvMonitors.length > 0}
+                      style={{ width: 'auto' }}
+                      checked={winrmUseSsl}
+                      onChange={(e) => setWinrmUseSsl(e.target.checked)}
+                    />
+                    <span>Use HTTPS (port 5986)</span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: 0, cursor: csvMonitors.length > 0 ? 'not-allowed' : 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      disabled={csvMonitors.length > 0}
+                      style={{ width: 'auto' }}
+                      checked={ignoreTls}
+                      onChange={(e) => setIgnoreTls(e.target.checked)}
+                    />
+                    <span>Ignore TLS certificate errors</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="monitor-winrm-services">Windows Services to monitor</label>
+                <textarea
+                  id="monitor-winrm-services"
+                  rows={3}
+                  spellCheck="false"
+                  disabled={csvMonitors.length > 0}
+                  placeholder={csvMonitors.length > 0 ? 'Specified in CSV' : 'Spooler, W3SVC, MSSQLSERVER'}
+                  value={csvMonitors.length > 0 ? '' : winrmServices}
+                  onChange={(e) => setWinrmServices(e.target.value)}
+                  aria-describedby="monitor-winrm-services-hint"
+                  style={{ fontFamily: 'var(--font-mono)', fontSize: '12px' }}
+                />
+                <span id="monitor-winrm-services-hint" style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  Comma or newline separated service names, e.g. Spooler, W3SVC, MSSQLSERVER
+                </span>
               </div>
             </div>
           )}
@@ -1078,7 +1214,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                Database checkers reuse cpu/mem/disk_percent for cache hit ratio
                and op counters, so utilisation ceilings are meaningless there —
                offering the fields would imply an alarm that never fires. */
-            const reportsResources = ['snmp', 'ssh', 'push'].includes(type);
+            const reportsResources = ['snmp', 'ssh', 'winrm', 'push'].includes(type);
             const fields: [string, string, string][] = [
               ...(reportsResources ? [
                 ['cpu_warn', 'CPU warning', '%'],

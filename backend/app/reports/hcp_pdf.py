@@ -378,7 +378,7 @@ class InlineUsageCell(Flowable):
         c.drawRightString(self.width, y + 0.5, text_str)
 
 
-def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
+def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any], brand: Optional[dict] = None) -> bytes:
     """
     Builds the Cluster-Wide Capacity & Fleet Infographic Report.
     Summarizes all tenants, cluster-wide used capacity, total S3 objects,
@@ -412,6 +412,7 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         title="Hitachi Content Platform: Storage & Quota Fleet",
         subtitle=f"Enterprise capacity breakdown across {len(tenants)} tenants and {len(namespaces)} S3 namespaces",
         right=right_meta,
+        brand=brand,
     )
 
     used_fmt = cluster.get("storage_used_formatted") or cluster.get("total_storage_used_formatted", "0 B")
@@ -559,10 +560,10 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any]) -> bytes:
         ),
     ]
 
-    return _render(story, "Cluster Report", f"HCP Cluster: {getattr(hcp, 'name', 'Storage')}")
+    return _render(story, "Cluster Report", f"HCP Cluster: {getattr(hcp, 'name', 'Storage')}", brand=brand)
 
 
-def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, Any]) -> bytes:
+def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, Any], brand: Optional[dict] = None) -> bytes:
     """
     Builds the Tenant S3 Quota & Namespace Audit Infographic Report.
     Details an individual tenant's quota envelope, physical storage used,
@@ -596,6 +597,7 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         title=f"HCP Tenant Audit: {tenant_name}",
         subtitle="S3 namespace storage breakdown, quota thresholds, and object statistics",
         right=right_meta,
+        brand=brand,
     )
 
     hard_fmt = tenant_info.get("hard_quota_formatted", "Unlimited")
@@ -698,4 +700,4 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
             ),
         ]
 
-    return _render(story, "Tenant Audit", f"HCP Tenant: {tenant_name}")
+    return _render(story, "Tenant Audit", f"HCP Tenant: {tenant_name}", brand=brand)

@@ -9,6 +9,7 @@ the document and the screen cannot disagree.
 
 import asyncio
 import datetime
+import hashlib
 import logging
 import re
 import threading
@@ -38,6 +39,7 @@ from app.routes.dashboard import get_sla_trend, get_target_report
 from app.services import executive, findings, hcp_sync, history, maintenance
 from app.services.dashboard import compile_initial_data
 from app.services.hcp_service import query_hcp_cluster_mapi, query_hcp_tenant_mapi
+from app.services.settings_store import get_section
 from app.services.utilization_report import get_target_utilization_report
 
 logger = logging.getLogger(__name__)
@@ -101,18 +103,27 @@ def _sla_target(db: Session) -> float:
     return 99.9
 
 
+def _brand_key(brand: Optional[dict]) -> tuple:
+    if not isinstance(brand, dict):
+        return ("Snoomp", "", "")
+    logo = brand.get("brand_logo") or ""
+    logo_digest = hashlib.sha256(logo.encode("utf-8")).hexdigest()[:16] if isinstance(logo, str) and logo else ""
+    return (brand.get("brand_name") or "Snoomp", brand.get("accent_color") or "", logo_digest)
+
+
 @router.get("/targets/{target_id}.pdf", dependencies=[Depends(require_viewer)])
 def monitor_report_pdf(target_id: str, hours: int = 168, db: Session = Depends(get_db)):
     """Availability report for one monitor."""
     target = db.query(Target).filter_by(id=target_id).first()
     if not target:
         raise HTTPException(status_code=404, detail="Target not found")
+    brand = get_section("appearance", db)
 
     def _build() -> bytes:
         report = get_target_report(target_id=target_id, hours=hours, db=db)
-        return build_monitor_report(target, report, _sla_target(db))
+        return build_monitor_report(target, report, _sla_target(db), brand=brand)
 
-    pdf = history.cached(("pdf_monitor", target_id, hours), 30, lambda: _with_pdf_slot(_build))
+    pdf = history.cached(("pdf_monitor", target_id, hours, _brand_key(brand)), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("availability", target.name or target_id))
 
 
@@ -125,12 +136,13 @@ def monitor_utilization_pdf(target_id: str, hours: int = 168, db: Session = Depe
 
     if hours not in history.PERIODS:
         raise HTTPException(status_code=422, detail=f"hours must be one of {sorted(history.PERIODS)}")
+    brand = get_section("appearance", db)
 
     def _build() -> bytes:
         report = get_target_utilization_report(target_id=target_id, hours=hours, db=db)
-        return build_utilization_report(target, report)
+        return build_utilization_report(target, report, brand=brand)
 
-    pdf = history.cached(("pdf_util", target_id, hours), 30, lambda: _with_pdf_slot(_build))
+    pdf = history.cached(("pdf_util", target_id, hours, _brand_key(brand)), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("utilization", target.name or target_id))
 
 
@@ -166,6 +178,7 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
         wanted = set(ids.split(","))
 
     ids_key = tuple(sorted(wanted)) if wanted is not None and not page else ()
+    brand = get_section("appearance", db)
 
     def _build() -> bytes:
         monitors: List[Dict[str, Any]] = compile_initial_data(db)
@@ -198,9 +211,9 @@ def fleet_report_pdf(hours: int = 24, ids: str = "", page: str = "", db: Session
         findings.add_to(db, incident_rows)
         return build_fleet_report(
             monitors, incident_rows, _sla_target(db), scope, period=_PERIOD_NAMES[hours],
-            hcp=hcp_sync.overview(db) if wanted is None else [])
+            hcp=hcp_sync.overview(db) if wanted is None else [], brand=brand)
 
-    pdf = history.cached(("pdf_fleet", hours, ids_key, page), 30, lambda: _with_pdf_slot(_build))
+    pdf = history.cached(("pdf_fleet", hours, ids_key, page, _brand_key(brand)), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("fleet"))
 
 
@@ -211,6 +224,7 @@ def executive_report_pdf(months: int = 6, period: str = "30d", db: Session = Dep
         label = executive.period_of(period).label
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    brand = get_section("appearance", db)
 
     def _build() -> bytes:
         found = executive.monitor_availability(db, period)
@@ -219,9 +233,10 @@ def executive_report_pdf(months: int = 6, period: str = "30d", db: Session = Dep
             m["availability"] = found.get(m["id"]) if m.get("enabled") is not False else None
         _mark_maintenance(monitors, db)
         return build_executive_report(
-            monitors, get_sla_trend(months=months, db=db), _sla_target(db), label, executive.outages(db, period))
+            monitors, get_sla_trend(months=months, db=db), _sla_target(db), label, executive.outages(db, period),
+            brand=brand)
 
-    pdf = history.cached(("pdf_exec", months, period), 30, lambda: _with_pdf_slot(_build))
+    pdf = history.cached(("pdf_exec", months, period, _brand_key(brand)), 30, lambda: _with_pdf_slot(_build))
     return _pdf(pdf, _filename("executive-summary"))
 
 
@@ -270,11 +285,12 @@ async def hcp_cluster_report_pdf(hcp_id: str, db: Session = Depends(get_db)):
             known = isinstance(e, (PermissionError, LookupError))
             raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this cluster.")
 
+    brand = get_section("appearance", db)
     hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
     if not _PDF_SLOTS.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="Too many reports are being generated. Try again in a moment.")
     try:
-        pdf = await asyncio.to_thread(build_hcp_cluster_report, hcp_meta, cluster_data)
+        pdf = await asyncio.to_thread(build_hcp_cluster_report, hcp_meta, cluster_data, brand=brand)
     finally:
         _PDF_SLOTS.release()
     return _pdf(pdf, _filename("hcp-cluster", hcp_meta.name or hcp_meta.host))
@@ -337,11 +353,12 @@ async def hcp_tenant_report_pdf(
                 known = isinstance(e, (PermissionError, LookupError))
                 raise HTTPException(status_code=502, detail=str(e) if known else "HCP did not send the data of this tenant.")
 
+    brand = get_section("appearance", db)
     hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
     if not _PDF_SLOTS.acquire(blocking=False):
         raise HTTPException(status_code=429, detail="Too many reports are being generated. Try again in a moment.")
     try:
-        pdf = await asyncio.to_thread(build_hcp_tenant_report, hcp_meta, target_tenant, tenant_data)
+        pdf = await asyncio.to_thread(build_hcp_tenant_report, hcp_meta, target_tenant, tenant_data, brand=brand)
     finally:
         _PDF_SLOTS.release()
     return _pdf(pdf, _filename("hcp-tenant", target_tenant))

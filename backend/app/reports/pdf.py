@@ -44,7 +44,7 @@ from reportlab.platypus import (
 )
 
 from app.models.target import system_of
-from app.reports.brand import Logo
+from app.reports.brand import brand_accent_color, brand_logo_flowable, brand_name_of
 
 WIB = datetime.timedelta(hours=7)
 
@@ -571,11 +571,12 @@ class ResourceTrendChart(Flowable):
 class _Doc(BaseDocTemplate):
     """Adds the running masthead and 'Page n of m' footer."""
 
-    def __init__(self, buf, kind: str, title: str, **kw):
+    def __init__(self, buf, kind: str, title: str, brand: Optional[dict] = None, **kw):
+        self.brand_name = brand_name_of(brand)
         super().__init__(buf, pagesize=A4,
                          leftMargin=MARGIN_X, rightMargin=MARGIN_X,
                          topMargin=MARGIN_TOP, bottomMargin=MARGIN_BOT,
-                         title=title, author="Snoomp", subject=kind, **kw)
+                         title=title, author=self.brand_name, subject=kind, **kw)
         self.kind = kind
         self.doc_title = title
         frame = Frame(MARGIN_X, MARGIN_BOT, CONTENT_W,
@@ -590,7 +591,7 @@ class _Doc(BaseDocTemplate):
             canv.setFont(FONT_B, 7)
             canv.setFillColor(MUTED)
             canv.drawString(MARGIN_X, PAGE_H - MARGIN_TOP + 6 * mm,
-                            f"SNOOMP · {self.kind.upper()}")
+                            f"{self.brand_name.upper()} · {self.kind.upper()}")
             canv.setFont(FONT, 7)
             canv.drawRightString(PAGE_W - MARGIN_X, PAGE_H - MARGIN_TOP + 6 * mm, self.doc_title)
             canv.setStrokeColor(RULE)
@@ -603,13 +604,13 @@ class _Doc(BaseDocTemplate):
         canv.line(MARGIN_X, MARGIN_BOT - 5 * mm, PAGE_W - MARGIN_X, MARGIN_BOT - 5 * mm)
         canv.setFont(FONT, 7)
         canv.setFillColor(MUTED)
-        canv.drawString(MARGIN_X, MARGIN_BOT - 9 * mm, "Snoomp")
+        canv.drawString(MARGIN_X, MARGIN_BOT - 9 * mm, self.brand_name)
         canv.drawRightString(PAGE_W - MARGIN_X, MARGIN_BOT - 9 * mm,
                              f"Page {doc.page} of {getattr(doc, '_total_pages', doc.page)}")
         canv.restoreState()
 
 
-def _render(story: List, kind: str, title: str) -> bytes:
+def _render(story: List, kind: str, title: str, brand: Optional[dict] = None) -> bytes:
     """Two passes so the footer can say 'of N'."""
     try:
         story_pass1 = copy.deepcopy(story)
@@ -619,7 +620,7 @@ def _render(story: List, kind: str, title: str) -> bytes:
         story_pass2 = list(story)
 
     probe = BytesIO()
-    d1 = _Doc(probe, kind, title)
+    d1 = _Doc(probe, kind, title, brand=brand)
     d1.build(story_pass1)
     total = d1.page
 
@@ -632,7 +633,7 @@ def _render(story: List, kind: str, title: str) -> bytes:
                 pass
 
     out = BytesIO()
-    d2 = _Doc(out, kind, title)
+    d2 = _Doc(out, kind, title, brand=brand)
     d2._total_pages = total
     d2.build(story_pass2)
     return out.getvalue()
@@ -646,10 +647,10 @@ def _clip_text(text: Any, limit: int) -> str:
     return s if len(s) <= limit else s[:limit - 1] + "..."
 
 
-def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
+def _masthead(kind: str, title: str, subtitle: str, right: List[str], brand: Optional[dict] = None) -> List:
     """`right` may contain inline markup, so callers escape names in it. The rest is plain text."""
     left = [
-        Logo(80),
+        brand_logo_flowable(brand, 80),
         Spacer(1, 12),
         Paragraph(kind.upper(), S_KICKER),
         Spacer(1, 2),
@@ -667,7 +668,7 @@ def _masthead(kind: str, title: str, subtitle: str, right: List[str]) -> List:
         ("TOPPADDING", (0, 0), (-1, -1), 0),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
-    return [t, Spacer(1, 6), Rule(CONTENT_W, 1.2, INK), Spacer(1, 10)]
+    return [t, Spacer(1, 6), Rule(CONTENT_W, 1.2, brand_accent_color(brand, INK)), Spacer(1, 10)]
 
 
 def _section(label: str, note: str = "") -> List:
@@ -765,7 +766,8 @@ def _fmt_storage(val_gb: Optional[float], is_size: bool = False) -> str:
 
 
 # Report document builders
-def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float = 99.9) -> bytes:
+def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float = 99.9,
+                         brand: Optional[dict] = None) -> bytes:
     hours = report.get("range_hours", 168)
     period = "last 24 hours" if hours <= 24 else f"last {round(hours / 24)} days"
     uptime = report.get("uptime_pct")
@@ -780,12 +782,13 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
         f"{':' + str(target.port) if getattr(target, 'port', None) else ''}"
         f" · {str(getattr(target, 'type', '')).upper()}",
         [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
+        brand=brand,
     )
 
     if uptime is None:
         story += [Paragraph(
             "No qualifying checks in this period: Snoomp did not check this monitor, or it was in planned maintenance.", S_BODY)]
-        return _render(story, "Availability Report", getattr(target, "name", "Monitor"))
+        return _render(story, "Availability Report", getattr(target, "name", "Monitor"), brand=brand)
     since = _parse(report.get("data_since"))
     if since:
         period = f"{since:%d %b %Y} to {_now():%d %b %Y}"
@@ -851,10 +854,11 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
             {2: "RIGHT"},
         )]
 
-    return _render(story, "Availability Report", getattr(target, "name", "Monitor"))
+    return _render(story, "Availability Report", getattr(target, "name", "Monitor"), brand=brand)
 
 
-def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
+def build_utilization_report(target: Any, report: Dict[str, Any],
+                             brand: Optional[dict] = None) -> bytes:
     """Metric utilization report for one monitor."""
     hours = report.get("range_hours", 168)
     period = "last 24 hours" if hours <= 24 else f"last {round(hours / 24)} days"
@@ -900,6 +904,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         target_name,
         host_label,
         [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
+        brand=brand,
     )
 
     if not has_metrics:
@@ -915,7 +920,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
                 S_SMALL,
             ),
         ]
-        return _render(story, "Metric Utilization Report", target_name)
+        return _render(story, "Metric Utilization Report", target_name, brand=brand)
 
     # Verdict Band
     story += [
@@ -1105,7 +1110,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
         ), Spacer(1, 12)]
 
     if is_database:
-        return _render(story, "Metric Utilization Report", target_name)
+        return _render(story, "Metric Utilization Report", target_name, brand=brand)
 
     # Saturation / Spikes Log
     story += _section("Times above a limit", f"the newest {min(15, len(spikes))} of {spike_cnt}" if spike_cnt > 15 else str(spike_cnt) if spike_cnt else "")
@@ -1134,7 +1139,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any]) -> bytes:
             {2: "RIGHT", 3: "RIGHT"},
         )]
 
-    return _render(story, "Metric Utilization Report", target_name)
+    return _render(story, "Metric Utilization Report", target_name, brand=brand)
 
 
 #: The monitor answers, but a limit is crossed. Not an outage.
@@ -1174,7 +1179,8 @@ def _hcp_section(hcp: Optional[List[Dict[str, Any]]]) -> List:
 
 def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str, Any]],
                        sla_target: float = 99.9, scope: str = "All monitors",
-                       period: str = "the last 24 hours", hcp: Optional[List[Dict[str, Any]]] = None) -> bytes:
+                       period: str = "the last 24 hours", hcp: Optional[List[Dict[str, Any]]] = None,
+                       brand: Optional[dict] = None) -> bytes:
     mons = monitors or []
     up, warn, down, off = _status_counts(mons)
 
@@ -1188,6 +1194,7 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
     story += _masthead(
         "Fleet Report", "System Health", scope,
         [f"{len(mons)} monitors", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
+        brand=brand,
     )
 
     if avg_uptime is not None:
@@ -1277,12 +1284,13 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
         story += [_table(["Monitor", "Transition", "When", "Cause"], rows,
                          [CONTENT_W * 0.22, CONTENT_W * 0.17, CONTENT_W * 0.17, CONTENT_W * 0.44])]
 
-    return _render(story, "Fleet Report", "System Health")
+    return _render(story, "Fleet Report", "System Health", brand=brand)
 
 
 def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[Dict[str, Any]],
                            sla_target: float = 99.9, period: str = "the last 30 days",
-                           outages: Optional[Dict[str, Any]] = None) -> bytes:
+                           outages: Optional[Dict[str, Any]] = None,
+                           brand: Optional[dict] = None) -> bytes:
     mons = monitors or []
     up, warn, down, off = _status_counts(mons)
     active = [m for m in mons if m.get("enabled") is not False]
@@ -1320,6 +1328,7 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
             f"{(sla_trend or {}).get('covered_months', 0)} of {(sla_trend or {}).get('months', 6)} months recorded",
             f"Generated {_now():%d %b %Y, %H:%M} WIB",
         ],
+        brand=brand,
     )
 
     if current is not None:
@@ -1397,4 +1406,4 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
         ] for o in longest], [CONTENT_W * 0.24, CONTENT_W * 0.17, CONTENT_W * 0.15, CONTENT_W * 0.44])])]
     story += [Spacer(1, 8), Paragraph("Planned maintenance does not count in these figures.", S_SMALL)]
 
-    return _render(story, "Executive Summary", "Service Availability")
+    return _render(story, "Executive Summary", "Service Availability", brand=brand)

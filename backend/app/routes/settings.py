@@ -1,6 +1,8 @@
+import base64
 import logging
 import re
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -108,10 +110,89 @@ class DefaultsSettings(BaseModel):
 
 
 class AppearanceSettings(BaseModel):
+    theme_preset: str = "default"
+    brand_name: str = "Snoomp"
+    brand_logo: str = ""
+    accent_color: str = ""
+    up_color: str = ""
+    down_color: str = ""
+    warn_color: str = ""
     chart_1: str
     chart_2: str
     chart_3: str
     tag_colors: Optional[dict[str, str]] = None
+
+    @field_validator("theme_preset")
+    @classmethod
+    def _valid_preset(cls, value: str):
+        preset = (value or "default").strip().lower()
+        if preset not in settings_store.THEME_PRESETS:
+            raise ValueError(f"Unknown theme preset '{value}'. Choose one of: {', '.join(settings_store.THEME_PRESETS)}.")
+        return preset
+
+    @field_validator("brand_name")
+    @classmethod
+    def _valid_brand_name(cls, value: str):
+        cleaned = (value or "").strip()
+        if not cleaned or len(cleaned) > 40:
+            raise ValueError("Brand name must be between 1 and 40 characters.")
+        if any(ch in cleaned for ch in ("\r", "\n", "\x00", "<", ">")):
+            raise ValueError("Brand name must not contain control characters or angle brackets.")
+        return cleaned
+
+    @field_validator("brand_logo")
+    @classmethod
+    def _valid_brand_logo(cls, value: str):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        if len(cleaned) > 90000:
+            raise ValueError("Logo data exceeds the maximum allowed size.")
+        if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
+            raise ValueError("Logo value must not contain control characters.")
+        if cleaned.startswith("data:"):
+            lower = cleaned.lower()
+            if lower.startswith("data:image/png;base64,"):
+                b64 = cleaned.split(",", 1)[1]
+                expected_kind = "png"
+            elif lower.startswith("data:image/webp;base64,"):
+                b64 = cleaned.split(",", 1)[1]
+                expected_kind = "webp"
+            else:
+                raise ValueError("Only PNG or WebP data URIs are allowed for logos.")
+            try:
+                raw = base64.b64decode(b64, validate=True)
+            except ValueError as exc:
+                raise ValueError("Logo base64 data is invalid.") from exc
+            if len(raw) > 65536:
+                raise ValueError("Logo image must be 64 KB or smaller.")
+            is_png = raw.startswith(b"\x89PNG\r\n\x1a\n")
+            is_webp = len(raw) >= 12 and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+            if expected_kind == "png" and not is_png:
+                raise ValueError("Logo file contents do not match PNG format.")
+            if expected_kind == "webp" and not is_webp:
+                raise ValueError("Logo file contents do not match WebP format.")
+            return cleaned
+        if cleaned.startswith("/") and not cleaned.startswith("//"):
+            parsed = urlparse(cleaned)
+        else:
+            parsed = urlparse(cleaned)
+            if parsed.scheme not in ("https", "http") or not parsed.netloc:
+                raise ValueError("Logo URL must use https://, http://, a single-leading '/' path, or a PNG/WebP data URI.")
+        if parsed.path.lower().endswith(".svg"):
+            raise ValueError("SVG logos are not allowed.")
+        return cleaned
+
+    @field_validator("accent_color", "up_color", "down_color", "warn_color")
+    @classmethod
+    def _optional_hex(cls, value: str):
+        cleaned = (value or "").strip()
+        if not cleaned:
+            return ""
+        if len(cleaned) != 7 or not cleaned.startswith("#"):
+            raise ValueError("Color must be a 7-character hex value like #3b82f6.")
+        int(cleaned[1:], 16)
+        return cleaned.lower()
 
     @field_validator("chart_1", "chart_2", "chart_3")
     @classmethod

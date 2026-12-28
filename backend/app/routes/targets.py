@@ -32,7 +32,7 @@ _HOST_RE = re.compile(
 
 class TargetCreateUpdate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
-    type: str = Field(..., pattern="^(http|ping|tcp|dns|push|snmp|ssh|db|mongodb|redis)$")
+    type: str = Field(..., pattern="^(http|ping|tcp|dns|push|snmp|ssh|winrm|db|mongodb|redis)$")
     host: str = Field(...)
     port: Optional[int] = Field(None, ge=1, le=65535)
     path: Optional[str] = Field(None, max_length=2048)
@@ -99,6 +99,21 @@ def _validate_config(cfg: Dict[str, Any], target_type: str) -> None:
         scheme = cfg.get("scheme")
         if not isinstance(scheme, str) or scheme.strip().lower() not in ("http", "https"):
             raise HTTPException(status_code=400, detail="HTTP scheme must be 'http' or 'https'.")
+    if target_type.lower() == "winrm":
+        from app.checkers.winrm import VALID_AUTH_METHODS, validate_service_names
+
+        if cfg.get("auth_method") is not None:
+            auth = cfg.get("auth_method")
+            if not isinstance(auth, str) or auth.strip().lower() not in VALID_AUTH_METHODS:
+                raise HTTPException(status_code=400, detail="WinRM auth method must be ntlm, negotiate, or basic.")
+        for flag in ("use_ssl", "ignore_tls"):
+            if cfg.get(flag) is not None and not isinstance(cfg.get(flag), bool):
+                raise HTTPException(status_code=400, detail=f"{flag} must be a boolean.")
+        if cfg.get("services") is not None:
+            try:
+                validate_service_names(cfg.get("services"))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 def _apprise_entries(cfg: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:

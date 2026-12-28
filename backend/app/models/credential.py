@@ -10,8 +10,12 @@ from app import vault
 from app.database import Base
 
 #: What a shared credential replaces in the config of a monitor
-LOGIN_FIELDS = {"ssh": ("username", "password", "private_key"), "snmp": ("community",)}
-DEFAULT_PORTS = {"ssh": 22, "snmp": 161}
+LOGIN_FIELDS = {
+    "ssh": ("username", "password", "private_key"),
+    "snmp": ("community",),
+    "winrm": ("username", "password"),
+}
+DEFAULT_PORTS = {"ssh": 22, "snmp": 161, "winrm": 5986}
 _HOSTNAME_RE = re.compile(
     r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
 )

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Pulse } from '@phosphor-icons/react';
+import { CheckCircle, Pulse, Warning, XCircle } from '@phosphor-icons/react';
 import { ChartSkeleton } from './ChartSkeleton';
 import { Meter, ResourceMeter, percentText } from './ResourceMeter';
 import { visibleVolumes, formatUptime } from '../utils/monitor';
@@ -142,7 +142,57 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
         </details>
       )}
 
-      {['snmp', 'ssh', 'push'].includes(sm.type?.toLowerCase()) && (
+      {Array.isArray(sm.metrics?.services) && sm.metrics.services.length > 0 && (
+        <div
+          className="system-panel"
+          style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', marginTop: '16px' }}
+        >
+          <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: '0 0 16px 0' }}>Windows Services</h2>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="services-table">
+              <thead>
+                <tr>
+                  <th scope="col">Service</th>
+                  <th scope="col">Display name</th>
+                  <th scope="col">Startup type</th>
+                  <th scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sm.metrics.services.map((svc: any, idx: number) => {
+                  const statusRaw = String(svc.status ?? svc.state ?? 'unknown').trim();
+                  const statusLower = statusRaw.toLowerCase();
+                  const isRunning = statusLower === 'running';
+                  const isStopped = statusLower === 'stopped';
+                  const badgeClass = isRunning ? 'is-running' : isStopped ? 'is-stopped' : 'is-other';
+                  const label = statusRaw.charAt(0).toUpperCase() + statusRaw.slice(1);
+                  return (
+                    <tr key={`${svc.name ?? 'svc'}-${idx}`}>
+                      <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{svc.name || 'n/a'}</td>
+                      <td>{svc.display_name || svc.displayName || 'n/a'}</td>
+                      <td style={{ color: 'var(--muted)' }}>{svc.start_type || svc.startup_type || svc.startType || 'n/a'}</td>
+                      <td>
+                        <span className={`service-status-badge ${badgeClass}`}>
+                          {isRunning ? (
+                            <CheckCircle size={14} weight="fill" aria-hidden="true" />
+                          ) : isStopped ? (
+                            <XCircle size={14} weight="fill" aria-hidden="true" />
+                          ) : (
+                            <Warning size={14} weight="fill" aria-hidden="true" />
+                          )}
+                          <span>{label}</span>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {['snmp', 'ssh', 'winrm', 'push'].includes(sm.type?.toLowerCase()) && (
         <div className="resource-history-panel" style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px' }}>
           <div style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>

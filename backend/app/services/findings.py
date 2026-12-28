@@ -78,6 +78,8 @@ def _limit(match: re.Match, _target: Target) -> Reading:
 
 #: The first pattern that fits wins, so the exact ones come first.
 _RULES = [(re.compile(pattern, re.IGNORECASE), reading) for pattern, reading in (
+    (r"Windows service not running: (.+)", lambda m, _t: Reading(f"Required Windows service stopped: {m[1]}.", "Application")),
+    (r"WinRM|WSMan|401 Unauthorized.*winrm", Reading("Windows WinRM refused the request or authentication failed. Check WinRM listener and credentials.", "Change or release")),
     (r"certificate has expired", Reading("The certificate has expired.", "Application")),
     (r"CERTIFICATE_VERIFY_FAILED", Reading("The certificate is not valid for this address, or its issuer is not trusted.", "Application")),
     (r"Unaccepted status code: (\d{3})", _http),

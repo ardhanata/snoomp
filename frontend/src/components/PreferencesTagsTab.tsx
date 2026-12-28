@@ -5,7 +5,7 @@ import { Tag, Plus, PencilSimple, Trash, Check } from '@phosphor-icons/react';
 import { Icon } from './Icon';
 import { TagChip, TAG_COLOR_PRESETS, TAG_COLORS, TagColorPreset } from './TagChip';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes } from '../utils/tags';
-import { AppearanceSettings, saveSettings, InstanceSettings } from '../lib/settings';
+import { AppearanceSettings, DEFAULT_SETTINGS, saveSettings, InstanceSettings } from '../lib/settings';
 
 interface PreferencesTagsTabProps {
   canEdit: boolean;
@@ -73,10 +73,9 @@ export default function PreferencesTagsTab({
 
     try {
       const updatedAppearance: AppearanceSettings = {
-        chart_1: appearance?.chart_1 || '#8b5cf6',
-        chart_2: appearance?.chart_2 || '#06b6d4',
-        chart_3: appearance?.chart_3 || '#ec4899',
-        tag_colors: updatedMap
+        ...DEFAULT_SETTINGS.appearance,
+        ...(appearance || {}),
+        tag_colors: updatedMap,
       };
       const res = await saveSettings(apiUrl, token, { appearance: updatedAppearance });
       if (onSavedSettings) onSavedSettings(res);
@@ -109,10 +108,9 @@ export default function PreferencesTagsTab({
       delete updatedMap[oldNorm];
       try {
         const updatedAppearance: AppearanceSettings = {
-          chart_1: appearance?.chart_1 || '#8b5cf6',
-          chart_2: appearance?.chart_2 || '#06b6d4',
-          chart_3: appearance?.chart_3 || '#ec4899',
-          tag_colors: updatedMap
+          ...DEFAULT_SETTINGS.appearance,
+          ...(appearance || {}),
+          tag_colors: updatedMap,
         };
         const res = await saveSettings(apiUrl, token, { appearance: updatedAppearance });
         if (onSavedSettings) onSavedSettings(res);
@@ -137,10 +135,9 @@ export default function PreferencesTagsTab({
         delete updatedMap[norm];
         try {
           const updatedAppearance: AppearanceSettings = {
-            chart_1: appearance?.chart_1 || '#8b5cf6',
-            chart_2: appearance?.chart_2 || '#06b6d4',
-            chart_3: appearance?.chart_3 || '#ec4899',
-            tag_colors: updatedMap
+            ...DEFAULT_SETTINGS.appearance,
+            ...(appearance || {}),
+            tag_colors: updatedMap,
           };
           const res = await saveSettings(apiUrl, token, { appearance: updatedAppearance });
           if (onSavedSettings) onSavedSettings(res);

@@ -14,6 +14,7 @@ from app.models.target import Target, normalize_tags
 from app.auth.security import require_viewer, require_editor, get_current_user
 from app.services import history, maintenance
 from app.services.dashboard import recent_heartbeats, uptime_24h
+from app.services.settings_store import get_section
 
 router = APIRouter(prefix="/api/status-pages", tags=["Status Pages"])
 
@@ -226,6 +227,16 @@ def _public_history(monitor_ids: List[str], db: Session) -> dict:
     return history.cached(("public", tuple(monitor_ids)), 60, load)
 
 
+def _public_branding(db: Session) -> dict:
+    appearance = get_section("appearance", db)
+    return {
+        "brand_name": appearance.get("brand_name") or "Snoomp",
+        "brand_logo": appearance.get("brand_logo") or "",
+        "accent_color": appearance.get("accent_color") or "",
+        "theme_preset": appearance.get("theme_preset") or "default",
+    }
+
+
 @router.get("/public")
 def list_public_status_pages(db: Session = Depends(get_db)):
     """The public pages and how many of their services have a problem. No authentication required."""
@@ -239,7 +250,7 @@ def list_public_status_pages(db: Session = Depends(get_db)):
             "down": states.count("down"),
             "degraded": sum(1 for s in states if s in history.WARN),
         })
-    return {"pages": result}
+    return {"pages": result, "branding": _public_branding(db)}
 
 
 @router.get("/public/{slug}")
@@ -258,5 +269,6 @@ def get_public_status_page(slug: str, db: Session = Depends(get_db)):
         "page": page.to_public_dict(),
         "monitors": monitors_data,
         "history": _public_history(page.monitor_ids or [], db),
+        "branding": _public_branding(db),
         "generated_at": datetime.datetime.utcnow().isoformat() + "Z",
     }

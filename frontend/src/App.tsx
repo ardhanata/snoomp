@@ -68,7 +68,6 @@ function useTheme() {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('snoomp_theme', theme);
     localStorage.setItem('snoomp_accent', accent);
-    applyAccent(accent, theme);
   }, [theme, accent]);
   return { theme, setTheme, accent, setAccent };
 }
@@ -118,6 +117,11 @@ function App() {
     toastTimer.current = setTimeout(() => setToast(null), tone === 'error' ? 8000 : 5000);
   }, []);
 
+  const isSignedIn = Boolean(account.token && !isResetPasswordPath());
+  useEffect(() => {
+    if (!isSignedIn) applyAccent(look.accent, look.theme);
+  }, [isSignedIn, look.accent, look.theme]);
+
   if (isStatusPath()) {
     const slug = safeDecodeURIComponent(window.location.pathname.split('/')[2] ?? '');
     return <React.Suspense fallback={null}>{slug ? <PublicStatusPage slug={slug} /> : <PublicStatusIndex />}</React.Suspense>;
@@ -126,7 +130,7 @@ function App() {
     <>
       <ConfirmDialog />
       {toast ? <Toast key={toast.id} toast={toast} onClose={() => setToast(null)} /> : null}
-      {account.token && !isResetPasswordPath()
+      {isSignedIn
         ? <Workspace session={{ ...account, signOut, toast: showToast }} look={look} onToken={token => signIn(token, account.role)} />
         : <SignIn theme={look.theme} onTheme={look.setTheme} onSignedIn={signIn} />}
     </>
@@ -199,7 +203,12 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
     fetchSettings(API_URL, token!).then(s => { if (current) setInstanceSettings(s); }).catch(() => { /* the cache stays */ });
     return () => { current = false; };
   }, [token]);
-  useEffect(() => { applyAppearance(instanceSettings.appearance); }, [instanceSettings.appearance]);
+  useEffect(() => {
+    applyAppearance(instanceSettings.appearance, theme);
+    if (!instanceSettings.appearance.accent_color) {
+      applyAccent(look.accent, theme);
+    }
+  }, [instanceSettings.appearance, theme, look.accent]);
 
   const [version, setVersion] = useState({ current: `v${__APP_VERSION__}`, latest: '', hasUpdate: false });
   useEffect(() => {
@@ -255,9 +264,10 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
 
   // -- the address of the page ----------------------------------------------------------------
   useEffect(() => {
+    const brandName = (instanceSettings.appearance.brand_name || '').trim() || 'Snoomp';
     const title = view === 'dashboard' ? selectedMonitor?.name : TITLES[view];
-    document.title = title ? `${title} - Snoomp` : 'Snoomp';
-  }, [view, selectedMonitor?.name]);
+    document.title = title ? `${title} - ${brandName}` : brandName;
+  }, [view, selectedMonitor?.name, instanceSettings.appearance.brand_name]);
 
   // Another page or monitor starts at its top.
   useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [view, selectedMonitorId]);
@@ -381,7 +391,8 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <TopBar view={view} hasMonitor={Boolean(selectedMonitor)} onOpen={openView} theme={theme} onTheme={setTheme} role={role}
         drawer={fullWidth ? undefined : { isOpen: drawerOpen, onToggle: () => setDrawerOpen(open => !open), buttonRef: drawerToggleRef }}
-        hasUpdate={version.hasUpdate} onShowUpdate={() => setShowUpdate(true)} onSignOut={signOut} />
+        hasUpdate={version.hasUpdate} onShowUpdate={() => setShowUpdate(true)} onSignOut={signOut}
+        brandName={instanceSettings.appearance.brand_name} brandLogo={instanceSettings.appearance.brand_logo} />
 
       {data.stats.monitoring?.running === false && (
         <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 20px', background: 'var(--panel)', borderBottom: '2px solid var(--color-down)', color: 'var(--text)', fontSize: '14px' }}>

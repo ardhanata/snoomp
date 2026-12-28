@@ -42,6 +42,7 @@ from app.checkers.http import check_http
 from app.checkers.ping import check_icmp
 from app.checkers.snmp import check_snmp
 from app.checkers.ssh import check_ssh
+from app.checkers.winrm import check_winrm
 from app.checkers.tcp import check_tcp
 from app.checkers.dns import check_dns
 from app.checkers.db_check import check_postgres
@@ -185,6 +186,23 @@ async def execute_checker(target: Target, credential=None) -> dict:
             require_host_key=bool(cfg.get("require_host_key")),
             target_id=target.id,
             redis_conn=redis_client
+        )
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
+        return res.to_dict()
+
+    elif t_type == "winrm":
+        use_ssl = bool(cfg.get("use_ssl", True))
+        default_port = 5986 if use_ssl else 5985
+        res = await check_winrm(
+            host=target.host,
+            username=cfg.get("username", ""),
+            password=cfg.get("password"),
+            port=target.port or default_port,
+            auth_method=cfg.get("auth_method", "ntlm"),
+            use_ssl=use_ssl,
+            ignore_tls=bool(cfg.get("ignore_tls", False)),
+            services=cfg.get("services") or [],
+            timeout=clamp_int(cfg.get("timeout"), 4, 1, 4),
         )
         await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
@@ -367,6 +385,18 @@ def send_transition_alert_task(target_id: str, prev_status: str, new_status: str
         db.close()
 
 
+@celery_app.task(time_limit=180, soft_time_limit=150)
+def send_scheduled_report_task(schedule_id: str):
+    """Deliver a scheduled report using its own database session."""
+    from app.services.report_schedules import deliver_scheduled_report
+
+    db: Session = SessionLocal()
+    try:
+        return deliver_scheduled_report(db, schedule_id)
+    finally:
+        db.close()
+
+
 @celery_app.task(time_limit=CHECK_HARD_LIMIT, soft_time_limit=CHECK_HARD_LIMIT - 15)
 def run_check_task(target_id: str):
     """Celery task to run health check and log time-series data."""
@@ -449,7 +479,7 @@ def run_check_task(target_id: str):
         db.flush()
         
         # Store time-series metrics for host and database monitors
-        if target.type.lower() in ["snmp", "ssh", "db", "mongodb", "redis", "http"] and status in ["up", "warning", "critical", "degraded"]:
+        if target.type.lower() in ["snmp", "ssh", "winrm", "db", "mongodb", "redis", "http"] and status in ["up", "warning", "critical", "degraded"]:
             # Extract CPU/RAM/Disk & DB details
             cpu = details.get("cpu_percent")
             if cpu is None:
@@ -466,7 +496,7 @@ def run_check_task(target_id: str):
             uptime = details.get("uptime")
             
             if cpu is not None or mem is not None or disk is not None or bool(details):
-                is_host = target.type.lower() in ["snmp", "ssh"]
+                is_host = target.type.lower() in ["snmp", "ssh", "winrm"]
                 safe_cpu = max(0.0, min(100.0, float(cpu))) if (cpu is not None and is_host) else (max(0.0, float(cpu)) if cpu is not None else None)
                 safe_mem = max(0.0, min(100.0, float(mem))) if (mem is not None and is_host) else (max(0.0, float(mem)) if mem is not None else None)
                 safe_disk = max(0.0, min(100.0, float(disk))) if disk is not None else None

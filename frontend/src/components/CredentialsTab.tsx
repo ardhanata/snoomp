@@ -15,7 +15,7 @@ interface Props extends Access {
   onToast: (text: string, tone?: 'success' | 'error') => void;
 }
 
-const KIND_LABEL = { ssh: 'SSH', snmp: 'SNMP' };
+const KIND_LABEL: Record<SharedCredential['kind'], string> = { ssh: 'SSH', snmp: 'SNMP', winrm: 'Windows (WinRM)' };
 const HIDDEN = 'Saved. Type to replace it';
 
 /** A request to the credentials of the server. */
@@ -23,7 +23,7 @@ const send = (access: Access, method: string, path: string, body?: unknown) => r
 
 /* ── Add or edit ──────────────────────────────────────────────────────── */
 const Editor = ({ item, monitors, onClose, onSaved, ...access }: Omit<Props, 'onToast'> & { item?: SharedCredential; onClose: () => void; onSaved: (text: string) => void }) => {
-  const [kind, setKind] = useState<'ssh' | 'snmp'>(item?.kind ?? 'ssh');
+  const [kind, setKind] = useState<'ssh' | 'snmp' | 'winrm'>(item?.kind ?? 'ssh');
   const [form, setForm] = useState({ name: item?.name ?? '', username: item?.username ?? '', password: '', private_key: '', community: '' });
   const [hosts, setHosts] = useState((item?.allowed_hosts ?? []).join('\n'));
   const [testOn, setTestOn] = useState('');
@@ -70,8 +70,8 @@ const Editor = ({ item, monitors, onClose, onSaved, ...access }: Omit<Props, 'on
           <div className="form-group"><label htmlFor="credential-name">Name</label><input {...field('name')} required maxLength={100} /></div>
           <div className="form-group">
             <label htmlFor="credential-kind">For</label>
-            <select id="credential-kind" value={kind} disabled={Boolean(item)} onChange={e => setKind(e.target.value as 'ssh' | 'snmp')}>
-              <option value="ssh">SSH monitors</option><option value="snmp">SNMP monitors</option>
+            <select id="credential-kind" value={kind} disabled={Boolean(item)} onChange={e => setKind(e.target.value as 'ssh' | 'snmp' | 'winrm')}>
+              <option value="ssh">SSH monitors</option><option value="snmp">SNMP monitors</option><option value="winrm">Windows (WinRM) monitors</option>
             </select>
           </div>
         </div>
@@ -86,6 +86,11 @@ const Editor = ({ item, monitors, onClose, onSaved, ...access }: Omit<Props, 'on
               <textarea {...field('private_key')} rows={3} spellCheck={false} placeholder={stored('private_key') ?? '-----BEGIN OPENSSH PRIVATE KEY-----'} className="credential-key" />
             </div>
           </>
+        ) : kind === 'winrm' ? (
+          <div className="form-row">
+            <div className="form-group"><label htmlFor="credential-username">Username</label><input {...field('username')} required spellCheck={false} autoComplete="off" /></div>
+            <div className="form-group"><label htmlFor="credential-password">Password</label><input {...field('password')} type="password" autoComplete="new-password" placeholder={stored('password')} /></div>
+          </div>
         ) : (
           <div className="form-group"><label htmlFor="credential-community">Community string</label><input {...field('community')} type="password" autoComplete="new-password" placeholder={stored('community')} /></div>
         )}
@@ -144,7 +149,7 @@ const Assign = ({ item, monitors, onClose, onSaved, ...access }: Omit<Props, 'on
         <IconButton icon={<X size={16} />} variant="neutral" size="sm" title="Close" aria-label="Close" onClick={onClose} />
       </div>
       <form onSubmit={save}>
-        <p className="inc-dialog-facts">{item.kind === 'ssh' ? 'Snoomp deletes the username, password and key that each monitor has now.' : 'Snoomp deletes the community string that each monitor has now.'}</p>
+        <p className="inc-dialog-facts">{item.kind === 'ssh' ? 'Snoomp deletes the username, password and key that each monitor has now.' : item.kind === 'winrm' ? 'Snoomp deletes the username and password that each monitor has now.' : 'Snoomp deletes the community string that each monitor has now.'}</p>
         <fieldset className="inc-picker">
           <legend>Monitors <span>{selected.size} selected</span></legend>
           <div className="inc-picker-head">
@@ -179,7 +184,7 @@ const CredentialsTab: React.FC<Props> = ({ apiUrl, token, monitors, onToast }) =
   }, [access]);
   useEffect(() => { load(); }, [load]);
 
-  const own = monitors.filter(m => (m.type === 'ssh' || m.type === 'snmp') && !m.credential_id).length;
+  const own = monitors.filter(m => (m.type === 'ssh' || m.type === 'snmp' || m.type === 'winrm') && !m.credential_id).length;
   const saved = (text: string) => { setEditing(null); setAssigning(null); onToast(text); load(); };
   const remove = async (item: SharedCredential) => {
     if (!(await confirmAction({ title: `Delete "${item.name}"?`, body: 'You cannot get the credential back.', action: 'Delete credential' }))) return;
@@ -190,7 +195,7 @@ const CredentialsTab: React.FC<Props> = ({ apiUrl, token, monitors, onToast }) =
   return (
     <>
       <div className="credential-head">
-        <p>One credential for many monitors: change the password here once. {own ? `${plural(own, 'SSH or SNMP monitor')} still ${own === 1 ? 'has its' : 'have their'} own.` : ''}</p>
+        <p>One credential for many monitors: change the password here once. {own ? `${plural(own, 'SSH, SNMP, or WinRM monitor')} still ${own === 1 ? 'has its' : 'have their'} own.` : ''}</p>
         <button type="button" className="primary" onClick={() => setEditing('new')}><Plus size={16} aria-hidden="true" />Add credential</button>
       </div>
       {items.length ? (

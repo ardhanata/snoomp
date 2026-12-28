@@ -88,6 +88,18 @@ def _run_all_hcp_probes() -> None:
         logger.error("HCP synthetic probes job error: %s", e)
 
 
+def _check_scheduled_reports() -> None:
+    try:
+        from app.services.report_schedules import dispatch_due_schedules
+        db = SessionLocal()
+        try:
+            dispatch_due_schedules(db)
+        finally:
+            db.close()
+    except Exception as e:
+        logger.error("Scheduled report dispatch failed: %s", e)
+
+
 def start_scheduler() -> BackgroundScheduler:
     scheduler = BackgroundScheduler()
     db = SessionLocal()
@@ -222,6 +234,17 @@ def start_scheduler() -> BackgroundScheduler:
             id=job_id, replace_existing=True, max_instances=1, misfire_grace_time=3600, coalesce=True,
         )
     logger.info("Scheduled HCP access log read at %s:00 WIB", hcp_log_service.DAILY_HOURS)
+
+    scheduler.add_job(
+        func=_check_scheduled_reports,
+        trigger=CronTrigger(minute=0, timezone=hcp_log_service.WIB),
+        id="report_schedules_dispatch",
+        replace_existing=True,
+        max_instances=1,
+        misfire_grace_time=600,
+        coalesce=True,
+    )
+    logger.info("Scheduled report dispatch every hour on the hour (WIB)")
 
     scheduler.start()
     logger.info(f"Scheduler started with {len(scheduler.get_jobs())} jobs.")

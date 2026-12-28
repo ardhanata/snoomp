@@ -1,7 +1,7 @@
 export interface SharedCredential {
   id: string;
   name: string;
-  kind: 'ssh' | 'snmp';
+  kind: 'ssh' | 'snmp' | 'winrm';
   username: string | null;
   allowed_hosts: string[];
   /** Names of the secrets that exist */

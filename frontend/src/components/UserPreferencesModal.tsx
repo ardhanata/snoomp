@@ -1,11 +1,12 @@
 import ChangeLogTab from './ChangeLogTab';
 import CredentialsTab from './CredentialsTab';
+import ReportSchedulesTab from './ReportSchedulesTab';
 import UsersTab from './UsersTab';
 import DatabaseBackup from './DatabaseBackup';
 import { confirmAction } from './ConfirmDialog';
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import {
-  Shield, Palette, Bell, Gear, Tag,
+  Shield, Palette, Bell, Gear, Tag, FileText,
   CheckCircle, Warning, WarningCircle, FloppyDisk, Info, PaperPlaneTilt, CircleNotch,
   Plus, PencilSimple, Database, DownloadSimple, UploadSimple, ArrowCircleUp, ArrowSquareOut,
   TerminalWindow, Copy, Check, ArrowsClockwise, User, Users, Key, ClockCounterClockwise
@@ -20,6 +21,7 @@ import {
   fetchSettings, saveSettings, testDiscord, parseDecimal,
   FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, isFailedChecks,
 } from '../lib/settings';
+import { THEME_PRESETS, contrastRatio, getPresetPanelColor, hexToRgb, isSafeLogoUrl } from '../lib/theme';
 
 export interface SlaConfig {
   normal: number;
@@ -50,7 +52,7 @@ interface PreferencesPageProps {
   isLight?: boolean;
 }
 
-type TabId = 'account' | 'sla' | 'appearance' | 'notifications' | 'defaults' | 'tags' | 'credentials' | 'users' | 'log' | 'backup' | 'updates';
+type TabId = 'account' | 'sla' | 'appearance' | 'notifications' | 'defaults' | 'tags' | 'reports' | 'credentials' | 'users' | 'log' | 'backup' | 'updates';
 
 const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'account', label: 'Account', icon: User },
@@ -59,6 +61,7 @@ const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'defaults', label: 'Defaults', icon: Gear },
   { id: 'tags', label: 'Tags', icon: Tag },
+  { id: 'reports', label: 'Scheduled Reports', icon: FileText },
   { id: 'credentials', label: 'Credentials', icon: Key },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'log', label: 'Change log', icon: ClockCounterClockwise },
@@ -66,7 +69,7 @@ const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'updates', label: 'Updates', icon: ArrowCircleUp },
 ];
 
-const ADMIN_ONLY = new Set<TabId>(['credentials', 'users', 'log', 'backup']);
+const ADMIN_ONLY = new Set<TabId>(['reports', 'credentials', 'users', 'log', 'backup']);
 
 /** Percentages are entered as text so a half-typed "99." isn't clobbered. */
 type SlaDraft = { normal: string; warning: string; critical: string };
@@ -98,6 +101,8 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
   const [discord, setDiscord] = useState(DEFAULT_SETTINGS.discord);
   const [defaults, setDefaults] = useState(DEFAULT_SETTINGS.defaults);
   const [appearance, setAppearance] = useState(DEFAULT_SETTINGS.appearance);
+  const [logoError, setLogoError] = useState('');
+  const logoInputRef = useRef<HTMLInputElement>(null);
   /** Failed checks in a row before an alert, as typed. The server stores one less, as `retries`. */
   const [failedChecks, setFailedChecks] = useState('1');
   /** The drafts as they were loaded or saved. */
@@ -327,10 +332,11 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
   };
 
   const hydrate = (s: InstanceSettings) => {
+    const mergedAppearance = { ...DEFAULT_SETTINGS.appearance, ...(s.appearance || {}) };
     const draft = {
       sla: { normal: toDraft(s.sla.normal), warning: toDraft(s.sla.warning), critical: toDraft(s.sla.critical) },
       thresholds: Object.fromEntries(Object.entries(s.thresholds).map(([k, v]) => [k, toDraft(v)])),
-      discord: s.discord, defaults: s.defaults, appearance: s.appearance, failedChecks: String(s.defaults.retries + 1),
+      discord: s.discord, defaults: s.defaults, appearance: mergedAppearance, failedChecks: String(s.defaults.retries + 1),
     };
     setSla(draft.sla);
     setThresholds(draft.thresholds);
@@ -764,9 +770,264 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
             )}
 
             {/* ── Appearance ── */}
-            {activeTab === 'appearance' && (
+            {activeTab === 'appearance' && (() => {
+              const currentPreset = appearance.theme_preset || 'default';
+              const panelBg = getPresetPanelColor(currentPreset, isLight ? 'light' : 'dark');
+              const safePreviewLogo = isSafeLogoUrl(appearance.brand_logo);
+              const isDataLogo = (appearance.brand_logo || '').toLowerCase().startsWith('data:');
+
+              const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+                setLogoError('');
+                const file = e.target.files?.[0];
+                if (!file) return;
+                if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+                  setLogoError('SVG files are not allowed. Upload a PNG or WebP image.');
+                  if (logoInputRef.current) logoInputRef.current.value = '';
+                  return;
+                }
+                if (file.type !== 'image/png' && file.type !== 'image/webp') {
+                  setLogoError('Only PNG and WebP images are supported.');
+                  if (logoInputRef.current) logoInputRef.current.value = '';
+                  return;
+                }
+                if (file.size > 65536) {
+                  setLogoError('Logo image must be 64 KB or smaller.');
+                  if (logoInputRef.current) logoInputRef.current.value = '';
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const result = typeof reader.result === 'string' ? reader.result : '';
+                  if (!isSafeLogoUrl(result)) {
+                    setLogoError('Could not validate the uploaded image.');
+                    return;
+                  }
+                  setAppearance(a => ({ ...a, brand_logo: result }));
+                };
+                reader.onerror = () => setLogoError('Could not read the selected image.');
+                reader.readAsDataURL(file);
+                if (logoInputRef.current) logoInputRef.current.value = '';
+              };
+
+              const semanticRows: { key: 'accent_color' | 'up_color' | 'down_color' | 'warn_color'; label: string; fallback: string }[] = [
+                { key: 'accent_color', label: 'Accent color', fallback: isLight ? '#2563eb' : '#60a5fa' },
+                { key: 'up_color', label: 'Operational (Up)', fallback: isLight ? '#0f7a35' : '#4ac26b' },
+                { key: 'down_color', label: 'Down / Critical', fallback: isLight ? '#c4261d' : '#ff6b63' },
+                { key: 'warn_color', label: 'Warning / Degraded', fallback: isLight ? '#8a5700' : '#e0a93a' },
+              ];
+
+              return (
               <div id="pref-panel-appearance" role="tabpanel" aria-labelledby="pref-tab-appearance"
                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Theme preset
+                  </legend>
+                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
+                    Applies to all users across dark and light modes.
+                  </p>
+                  <div className="preset-grid" role="radiogroup" aria-label="Theme preset">
+                    {THEME_PRESETS.map(preset => {
+                      const selected = currentPreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={!canEdit}
+                          className={`preset-card ${selected ? 'is-selected' : ''}`}
+                          onClick={() => setAppearance(a => ({ ...a, theme_preset: preset.id }))}
+                        >
+                          <div style={{ display: 'flex', width: '100%', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                            <strong style={{ fontSize: '14px', color: 'var(--text)' }}>{preset.label}</strong>
+                            {selected ? <CheckCircle size={16} weight="fill" style={{ color: 'var(--accent-text)', flexShrink: 0 }} aria-hidden="true" /> : null}
+                          </div>
+                          <div className="preset-swatches" aria-hidden="true">
+                            <span className="preset-swatch" style={{ background: preset.swatches.surface }} />
+                            <span className="preset-swatch" style={{ background: preset.swatches.accent }} />
+                            <span className="preset-swatch" style={{ background: preset.swatches.up }} />
+                          </div>
+                          <span style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.4 }}>{preset.description}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Brand identity
+                  </legend>
+                  <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
+                    Customize the application name and logo shown in the navigation bar and public status pages.
+                  </p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                    <div>
+                      <label htmlFor="pref-brand-name" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                        Brand name
+                      </label>
+                      <input
+                        id="pref-brand-name"
+                        type="text"
+                        maxLength={40}
+                        disabled={!canEdit}
+                        value={appearance.brand_name ?? 'Snoomp'}
+                        placeholder="Snoomp"
+                        onChange={e => setAppearance(a => ({ ...a, brand_name: e.target.value }))}
+                        style={{ ...field, maxWidth: '320px' }}
+                      />
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 'var(--space-3)', alignItems: 'end' }}>
+                      <div>
+                        <label htmlFor="pref-brand-logo-url" style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
+                          Logo URL (optional)
+                        </label>
+                        <input
+                          id="pref-brand-logo-url"
+                          type="text"
+                          disabled={!canEdit}
+                          spellCheck={false}
+                          placeholder="https://example.com/logo.png or /logo.png"
+                          value={isDataLogo ? '' : (appearance.brand_logo || '')}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setLogoError('');
+                            if (val.trim() && !isSafeLogoUrl(val)) {
+                              setLogoError('Use an https://, http://, or single-leading "/" PNG/WebP URL (SVG is not allowed).');
+                            }
+                            setAppearance(a => ({ ...a, brand_logo: val }));
+                          }}
+                          style={field}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                        <input
+                          ref={logoInputRef}
+                          id="pref-brand-logo-file"
+                          type="file"
+                          accept="image/png,image/webp"
+                          disabled={!canEdit}
+                          onChange={handleLogoUpload}
+                          style={{ display: 'none' }}
+                        />
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={!canEdit}
+                          onClick={() => logoInputRef.current?.click()}
+                        >
+                          Upload PNG / WebP
+                        </button>
+                        {appearance.brand_logo ? (
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={!canEdit}
+                            onClick={() => {
+                              setLogoError('');
+                              setAppearance(a => ({ ...a, brand_logo: '' }));
+                            }}
+                          >
+                            Remove logo
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <p style={{ fontSize: '12px', color: 'var(--muted)', margin: 0 }}>
+                      Accepted formats: PNG or WebP up to 64 KB. SVG files are blocked for security.
+                    </p>
+
+                    {logoError ? (
+                      <p role="alert" style={{ fontSize: '12px', color: 'var(--down)', margin: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <WarningCircle size={14} aria-hidden="true" />
+                        <span>{logoError}</span>
+                      </p>
+                    ) : null}
+
+                    {safePreviewLogo ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                        <div className="brand-logo-preview">
+                          <img src={safePreviewLogo} alt="Brand logo preview" />
+                        </div>
+                        <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
+                          {isDataLogo ? 'Uploaded image ready to save.' : 'External logo preview.'}
+                        </span>
+                      </div>
+                    ) : null}
+                  </div>
+                </fieldset>
+
+                <fieldset style={card}>
+                  <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
+                    Semantic colors
+                  </legend>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: 'var(--space-3)' }}>
+                    <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: 0 }}>
+                      Optional instance-wide overrides. Contrast is measured against the active preset panel ({panelBg}).
+                    </p>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={!canEdit}
+                      onClick={() => setAppearance(a => ({ ...a, accent_color: '', up_color: '', down_color: '', warn_color: '' }))}
+                    >
+                      Reset colors
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                    {semanticRows.map(({ key, label, fallback }) => {
+                      const raw = appearance[key] || '';
+                      const isValid = Boolean(hexToRgb(raw));
+                      const ratio = isValid ? contrastRatio(raw, panelBg) : null;
+                      const passesAa = ratio !== null && ratio >= 4.5;
+                      return (
+                        <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                          <input
+                            id={`pref-${key}`}
+                            type="color"
+                            disabled={!canEdit}
+                            value={isValid ? raw : fallback}
+                            onChange={e => setAppearance(a => ({ ...a, [key]: e.target.value }))}
+                            style={{ width: '44px', height: '32px', padding: '4px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)', background: 'var(--bg-secondary)', cursor: canEdit ? 'pointer' : 'not-allowed', flexShrink: 0 }}
+                          />
+                          <label htmlFor={`pref-${key}`} style={{ fontSize: '14px', color: 'var(--text-primary)', flex: '1 1 160px' }}>
+                            {label}
+                          </label>
+                          <input
+                            aria-label={`${label} hex value`}
+                            type="text"
+                            disabled={!canEdit}
+                            placeholder="Preset default"
+                            value={raw}
+                            spellCheck={false}
+                            onChange={e => setAppearance(a => ({ ...a, [key]: e.target.value }))}
+                            style={{ ...field, width: '132px', fontFamily: 'var(--font-mono)', textTransform: 'lowercase' }}
+                          />
+                          <span className={`contrast-badge ${ratio === null ? '' : passesAa ? 'is-pass' : 'is-low'}`}>
+                            {ratio === null ? (
+                              <span>Default</span>
+                            ) : passesAa ? (
+                              <>
+                                <CheckCircle size={12} weight="fill" aria-hidden="true" />
+                                <span>{ratio.toFixed(1)}:1 AA</span>
+                              </>
+                            ) : (
+                              <>
+                                <Warning size={12} weight="fill" aria-hidden="true" />
+                                <span>{ratio.toFixed(1)}:1 Low contrast</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
                 <fieldset style={card}>
                   <legend style={{ ...legend, color: 'var(--text-primary)', padding: '0 8px' }}>
                     <Palette size={16} aria-hidden="true" /> Chart series colors
@@ -792,8 +1053,6 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                         <label htmlFor={`pref-${key}`} style={{ fontSize: '14px', color: 'var(--text-primary)', flex: 1 }}>
                           {label}
                         </label>
-                        {/* Hex is editable too — colour pickers are awkward for
-                            matching an existing brand palette. */}
                         <input
                           aria-label={`${label} hex value`}
                           type="text"
@@ -826,7 +1085,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     Your accent color
                   </legend>
                   <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 0, marginBottom: 'var(--space-3)' }}>
-                    This color applies only to this browser.
+                    This color applies only to this browser when no instance accent override is set.
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                     {['#2563eb', '#3b82f6', '#8b5cf6', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'].map(c => (
@@ -856,6 +1115,12 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                   </div>
                 </fieldset>
               </div>
+              );
+            })()}
+
+            {/* ── Scheduled Reports ── */}
+            {activeTab === 'reports' && (
+              <ReportSchedulesTab apiUrl={apiUrl} token={token} monitors={monitors} onToast={onToast} />
             )}
 
             {/* ── Notifications ── */}

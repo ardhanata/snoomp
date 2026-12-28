@@ -20,6 +20,7 @@ from app.models.audit import AuditEntry
 from app.models.credential import Credential
 from app.models.hcp import HcpTenant
 from app.models.notification import Notification
+from app.models.report_schedule import ReportSchedule
 from app.models.setting import Setting
 from app.models.status_page import StatusPage
 from app.models.target import Target
@@ -42,6 +43,10 @@ _TRACKED = {
         "ssh_host_keys": "SSH host keys", "secret_json": ""}),
     Notification: ("Notification channel", {
         "name": "Name", "type": "Type", "is_default": "Default", "active": "Active", "config_json": ""}),
+    ReportSchedule: ("Report schedule", {
+        "name": "Name", "report_type": "Report type", "period": "Period", "frequency": "Frequency",
+        "day_of_week": "Day of week", "day_of_month": "Day of month", "hour_wib": "Hour (WIB)",
+        "recipients": "Recipients", "enabled": "Active"}),
     StatusPage: ("Status page", {
         "name": "Name", "slug": "Address", "description": "Description", "monitor_ids": "Monitors", "is_public": "Public",
         "logo_url": "Logo", "custom_css": "Custom CSS"}),

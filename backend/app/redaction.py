@@ -17,7 +17,7 @@ TARGET_SECRET_KEYS = frozenset({
 # Keep private_key out of this list: same-type SSH host changes are allowed to carry it.
 _SENT_TO_HOST = ("password", "community", "body")
 
-_DEFAULT_PORTS = {"http": 80, "https": 443, "ssh": 22, "snmp": 161}
+_DEFAULT_PORTS = {"http": 80, "https": 443, "ssh": 22, "snmp": 161, "winrm": 5986}
 _UNSET = object()
 
 
@@ -143,6 +143,16 @@ def reuses_secret_on_new_endpoint(
 
     if kind == "db" and cfg.get("connection_string") == REDACTED:
         if (cfg.get("query") or "SELECT 1").strip() != (old_cfg.get("query") or "SELECT 1").strip():
+            return True
+
+    if kind == "winrm" and cfg.get("password") == REDACTED:
+        if not old_cfg.get("ignore_tls") and bool(cfg.get("ignore_tls")):
+            return True
+        if old_cfg.get("use_ssl", True) and not bool(cfg.get("use_ssl", True)):
+            return True
+        old_auth = (old_cfg.get("auth_method") or "ntlm").strip().lower()
+        new_auth = (cfg.get("auth_method") or "ntlm").strip().lower()
+        if new_auth == "basic" and old_auth != "basic":
             return True
 
     return False

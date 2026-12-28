@@ -28,6 +28,8 @@ logger = logging.getLogger(__name__)
 #: Keys whose values are secrets.
 _SECRET_PATHS = {(section, key) for section, keys in vault.SETTING_SECRETS.items() for key in keys}
 
+THEME_PRESETS = ("default", "noc-dark", "slate", "emerald", "high-contrast")
+
 #: Shipped defaults. Also the schema — anything not listed here is rejected on
 #: write, so a typo in a client cannot silently create a dead setting.
 DEFAULTS: dict[str, Any] = {
@@ -68,6 +70,13 @@ DEFAULTS: dict[str, Any] = {
         "public_url": "",
     },
     "appearance": {
+        "theme_preset": "default",
+        "brand_name": "Snoomp",
+        "brand_logo": "",
+        "accent_color": "",
+        "up_color": "",
+        "down_color": "",
+        "warn_color": "",
         # Chart series colours, overridable per instance.
         "chart_1": "#8b5cf6",
         "chart_2": "#06b6d4",

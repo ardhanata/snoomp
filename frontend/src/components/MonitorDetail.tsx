@@ -51,7 +51,7 @@ export default function MonitorDetail({
   const [detailMenuOpen, setDetailMenuOpen] = useState(false);
   const detailMenuRef = useRef<HTMLDivElement>(null);
   const detailMenuBtnRef = useRef<HTMLButtonElement>(null);
-  const isHostMetricType = ['snmp', 'ssh', 'push'].includes(sm.type?.toLowerCase());
+  const isHostMetricType = ['snmp', 'ssh', 'winrm', 'push'].includes(sm.type?.toLowerCase());
   const isDatabaseType = ['db', 'mongodb', 'redis'].includes(sm.type?.toLowerCase());
   const isPushType = sm.type?.toLowerCase() === 'push';
   const canManagePushToken = isPushType && role !== 'viewer' && Boolean(token);

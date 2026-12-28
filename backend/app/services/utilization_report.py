@@ -169,7 +169,7 @@ def get_target_utilization_report(target_id: str, hours: int = 168, db: Session 
         SystemMetrics.target_id == target_id, SystemMetrics.checked_at >= window_start)
     newest = in_period.order_by(SystemMetrics.checked_at.desc()).first()
 
-    is_metric_target = target.type.lower() in ["ssh", "snmp", "push", "db", "mongodb", "redis"]
+    is_metric_target = target.type.lower() in ["ssh", "snmp", "winrm", "push", "db", "mongodb", "redis"]
 
     if newest is None:
         return {

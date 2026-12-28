@@ -30,7 +30,7 @@ _LOOKS_LIKE_ADDRESS = re.compile(r"^[\d./]+$")
 class CredentialIn(BaseModel):
     """An empty or hidden secret means: keep the stored one."""
     name: str = Field(min_length=1, max_length=100)
-    kind: Literal["ssh", "snmp"]
+    kind: Literal["ssh", "snmp", "winrm"]
     username: Optional[str] = Field(default=None, max_length=100)
     password: Optional[str] = Field(default=None, max_length=1000)
     private_key: Optional[str] = Field(default=None, max_length=20000)
@@ -164,13 +164,18 @@ def _apply(c: Credential, body: CredentialIn, stored: Dict[str, Any]) -> None:
             c.ssh_host_keys = body.ssh_host_keys
     else:
         c.ssh_host_keys = None
-    c.username = body.username if body.kind == "ssh" else None
+    c.username = body.username if body.kind in ("ssh", "winrm") else None
     c.secret_json = {k: v for k, v in secrets.items() if v}
-    if body.kind == "ssh" and not c.username:
+    if body.kind in ("ssh", "winrm") and not c.username:
         raise HTTPException(status_code=422, detail="Enter the username.")
     if not c.secret_json:
-        raise HTTPException(
-            status_code=422, detail="Enter a password or a private key." if body.kind == "ssh" else "Enter the community string.")
+        if body.kind == "ssh":
+            msg = "Enter a password or a private key."
+        elif body.kind == "winrm":
+            msg = "Enter the password."
+        else:
+            msg = "Enter the community string."
+        raise HTTPException(status_code=422, detail=msg)
 
 
 def _check_name(db: Session, name: str, own_id: Optional[str]) -> None:

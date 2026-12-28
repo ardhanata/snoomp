@@ -5,6 +5,7 @@ import '../styles/status.css';
 import { HistoryStrip, StripLegend } from './HistoryStrip';
 import type { History } from './HistoryStrip';
 import { SnoompLogo, SnoompLoader } from './SnoompLogo';
+import { applyAppearanceTokens, isSafeLogoUrl } from '../lib/theme';
 import { plural } from '../utils/plural';
 import { systemOf } from '../utils/tags';
 import { percent } from '../utils/percent';
@@ -22,24 +23,19 @@ const stateOf = (status: string): State => (
   status === 'up' || status === 'down' || status === 'maintenance' ? status : ['warning', 'degraded', 'critical'].includes(status) ? 'degraded' : 'unknown'
 );
 
-const safeLogoUrl = (url?: string | null): string | null => {
-  if (typeof url !== 'string') return null;
-  const trimmed = url.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? trimmed : null;
-  } catch {
-    return null;
-  }
-};
+interface Branding {
+  brand_name?: string;
+  brand_logo?: string;
+  accent_color?: string;
+  theme_preset?: string;
+}
 
 interface Service { id: string; name: string; tags?: string[]; group?: string | null; status: string }
 interface Outage { target_id: string; started_at: string; ended_at: string | null }
 interface Work { id: number; reason: string; target_ids: string[]; starts_at: string; ends_at: string }
 interface StatusData {
   page: { name: string; description?: string; logo_url?: string };
+  branding?: Branding;
   monitors: Service[];
   history: { start: string; days: Record<string, History & { uptime: number | null }>; outage_days: number; outages: Outage[]; maintenance: Work[] };
 }
@@ -167,7 +163,16 @@ const Outages = ({ outages, services, days }: { outages: Outage[]; services: Ser
 const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
   const { data, problem, updated } = usePublic<StatusData>(`public/${encodeURIComponent(slug)}`);
   const name = data?.page.name;
+  const branding = data?.branding;
   useEffect(() => { if (name) document.title = name; }, [name]);
+  useEffect(() => {
+    if (branding?.theme_preset || branding?.accent_color) {
+      applyAppearanceTokens({
+        theme_preset: branding.theme_preset,
+        accent_color: branding.accent_color,
+      });
+    }
+  }, [branding?.theme_preset, branding?.accent_color]);
   if (!data) return <Message problem={problem} />;
 
   const { page, history } = data;
@@ -196,12 +201,20 @@ const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
     groups.set(group, [...(groups.get(group) ?? []), s]);
   }
   const start = new Date(asUtc(history.start)).getTime();
-  const logoUrl = safeLogoUrl(page.logo_url);
+  const logoUrl = isSafeLogoUrl(page.logo_url) || isSafeLogoUrl(branding?.brand_logo);
+  const customBrandName = branding?.brand_name?.trim();
+  const hasCustomBrandName = Boolean(customBrandName && customBrandName.toLowerCase() !== 'snoomp');
 
   return (
     <Shell>
       <header className="status-head">
-        {logoUrl ? <img src={logoUrl} alt="" height="32" /> : <SnoompLogo width={96} />}
+        {logoUrl ? (
+          <img src={logoUrl} alt="" height="32" style={{ maxWidth: '160px', objectFit: 'contain' }} />
+        ) : hasCustomBrandName ? (
+          <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em' }}>{customBrandName}</span>
+        ) : (
+          <SnoompLogo width={96} />
+        )}
         <div><strong>{page.name}</strong>{page.description ? <span>{page.description}</span> : null}</div>
       </header>
 
@@ -247,13 +260,33 @@ const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
 
 /** /status without a name: the list of public pages, or the page itself if there is only one. */
 export const PublicStatusIndex: React.FC = () => {
-  const { data, problem } = usePublic<{ pages: { name: string; slug: string; description?: string; services: number; down: number; degraded: number }[] }>('public');
+  const { data, problem } = usePublic<{ pages: { name: string; slug: string; description?: string; services: number; down: number; degraded: number }[]; branding?: Branding }>('public');
   useEffect(() => { document.title = 'Status pages'; }, []);
+  const branding = data?.branding;
+  useEffect(() => {
+    if (branding?.theme_preset || branding?.accent_color) {
+      applyAppearanceTokens({
+        theme_preset: branding.theme_preset,
+        accent_color: branding.accent_color,
+      });
+    }
+  }, [branding?.theme_preset, branding?.accent_color]);
   if (!data) return <Message problem={problem} />;
   if (data.pages.length === 1) return <PublicStatusPage slug={data.pages[0].slug} />;
+  const indexLogoUrl = isSafeLogoUrl(branding?.brand_logo);
+  const indexBrandName = branding?.brand_name?.trim();
+  const hasCustomIndexBrand = Boolean(indexBrandName && indexBrandName.toLowerCase() !== 'snoomp');
   return (
     <Shell>
-      <header className="status-head"><SnoompLogo width={96} /></header>
+      <header className="status-head">
+        {indexLogoUrl ? (
+          <img src={indexLogoUrl} alt={indexBrandName || 'Status'} height="32" style={{ maxWidth: '160px', objectFit: 'contain' }} />
+        ) : hasCustomIndexBrand ? (
+          <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em' }}>{indexBrandName}</span>
+        ) : (
+          <SnoompLogo width={96} />
+        )}
+      </header>
       <h1 className="status-title">Status pages</h1>
       {data.pages.length ? (
         <ul className="status-index">

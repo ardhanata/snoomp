@@ -2752,3 +2752,426 @@ dialog::backdrop {
   box-shadow: 0 4px 12px var(--shadow);
 }
 .skip-link:focus { top: 12px; }
+
+/* Theme presets (dark default + light overrides) */
+[data-preset="noc-dark"] {
+  --bg:               #06080d;
+  --panel:            #0d111a;
+  --panel2:           #161d2b;
+  --border:           #253047;
+  --text:             #f1f5f9;
+  --muted:            #94a3b8;
+  --accent:           #0ea5e9;
+  --accent-text:      #38bdf8;
+  --accent-rgb:       14, 165, 233;
+  --accent-dim:       rgba(14, 165, 233, 0.12);
+  --btn-primary-text: #08101d;
+  --up:               #22c55e;
+  --up-rgb:           34, 197, 94;
+  --down:             #f87171;
+  --down-rgb:         248, 113, 113;
+  --warn:             #fbbf24;
+  --warn-rgb:         251, 191, 36;
+  --border-hover:     #334155;
+  --track:            #253047;
+  --strip-idle:       #161d2b;
+}
+
+[data-theme="light"][data-preset="noc-dark"] {
+  --bg:               #f1f5f9;
+  --panel:            #ffffff;
+  --panel2:           #e2e8f0;
+  --border:           #cbd5e1;
+  --text:             #0f172a;
+  --muted:            #475569;
+  --accent:           #0284c7;
+  --accent-text:      #0369a1;
+  --accent-rgb:       2, 132, 199;
+  --accent-dim:       rgba(2, 132, 199, 0.08);
+  --btn-primary-text: #08101d;
+  --up:               #15803d;
+  --up-rgb:           21, 128, 61;
+  --down:             #b91c1c;
+  --down-rgb:         185, 28, 28;
+  --warn:             #92400e;
+  --warn-rgb:         146, 64, 14;
+  --border-hover:     #94a3b8;
+  --track:            #cbd5e1;
+  --strip-idle:       #cbd5e1;
+}
+
+[data-preset="slate"] {
+  --bg:               #0f172a;
+  --panel:            #1e293b;
+  --panel2:           #273449;
+  --border:           #3b4a62;
+  --text:             #f1f5f9;
+  --muted:            #cbd5e1;
+  --accent:           #6366f1;
+  --accent-text:      #a5b4fc;
+  --accent-rgb:       99, 102, 241;
+  --accent-dim:       rgba(99, 102, 241, 0.14);
+  --btn-primary-text: #000000;
+  --up:               #34d399;
+  --up-rgb:           52, 211, 153;
+  --down:             #fca5a5;
+  --down-rgb:         252, 165, 165;
+  --warn:             #fcd34d;
+  --warn-rgb:         252, 211, 77;
+  --border-hover:     #4f627f;
+  --track:            #3b4a62;
+  --strip-idle:       #273449;
+}
+
+[data-theme="light"][data-preset="slate"] {
+  --bg:               #f8fafc;
+  --panel:            #ffffff;
+  --panel2:           #f1f5f9;
+  --border:           #cbd5e1;
+  --text:             #0f172a;
+  --muted:            #475569;
+  --accent:           #4f46e5;
+  --accent-text:      #4338ca;
+  --accent-rgb:       79, 70, 229;
+  --accent-dim:       rgba(79, 70, 229, 0.08);
+  --btn-primary-text: #ffffff;
+  --up:               #047857;
+  --up-rgb:           4, 120, 87;
+  --down:             #b91c1c;
+  --down-rgb:         185, 28, 28;
+  --warn:             #92400e;
+  --warn-rgb:         146, 64, 14;
+  --border-hover:     #94a3b8;
+  --track:            #cbd5e1;
+  --strip-idle:       #cbd5e1;
+}
+
+[data-preset="emerald"] {
+  --bg:               #06130f;
+  --panel:            #0d1f19;
+  --panel2:           #152e25;
+  --border:           #24483a;
+  --text:             #ecfdf5;
+  --muted:            #9cc2b3;
+  --accent:           #10b981;
+  --accent-text:      #34d399;
+  --accent-rgb:       16, 185, 129;
+  --accent-dim:       rgba(16, 185, 129, 0.12);
+  --btn-primary-text: #08101d;
+  --up:               #4ade80;
+  --up-rgb:           74, 222, 128;
+  --down:             #fca5a5;
+  --down-rgb:         252, 165, 165;
+  --warn:             #fcd34d;
+  --warn-rgb:         252, 211, 77;
+  --border-hover:     #336350;
+  --track:            #24483a;
+  --strip-idle:       #152e25;
+}
+
+[data-theme="light"][data-preset="emerald"] {
+  --bg:               #f2f8f5;
+  --panel:            #ffffff;
+  --panel2:           #e3f1ea;
+  --border:           #c2ddd0;
+  --text:             #062118;
+  --muted:            #385c4f;
+  --accent:           #059669;
+  --accent-text:      #047857;
+  --accent-rgb:       5, 150, 105;
+  --accent-dim:       rgba(5, 150, 105, 0.08);
+  --btn-primary-text: #08101d;
+  --up:               #15803d;
+  --up-rgb:           21, 128, 61;
+  --down:             #b91c1c;
+  --down-rgb:         185, 28, 28;
+  --warn:             #92400e;
+  --warn-rgb:         146, 64, 14;
+  --border-hover:     #92bba7;
+  --track:            #c2ddd0;
+  --strip-idle:       #c2ddd0;
+}
+
+[data-preset="high-contrast"] {
+  --bg:               #000000;
+  --panel:            #0a0a0a;
+  --panel2:           #171717;
+  --border:           #737373;
+  --text:             #ffffff;
+  --muted:            #d4d4d4;
+  --accent:           #60a5fa;
+  --accent-text:      #93c5fd;
+  --accent-rgb:       96, 165, 250;
+  --accent-dim:       rgba(96, 165, 250, 0.16);
+  --btn-primary-text: #08101d;
+  --up:               #4ade80;
+  --up-rgb:           74, 222, 128;
+  --down:             #f87171;
+  --down-rgb:         248, 113, 113;
+  --warn:             #fde047;
+  --warn-rgb:         253, 224, 71;
+  --border-hover:     #a3a3a3;
+  --track:            #525252;
+  --strip-idle:       #262626;
+}
+
+[data-theme="light"][data-preset="high-contrast"] {
+  --bg:               #ffffff;
+  --panel:            #ffffff;
+  --panel2:           #f5f5f5;
+  --border:           #525252;
+  --text:             #000000;
+  --muted:            #404040;
+  --accent:           #1d4ed8;
+  --accent-text:      #1e40af;
+  --accent-rgb:       29, 78, 216;
+  --accent-dim:       rgba(29, 78, 216, 0.10);
+  --btn-primary-text: #ffffff;
+  --up:               #14532d;
+  --up-rgb:           20, 83, 45;
+  --down:             #991b1b;
+  --down-rgb:         153, 27, 27;
+  --warn:             #713f12;
+  --warn-rgb:         113, 63, 18;
+  --border-hover:     #171717;
+  --track:            #a3a3a3;
+  --strip-idle:       #d4d4d4;
+}
+
+/* Theme preset picker, contrast badge, logo preview */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 12px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--t-fast), background-color var(--t-fast);
+}
+
+.preset-card:hover:not(:disabled) {
+  border-color: var(--border-hover);
+  background: var(--panel2);
+}
+
+.preset-card.is-selected,
+.preset-card[aria-checked="true"] {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.preset-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.preset-card:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.preset-swatches {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preset-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1px solid rgba(var(--overlay-rgb), 0.18);
+  flex-shrink: 0;
+}
+
+.contrast-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+}
+
+.contrast-badge.is-pass {
+  border-color: rgba(var(--up-rgb), 0.45);
+  background: rgba(var(--up-rgb), 0.12);
+  color: var(--up);
+}
+
+.contrast-badge.is-low {
+  border-color: rgba(var(--warn-rgb), 0.5);
+  background: rgba(var(--warn-rgb), 0.12);
+  color: var(--warn);
+}
+
+.brand-logo-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 120px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel2);
+}
+
+.brand-logo-preview img {
+  height: 28px;
+  max-width: 160px;
+  object-fit: contain;
+  display: block;
+}
+
+/* Windows Services table */
+.services-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.services-table th {
+  padding: 8px 12px 8px 0;
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.services-table td {
+  padding: 8px 12px 8px 0;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.services-table tr:last-child td {
+  border-bottom: none;
+}
+
+.service-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+}
+
+.service-status-badge.is-running {
+  color: var(--up);
+  background: rgba(var(--up-rgb), 0.12);
+  border-color: rgba(var(--up-rgb), 0.35);
+}
+
+.service-status-badge.is-stopped {
+  color: var(--down);
+  background: rgba(var(--down-rgb), 0.12);
+  border-color: rgba(var(--down-rgb), 0.35);
+}
+
+.service-status-badge.is-other {
+  color: var(--warn);
+  background: rgba(var(--warn-rgb), 0.12);
+  border-color: rgba(var(--warn-rgb), 0.35);
+}
+
+/* Scheduled reports */
+.schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.schedule-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.schedule-card:focus-within {
+  border-color: var(--border-hover);
+}
+
+.schedule-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.schedule-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.schedule-status.is-ok {
+  color: var(--up);
+}
+
+.schedule-status.is-error {
+  color: var(--down);
+}
+
+.schedule-status.is-idle {
+  color: var(--muted);
+}
+
+.schedule-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.schedule-toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}

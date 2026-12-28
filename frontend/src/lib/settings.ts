@@ -1,3 +1,5 @@
+import { applyAppearanceTokens } from './theme';
+
 // Instance-wide /api/settings client. localStorage caches for first paint only;
 // server responses always win.
 
@@ -40,6 +42,13 @@ export interface DefaultsSettings {
 }
 
 export interface AppearanceSettings {
+  theme_preset: string;
+  brand_name: string;
+  brand_logo: string;
+  accent_color: string;
+  up_color: string;
+  down_color: string;
+  warn_color: string;
   chart_1: string;
   chart_2: string;
   chart_3: string;
@@ -68,7 +77,19 @@ export const DEFAULT_SETTINGS: InstanceSettings = {
     check_interval: 60, retries: 0, request_timeout: 10,
     monitor_type: 'http', environment_tag: '', retention_days: 90, public_url: '',
   },
-  appearance: { chart_1: '#8b5cf6', chart_2: '#06b6d4', chart_3: '#ec4899', tag_colors: {} },
+  appearance: {
+    theme_preset: 'default',
+    brand_name: 'Snoomp',
+    brand_logo: '',
+    accent_color: '',
+    up_color: '',
+    down_color: '',
+    warn_color: '',
+    chart_1: '#8b5cf6',
+    chart_2: '#06b6d4',
+    chart_3: '#ec4899',
+    tag_colors: {},
+  },
 };
 
 const CACHE_KEY = 'snoomp_settings_cache_v1';
@@ -155,8 +176,8 @@ export async function testDiscord(apiUrl: string, token: string | null): Promise
   return request(apiUrl, token, '/discord/test', { method: 'POST' });
 }
 
-/** Push chart colours into the CSS custom properties the charts read. */
-export function applyAppearance(appearance: AppearanceSettings) {
+/** Push chart colours and appearance theme tokens into CSS custom properties. */
+export function applyAppearance(appearance: AppearanceSettings, currentTheme?: string) {
   if (!appearance) return;
   const root = document.documentElement;
   if (appearance.chart_1) {
@@ -171,6 +192,7 @@ export function applyAppearance(appearance: AppearanceSettings) {
     root.style.setProperty('--chart-3', appearance.chart_3);
     root.style.setProperty('--c3', appearance.chart_3);
   }
+  applyAppearanceTokens(appearance, currentTheme);
 }
 
 /** Failed checks in a row before an alert, as people type it. The server stores one less, as `retries`. */

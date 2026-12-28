@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { ArrowCircleUp, List, Moon, Sliders, Sun, X } from '@phosphor-icons/react';
+import { isSafeLogoUrl } from '../lib/theme';
 import { SnoompLogo } from './SnoompLogo';
 import type { Ref } from 'react';
 
@@ -18,10 +19,12 @@ interface Props {
   hasUpdate: boolean;
   onShowUpdate: () => void;
   onSignOut: () => void;
+  brandName?: string;
+  brandLogo?: string;
 }
 
 /** The menu at the top of every page. */
-export default function TopBar({ view, hasMonitor, onOpen, drawer, theme, onTheme, role, hasUpdate, onShowUpdate, onSignOut }: Props) {
+export default function TopBar({ view, hasMonitor, onOpen, drawer, theme, onTheme, role, hasUpdate, onShowUpdate, onSignOut, brandName, brandLogo }: Props) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
@@ -61,15 +64,41 @@ export default function TopBar({ view, hasMonitor, onOpen, drawer, theme, onThem
         </button>
       )}
 
-      <a
-        href="#"
-        className="navbar-logo"
-        aria-label="Snoomp Dashboard Home"
-        onClick={(e) => { e.preventDefault(); onOpen('dashboard'); }}
-      >
-        <SnoompLogo variant="ui" width={128} className="is-ui" />
-        <SnoompLogo width={44} className="is-mark" />
-      </a>
+      {(() => {
+        const cleanName = (brandName || '').trim() || 'Snoomp';
+        const safeLogo = isSafeLogoUrl(brandLogo);
+        const hasCustomName = cleanName.toLowerCase() !== 'snoomp';
+        return (
+          <a
+            href="#"
+            className="navbar-logo"
+            aria-label={`${cleanName} Dashboard Home`}
+            onClick={(e) => { e.preventDefault(); onOpen('dashboard'); }}
+          >
+            {safeLogo || hasCustomName ? (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                {safeLogo ? (
+                  <img
+                    src={safeLogo}
+                    alt={cleanName}
+                    style={{ height: '26px', maxWidth: '140px', objectFit: 'contain', display: 'block' }}
+                  />
+                ) : null}
+                {hasCustomName || !safeLogo ? (
+                  <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '160px' }}>
+                    {cleanName}
+                  </span>
+                ) : null}
+              </span>
+            ) : (
+              <>
+                <SnoompLogo variant="ui" width={128} className="is-ui" />
+                <SnoompLogo width={44} className="is-mark" />
+              </>
+            )}
+          </a>
+        );
+      })()}
 
       <div className="navbar-spacer" />
 
