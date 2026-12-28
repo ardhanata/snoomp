@@ -7,7 +7,9 @@
     "test:visual": "node scripts/blood-verify.mjs",
     "test:visual:chrome": "playwright test -c playwright.visual.config.ts",
     "test:blood": "node scripts/blood-verify.mjs",
-    "lint": "cd ../frontend && ../ui-tests/node_modules/.bin/eslint -c ../ui-tests/eslint.config.js src"
+    "eslint": "cd ../frontend && node ../ui-tests/node_modules/eslint/bin/eslint.js -c ../ui-tests/eslint.config.js --suppressions-location ../ui-tests/eslint-suppressions.json src",
+    "lint": "node css-scale.js && npm run eslint",
+    "lint:prune": "npm run eslint -- --prune-suppressions"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

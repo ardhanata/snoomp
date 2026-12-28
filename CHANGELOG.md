@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The project rules are checked by tests and lint, not by prose.** `backend/tests/test_project_rules.py` checks the role on each endpoint, the fields that hold secrets, the change log for bulk updates, the migrations, the purge of growing tables, the periodic jobs, and that `CHANGELOG.md` is updated for code changes. Unused agent audit files (`anti-slop/`, `skills-lock.json`) were removed. `npm run lint` checks sizes, colours, dates, dialogs, chart animation, the clean-up of timers and direct requests. Problems that were already there are counted in `ui-tests/eslint-suppressions.json`, and the count can only go down.
+
+### Fixed
+- **Two periodic jobs** no longer run several times in a row after a pause of the scheduler.
+- **README:** the version, the chart library, the data folders and the missing section "Encryption of credentials".
+
 ## [1.8.0] - 2026-12-28
 
 ### Added

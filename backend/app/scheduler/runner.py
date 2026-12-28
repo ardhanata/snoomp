@@ -121,6 +121,7 @@ def start_scheduler() -> BackgroundScheduler:
                 id=f"check_{target.id}",
                 replace_existing=True,
                 max_instances=1,
+                coalesce=True,
                 next_run_time=initial_run_time,
                 misfire_grace_time=30,
             )
@@ -263,6 +264,7 @@ def add_target_job(scheduler: BackgroundScheduler, target: Target) -> None:
         replace_existing=True,
         max_instances=1,
         misfire_grace_time=30,
+        coalesce=True,
     )
     logger.info(f"Dynamically scheduled/updated job for target {target.name} ({target.id})")
 
