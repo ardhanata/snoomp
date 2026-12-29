@@ -548,6 +548,18 @@ def test_status_page_public_output_hides_internal_fields_and_uses_aliases(env):
     assert "real-target-id" not in json.dumps(data)
 
 
+def test_editing_a_status_page_keeps_its_logo_and_css(env):
+    """The page editor sends neither, and each save deleted them."""
+    env.db.add(StatusPage(id="p", name="Public", slug="public-status", logo_url="/logo.png", custom_css="body{}", monitor_ids=[]))
+    env.db.commit()
+    shown = {"name": "Renamed", "slug": "public-status", "description": "", "monitor_ids": [], "is_public": True}
+    saved = env.put("/api/status-pages/p", json=shown, headers=_auth_header(env.db, "editor"))
+    assert (saved.status_code, saved.json()["name"]) == (200, "Renamed")
+    assert (saved.json()["logo_url"], saved.json()["custom_css"]) == ("/logo.png", "body{}")
+    cleared = env.put("/api/status-pages/p", json={**shown, "logo_url": None}, headers=_auth_header(env.db, "editor"))
+    assert (cleared.json()["logo_url"], cleared.json()["custom_css"]) == (None, "body{}")
+
+
 def test_email_tls_context_enforces_certificate_and_hostname_verification():
     ctx = email_service._tls_context()
     assert ctx.verify_mode == ssl.CERT_REQUIRED

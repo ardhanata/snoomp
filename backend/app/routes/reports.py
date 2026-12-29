@@ -260,7 +260,7 @@ async def hcp_cluster_report_pdf(hcp_id: str, db: Session = Depends(get_db)):
                     timeout_sec=8.0,
                 )
             else:
-                single_data = await query_hcp_tenant_mapi(
+                cluster_data = await query_hcp_tenant_mapi(
                     host=hcp.host,
                     port=hcp.port,
                     tenant_name=hcp.tenant_name,
@@ -269,17 +269,6 @@ async def hcp_cluster_report_pdf(hcp_id: str, db: Session = Depends(get_db)):
                     ignore_tls=hcp.ignore_tls,
                     timeout_sec=8.0,
                 )
-                t_info = single_data.get("tenant", {})
-                cluster_data = {
-                    "status": single_data.get("status", "ok"),
-                    "cluster": {
-                        "storage_used_formatted": t_info.get("storage_used_formatted", "0 B"),
-                        "object_count": t_info.get("object_count", 0),
-                    },
-                    "tenants_summary": {"total_count": 1, "healthy_count": 1, "warning_count": 0, "critical_count": 0},
-                    "tenants": [t_info],
-                    "namespaces": single_data.get("namespaces", []),
-                }
         except Exception as e:
             logger.warning("Report of HCP cluster %r failed: %s", hcp.name or hcp.host, describe_error(e))
             known = isinstance(e, (PermissionError, LookupError))

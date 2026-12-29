@@ -90,7 +90,7 @@ def _build_hcp_cluster_pdf(hcp: HcpTenant, brand: Dict[str, Any]) -> tuple[bytes
                 )
             )
         else:
-            single_data = asyncio.run(
+            cluster_data = asyncio.run(
                 query_hcp_tenant_mapi(
                     host=hcp.host,
                     port=hcp.port,
@@ -101,17 +101,6 @@ def _build_hcp_cluster_pdf(hcp: HcpTenant, brand: Dict[str, Any]) -> tuple[bytes
                     timeout_sec=8.0,
                 )
             )
-            t_info = single_data.get("tenant", {})
-            cluster_data = {
-                "status": single_data.get("status", "ok"),
-                "cluster": {
-                    "storage_used_formatted": t_info.get("storage_used_formatted", "0 B"),
-                    "object_count": t_info.get("object_count", 0),
-                },
-                "tenants_summary": {"total_count": 1, "healthy_count": 1, "warning_count": 0, "critical_count": 0},
-                "tenants": [t_info],
-                "namespaces": single_data.get("namespaces", []),
-            }
 
     hcp_meta = SimpleNamespace(name=hcp.name, host=hcp.host, port=hcp.port, site=hcp.site)
     pdf = build_hcp_cluster_report(hcp_meta, cluster_data, brand=brand)

@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **HTTP monitors with an IPv6 address** work.
 - **"Active Error"** goes away when the monitor recovers, without a reload of the page.
 - **Slow websites** ("degraded") are in the count of warnings.
+- **Edit monitor:** a monitor keeps its shared credential when the list of credentials does not load. Before, saving any change removed it and the checks failed.
+- **Edit status page:** saving a page keeps its logo and custom CSS. Before, it deleted them.
+- **Edit notification channel:** saving a channel that is off does not turn it on.
+- **HCP cluster report:** a scheduled report for an endpoint with one tenant shows its storage. Before, it showed 0 B and 0 tenants.
+- **HCP buckets:** when HCP does not answer for one bucket, it keeps its last quota state. Before, it counted as empty, which sent a false recovery for a full bucket.
 - **Import:** a monitor that an import turns off no longer keeps an open problem.
 - **"Live" in the top bar** shows "Offline" when the live connection is closed.
 - **Windows Services:** the column "Startup type" shows the value from the server instead of "n/a".

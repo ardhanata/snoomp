@@ -247,7 +247,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           type,
           config,
           is_default: isDefault,
-          active: true,
+          active: notification?.active ?? true,
           apply_existing: applyExisting,
         }),
       });
