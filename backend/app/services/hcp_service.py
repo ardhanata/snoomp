@@ -275,6 +275,12 @@ async def query_hcp_tenant_mapi(
                     prop_task = _get_bounded(client, f"{ns_url}?verbose=true", headers)
                     stat_task = _get_bounded(client, f"{ns_url}/statistics", headers)
                     prop_r, stat_r = await asyncio.gather(prop_task, stat_task, return_exceptions=True)
+                    # Without an answer the figures are unknown. Zero would end the alarm of a full bucket.
+                    for reply in (prop_r, stat_r):
+                        if isinstance(reply, BaseException):
+                            raise reply
+                        if reply.status_code >= 500 or reply.status_code == 429:
+                            raise ValueError(f"HCP sent error {reply.status_code}")
 
                     raw_props = prop_r.json() if isinstance(prop_r, httpx.Response) and prop_r.is_success else {}
                     raw_stats = stat_r.json() if isinstance(stat_r, httpx.Response) and stat_r.is_success else {}
@@ -328,7 +334,7 @@ async def query_hcp_tenant_mapi(
                         "used_percent": 0.0,
                         "object_count": 0,
                         "status": "warning",
-                        "error": str(e),
+                        "error": str(e) or type(e).__name__,
                     }
 
         ns_tasks = [fetch_namespace_data(name) for name in ns_names]

@@ -24,6 +24,20 @@ MAX_SSH_OUTPUT_BYTES = 256 * 1024
 MAX_SSH_STDERR_BYTES = 4 * 1024
 MAX_DISKS = 64
 
+#: `df` ends with an error when one mount is not readable, although it prints the others.
+LINUX_COMMAND = (
+    "(uptime -p 2>/dev/null || uptime) && free -m && (df -h -P || true) && cat /proc/stat && cat /proc/loadavg && nproc"
+)
+
+WINDOWS_COMMAND = 'powershell -NoProfile -Command "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $os=Get-CimInstance Win32_OperatingSystem; Write-Output CPU_PCT=$cpu; Write-Output MEM_TOTAL=$([math]::Round($os.TotalVisibleMemorySize/1024,1)); Write-Output MEM_FREE=$([math]::Round($os.FreePhysicalMemory/1024,1)); Get-CimInstance Win32_LogicalDisk | ForEach-Object { if ($_.DriveType -eq 3 -and $_.Size -gt 0 -and $_.FreeSpace -ne $null) { $u=[math]::Round(($_.Size - $_.FreeSpace)/$_.Size * 100,1); $s=[math]::Round($_.Size/1GB,1); Write-Output DISK=$($_.DeviceID)~$($_.VolumeName)~$s~$u } }"'
+
+#: Read-only images are always 100% full, and the page does not list the system mounts.
+_IMAGE_FILESYSTEMS = ("/dev/loop", "/dev/sr", "composefs")
+_SYSTEM_MOUNTS = ("/dev/", "/sys/", "/run/", "/snap/", "/var/lib/snapd/")
+
+#: How long the last CPU counters stay, at least. A slow monitor needs them for longer than its interval.
+CPU_SAMPLE_SECONDS = 180
+
 _BARE_KEY_PREFIXES = ("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-")
 
 
@@ -161,7 +175,7 @@ def calculate_proc_stat_cpu_percent(
     target_key: str,
     curr_total: int,
     curr_idle: int,
-    ttl: int = 180,
+    ttl: int = CPU_SAMPLE_SECONDS,
     redis_conn=None
 ) -> float | None:
     """
@@ -227,6 +241,10 @@ def calculate_proc_stat_cpu_percent(
 
     return None
 
+def _can_fill_up(filesystem: str, mount: str) -> bool:
+    return not filesystem.startswith(_IMAGE_FILESYSTEMS) and not f"{mount}/".startswith(_SYSTEM_MOUNTS)
+
+
 def _parse_df_size_to_gb(size_str: str) -> float:
     """Converts df human-readable size string (e.g. '95G', '3.2G', '5.0M', '150K', '0') to float GB."""
     if not size_str or size_str == "-":
@@ -256,19 +274,21 @@ def parse_uptime_str(line: str) -> str:
     raw = match.group(1).strip() if match else line.strip()
     return re.sub(r'\b(\d{1,2}):(\d{2})\b', r'\1 hours', raw)
 
-def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=None) -> dict:
-    """Parses output of: (uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"""
+def parse_metrics_output(
+    output: str, target_id: str | None = None, redis_conn=None, sample_ttl: int = CPU_SAMPLE_SECONDS,
+) -> dict:
+    """Parses output of LINUX_COMMAND."""
     output = output[:MAX_SSH_OUTPUT_BYTES]
     metrics = {
         "uptime": "unknown",
         "cpu_percent": 0.0,
         "load_1min": 0.0,
         "load_percent": 0.0,
-        "mem_percent": 0.0,
-        "disk_percent": 0.0,
+        "mem_percent": None,
+        "disk_percent": None,
         "cpu_cores": 1,
-        "ram_total_gb": 0.0,
-        "disk_total_gb": 0.0,
+        "ram_total_gb": None,
+        "disk_total_gb": None,
         "disks": []
     }
 
@@ -314,7 +334,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     # -P gives POSIX single-line rows.
     parsed_disks = []
     total_disk_gb = 0.0
-    total_used_gb = 0.0
+    fullest = None
 
     for line in lines:
         parts = line.split()
@@ -323,10 +343,14 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
             mount_point = parts[5]
             filesystem = parts[0]
 
-            if not pct_str.isdigit() or len(parsed_disks) >= MAX_DISKS:
+            if not pct_str.isdigit():
                 continue
 
             used_pct = float(pct_str)
+            if _can_fill_up(filesystem, mount_point):
+                fullest = max(fullest or 0.0, min(100.0, used_pct))
+            if len(parsed_disks) >= MAX_DISKS:
+                continue
             size_str = parts[1]
             used_str = parts[2] if len(parts) >= 3 else ""
 
@@ -346,11 +370,10 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
             })
 
             total_disk_gb += size_gb
-            total_used_gb += used_gb
 
     if parsed_disks:
         metrics["disks"] = parsed_disks
-        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else 0.0
+        metrics["disk_percent"] = fullest
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
     try:
@@ -389,7 +412,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     delta_cpu = None
     if stat_sample and target_id:
         curr_total, curr_idle = stat_sample
-        delta_cpu = calculate_proc_stat_cpu_percent(target_id, curr_total, curr_idle, redis_conn=redis_conn)
+        delta_cpu = calculate_proc_stat_cpu_percent(target_id, curr_total, curr_idle, ttl=sample_ttl, redis_conn=redis_conn)
 
     if delta_cpu is not None:
         metrics["cpu_percent"] = delta_cpu
@@ -405,17 +428,17 @@ def parse_windows_metrics_output(output: str) -> dict:
     metrics = {
         "uptime": "Windows Server Host",
         "cpu_percent": 0.0,
-        "mem_percent": 0.0,
-        "disk_percent": 0.0,
+        "mem_percent": None,
+        "disk_percent": None,
         "cpu_cores": 1,
-        "ram_total_gb": 0.0,
-        "disk_total_gb": 0.0,
+        "ram_total_gb": None,
+        "disk_total_gb": None,
         "disks": []
     }
     
     parsed_disks = []
     total_disk_gb = 0.0
-    total_used_gb = 0.0
+    fullest = None
 
     for line in output.splitlines():
         line = line.strip()
@@ -434,7 +457,7 @@ def parse_windows_metrics_output(output: str) -> dict:
         elif line.startswith("MEM_FREE="):
             try:
                 free_mb = float(line.split("=")[1])
-                total_mb = metrics["ram_total_gb"] * 1024
+                total_mb = (metrics["ram_total_gb"] or 0) * 1024
                 if total_mb > 0:
                     metrics["mem_percent"] = max(0.0, min(100.0, round(((total_mb - free_mb) / total_mb) * 100, 2)))
             except Exception:
@@ -460,13 +483,13 @@ def parse_windows_metrics_output(output: str) -> dict:
                         "use_pct": used_pct
                     })
                     total_disk_gb += size_gb
-                    total_used_gb += used_gb
+                    fullest = max(fullest or 0.0, used_pct)
             except Exception:
                 pass
 
     if parsed_disks:
         metrics["disks"] = parsed_disks
-        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else 0.0
+        metrics["disk_percent"] = fullest
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
     return metrics
@@ -514,12 +537,10 @@ async def _check_ssh(
     redis_conn: Any = None,
     host_key: Optional[str] = None,
     require_host_key: bool = False,
+    sample_ttl: int = CPU_SAMPLE_SECONDS,
 ) -> CheckerResult:
     """Async check using asyncssh supporting both Linux and Windows SSH hosts."""
     start = time.monotonic()
-    command = "(uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"
-    win_command = 'powershell -NoProfile -Command "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $os=Get-CimInstance Win32_OperatingSystem; Write-Output CPU_PCT=$cpu; Write-Output MEM_TOTAL=$([math]::Round($os.TotalVisibleMemorySize/1024,1)); Write-Output MEM_FREE=$([math]::Round($os.FreePhysicalMemory/1024,1)); Get-CimInstance Win32_LogicalDisk | ForEach-Object { if ($_.Size -gt 0) { $u=[math]::Round(($_.Size - $_.FreeSpace)/$_.Size * 100,1); $s=[math]::Round($_.Size/1GB,1); Write-Output DISK=$($_.DeviceID)~$($_.VolumeName)~$s~$u } }"'
-
     client_keys = []
     if private_key:
         try:
@@ -568,7 +589,7 @@ async def _check_ssh(
                 connect_ms = round((t_conn_end - t_conn_start) * 1000, 1)
 
                 t_exec_start = time.monotonic()
-                result = await _run_bounded(conn, command, timeout=timeout)
+                result = await _run_bounded(conn, LINUX_COMMAND, timeout=timeout)
                 t_exec_end = time.monotonic()
                 exec_ms = round((t_exec_end - t_exec_start) * 1000, 1)
                 elapsed = (t_exec_end - start) * 1000
@@ -581,7 +602,8 @@ async def _check_ssh(
                 }
 
                 if result.exit_status == 0:
-                    metrics = parse_metrics_output(result.stdout, target_id=target_id or host, redis_conn=redis_conn)
+                    metrics = parse_metrics_output(
+                        result.stdout, target_id=target_id or host, redis_conn=redis_conn, sample_ttl=sample_ttl)
                     metrics["timing"] = timing
                     status, err = evaluate_resource_status(metrics["cpu_percent"], metrics["mem_percent"], metrics["disk_percent"])
                     return CheckerResult(
@@ -592,7 +614,7 @@ async def _check_ssh(
                     )
                 else:
                     t_win_start = time.monotonic()
-                    win_result = await _run_bounded(conn, win_command, timeout=timeout)
+                    win_result = await _run_bounded(conn, WINDOWS_COMMAND, timeout=timeout)
                     t_win_end = time.monotonic()
                     win_exec_ms = round((t_win_end - t_win_start) * 1000, 1)
                     elapsed = (t_win_end - start) * 1000

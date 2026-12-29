@@ -220,6 +220,35 @@ def test_deliver_scheduled_report_builds_real_pdf(report_type, period):
         db.close()
 
 
+@pytest.mark.parametrize("failure", [None, RuntimeError("refused")])
+def test_a_report_sent_by_hand_does_not_replace_the_scheduled_one(monkeypatch, failure):
+    """A test in the morning made the scheduled report skip that day, and a monthly one the whole month."""
+    client, db, session = _make_app_and_session(role="admin")
+    try:
+        s = ReportSchedule(id="s", name="Fleet", report_type="fleet", period="24h", frequency="daily", hour_wib=7,
+                           recipients=["ops@example.com"], enabled=True)
+        db.add(s)
+        db.commit()
+        sent = []
+
+        def send(**mail):
+            sent.append(mail)
+            if failure:
+                raise failure
+
+        monkeypatch.setattr(report_schedules, "send_email_with_attachment", send)
+        monkeypatch.setattr("app.routes.report_schedules.SessionLocal", session)
+        answer = client.post("/api/report-schedules/s/send-now")
+        assert (answer.status_code, len(sent)) == (502 if failure else 200, 1)
+        db.refresh(s)
+        assert (s.last_run_at, s.last_status, s.last_error) == (None, None, None)
+        now = datetime.datetime.utcnow()
+        s.hour_wib = (now + datetime.timedelta(hours=7)).hour
+        assert report_schedules.is_due(s, now)
+    finally:
+        db.close()
+
+
 def test_deliver_scheduled_report_records_sanitized_error():
     _, db, _ = _make_app_and_session(role="admin")
     try:

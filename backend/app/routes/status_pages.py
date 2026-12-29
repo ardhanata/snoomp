@@ -100,8 +100,9 @@ def update_status_page(page_id: str, payload: StatusPageUpdate, db: Session = De
     page.description = payload.description
     page.monitor_ids = payload.monitor_ids
     page.is_public = payload.is_public
-    page.logo_url = payload.logo_url
-    page.custom_css = payload.custom_css
+    # The page editor does not send these, so it must not clear them.
+    for field in {"logo_url", "custom_css"} & payload.model_fields_set:
+        setattr(page, field, getattr(payload, field))
     page.updated_at = datetime.datetime.utcnow()
 
     db.commit()

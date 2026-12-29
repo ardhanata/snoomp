@@ -18,6 +18,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The project rules are checked by tests and lint, not by prose.** `backend/tests/test_project_rules.py` checks the role on each endpoint, the fields that hold secrets, the change log for bulk updates, the migrations, the purge of growing tables, the periodic jobs, and that `CHANGELOG.md` is updated for code changes. Unused agent audit files (`anti-slop/`, `skills-lock.json`) were removed. `npm run lint` checks sizes, colours, dates, dialogs, chart animation, the clean-up of timers and direct requests. Problems that were already there are counted in `ui-tests/eslint-suppressions.json`, and the count can only go down.
 
 ### Fixed
+- **Two alerts for one problem:** a scheduled check and "Check now" that ended together both opened an incident and sent an alert.
+- **A check that stops with an error** is recorded as a warning with the reason. Before, the monitor kept its last status and stayed green.
+- **New, changed and resumed monitors** are checked at once. Before, the first check came after one whole interval, up to a day, and the monitor showed "down" until then.
+- **After a stop of the worker,** old checks that still waited are dropped. Before, all of them ran first and delayed the current ones.
+- **Email alerts** arrive when the user name is an email address, when there is more than one recipient, when the password has characters such as `@`, `/` or `#`, and on port 465.
+- **The log** no longer says that an alert was delivered when the channel refused it.
+- **SSH monitors** stay up when the account may not read one of the mounts. Before, the server showed as down.
+- **CPU of SSH monitors** with an interval of more than three minutes is the real CPU use. Before, it was the load average.
+- **Windows servers that refuse ping** no longer get a warning for latency: the time of the whole PowerShell run counted as response time.
+- **Ping monitors** show the round-trip time also when Snoomp uses the `ping` command. Before, they showed the time of the whole command, about two seconds.
+- **Windows services with `$` in the name,** such as `MSSQL$PROD`, can be monitored.
+- **Windows drives** that do not report their free space no longer count as full.
+- **SNMP and SSH monitors** show "No data" for a CPU, memory or disk figure that the server does not send, for example without `disk /` in `snmpd.conf`. Before, they showed 0% used.
+- **SSH monitors** compare the fullest disk with the limits, as Windows monitors do. Before, they used the total of all disks, so a full `/` did not show beside a large empty disk. Snaps, CDs and other read-only images do not count. A server with one almost full disk can start to alert after the update.
+- **Redis and MongoDB monitors** show a warning when the server answers but the account may not read its statistics. Before, they showed "down".
+- **Scheduled reports:** a report that you send by hand is a test, and the scheduled one still goes out. Before, it skipped that day, and a monthly report skipped the month. "Sent" in the list is the last scheduled report.
+- **HTTP monitors with an IPv6 address** work.
+- **"Active Error"** goes away when the monitor recovers, without a reload of the page.
+- **Slow websites** ("degraded") are in the count of warnings.
+- **Edit monitor:** a monitor keeps its shared credential when the list of credentials does not load. Before, saving any change removed it and the checks failed.
+- **Edit status page:** saving a page keeps its logo and custom CSS. Before, it deleted them.
+- **Edit notification channel:** saving a channel that is off does not turn it on.
+- **HCP cluster report:** a scheduled report for an endpoint with one tenant shows its storage. Before, it showed 0 B and 0 tenants.
+- **HCP buckets:** when HCP does not answer for one bucket, it keeps its last quota state. Before, it counted as empty, which sent a false recovery for a full bucket.
+- **Import:** a monitor that an import turns off no longer keeps an open problem.
 - **"Live" in the top bar** shows "Offline" when the live connection is closed.
 - **Windows Services:** the column "Startup type" shows the value from the server instead of "n/a".
 - **Two periodic jobs** no longer run several times in a row after a pause of the scheduler.

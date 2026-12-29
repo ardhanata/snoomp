@@ -388,6 +388,15 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any], brand: Opti
     now = datetime.datetime.utcnow() + datetime.timedelta(hours=7)  # Jakarta
     timestamp_str = now.strftime("%d %b %Y, %H:%M:%S")
 
+    if "tenants" not in cluster_data and cluster_data.get("tenant"):
+        # An endpoint with one tenant: its figures are those of the whole report.
+        tenant = cluster_data["tenant"]
+        state = (tenant.get("status") or "ok").lower()
+        cluster_data = {
+            **cluster_data, "cluster": tenant, "tenants": [tenant],
+            "tenants_summary": {f"{name}_count": int(state == key) for name, key in (
+                ("healthy", "ok"), ("warning", "warning"), ("critical", "critical"))},
+        }
     cluster = cluster_data.get("cluster", {})
     tenants = cluster_data.get("tenants", [])
     namespaces = cluster_data.get("namespaces", [])

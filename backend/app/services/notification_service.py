@@ -8,6 +8,7 @@ import datetime
 import json
 import re
 from typing import Dict, Any, Optional, List, Union
+from urllib.parse import quote
 import httpx
 import apprise
 
@@ -71,9 +72,12 @@ def build_apprise_uri(notif_type: str, cfg: Dict[str, Any]) -> Optional[str]:
         secure = True if cfg.get("smtpSecure") is None else bool(cfg.get("smtpSecure"))
         proto = "mailtos" if secure else "mailto"
         if host and to_addr:
-            auth = f"{user}:{pwd}@" if user else ""
-            from_q = f"&from={from_addr}" if from_addr else ""
-            return f"{proto}://{auth}{host}:{port}?to={to_addr}{from_q}"
+            # The user is often an email address: its @ would end the sign-in part of the URI.
+            auth = f"{quote(user, safe='')}:{quote(pwd, safe='')}@" if user else ""
+            # Port 465 is encrypted from the first byte; the default of Apprise waits there for a greeting.
+            mode = "&mode=ssl" if secure and str(port).strip() == "465" else ""
+            from_q = f"&from={quote(from_addr, safe='@')}" if from_addr else ""
+            return f"{proto}://{auth}{host}:{port}?to={quote(to_addr, safe='@')}{from_q}{mode}"
 
     elif t == "teams":
         url = cfg.get("teamsWebhookURL", "").strip()

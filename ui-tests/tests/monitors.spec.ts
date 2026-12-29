@@ -31,6 +31,28 @@ test('add, edit, pause and delete a monitor', async ({ page }) => {
   await expect(page.locator('.sidebar-list').getByText('UI added')).toHaveCount(0);
 });
 
+test('an edit keeps the shared credential when the list does not load', async ({ page, admin }) => {
+  const shared = await ok(await admin.post('/api/credentials', { data: {
+    name: 'UI shared', kind: 'ssh', username: 'ui', password: 'Ui-shared-1', allowed_hosts: ['192.0.2.3'] } }));
+  const monitor = await ok(await admin.post('/api/targets', { data: {
+    name: 'UI credential', type: 'ssh', host: '192.0.2.3', check_interval: 3600, enabled: false, tags: [], config_json: {},
+    credential_id: shared.id } }));
+  try {
+    await page.route('**/api/credentials', route => route.fulfill({ status: 429, json: { detail: 'Try again.' } }));
+    await open(page, `/?monitor=${monitor.id}`, '.monitor-detail-header');
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('button', { name: 'Edit monitor' }).click();
+    await page.locator('#monitor-name').fill('UI credential 2');
+    await page.getByRole('button', { name: 'Save Monitor' }).click();
+    await expect(page.locator('.monitor-detail-header')).toContainText('UI credential 2');
+    const saved = (await ok(await admin.get('/api/targets'))).find((m: any) => m.id === monitor.id);
+    expect(saved.credential_id).toBe(shared.id);
+  } finally {
+    await ok(await admin.delete(`/api/targets/${monitor.id}`));
+    await ok(await admin.delete(`/api/credentials/${shared.id}`));
+  }
+});
+
 test('change several monitors in one step', async ({ page, admin }) => {
   await open(page, '/?q=UI+', '.fleet-timeline');
   await page.getByRole('button', { name: 'Select', exact: true }).click();
@@ -51,8 +73,11 @@ test('a new check shows without a reload', async ({ page, admin }) => {
   await expect(page.locator('.monitor-detail-header')).toContainText('Up');
   await push(admin, id, 99);
   await expect(page.locator('.monitor-detail-header')).toContainText('Critical');
+  await expect(page.locator('.error-alert')).toContainText('CPU 99.0%');
   await push(admin, id, 30);
   await expect(page.locator('.monitor-detail-header')).toContainText('Up');
+  // The error goes away with the problem.
+  await expect(page.locator('.error-alert')).toHaveCount(0);
 });
 
 test('the reports of a monitor', async ({ page, admin }) => {

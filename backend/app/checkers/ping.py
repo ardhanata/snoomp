@@ -36,7 +36,7 @@ def _ping_subprocess(host: str, count: int = 3, timeout_sec: int = 2) -> Checker
                     
             return CheckerResult(
                 status="up",
-                response_time_ms=round(elapsed, 2),
+                response_time_ms=round(avg_rtt, 2),
                 details={"avg_rtt": round(avg_rtt, 2), "method": "subprocess"}
             )
         else:

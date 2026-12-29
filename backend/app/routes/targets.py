@@ -258,6 +258,13 @@ def update_target(
         if not submitted_token or submitted_token == REDACTED:
             new_cfg["push_token"] = existing_token or secrets.token_urlsafe(32)
 
+    # A new name or tag needs no new check; a tag can change on every monitor at once.
+    check_now = (
+        not target.enabled
+        or (target.type, target.host, target.port, target.path, target.check_interval, target.credential_id)
+        != (target_in.type, target_in.host, target_in.port, target_in.path, target_in.check_interval, credential_id)
+        or target.config_json != new_cfg
+    )
     target.name = target_in.name
     target.type = target_in.type
     target.host = target_in.host
@@ -277,7 +284,7 @@ def update_target(
     
     if hasattr(request.app.state, "scheduler"):
         if target.enabled:
-            add_target_job(request.app.state.scheduler, target)
+            add_target_job(request.app.state.scheduler, target, delay=0 if check_now else None)
         else:
             remove_target_job(request.app.state.scheduler, target.id)
             

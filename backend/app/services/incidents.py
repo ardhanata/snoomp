@@ -72,6 +72,9 @@ def record_transition(db: Session, target: Target, status: str, retries: int) ->
     incident: a monitor that is still down afterwards is a new problem from that moment.
     """
     now = datetime.datetime.utcnow()
+    # One check of a monitor at a time from here to the commit. Two that end together would both find no
+    # open incident and send the alert twice. key_share: both already hold that lock from their heartbeat.
+    db.query(Target.id).filter(Target.id == target.id).with_for_update(key_share=True).first()
     # The checks before a problem are at most this old: as many as `retries`, once a day at the slowest.
     windows = maintenance.windows(db, now - datetime.timedelta(days=30), now, target.id)
     if status != "up" and maintenance.covers(windows, target.id, now):

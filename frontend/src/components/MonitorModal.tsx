@@ -128,7 +128,8 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   const [snmpCommunity, setSnmpCommunity] = useState('public');
   /** Shared credential in place of the own fields. '' is none. */
   const [credentialId, setCredentialId] = useState('');
-  const [credentials, setCredentials] = useState<SharedCredential[]>([]);
+  /** null until the server sent them. */
+  const [credentials, setCredentials] = useState<SharedCredential[] | null>(null);
   const [dnsType, setDnsType] = useState('A');
   const [dnsServer, setDnsServer] = useState('');
   const [dbConnStr, setDbConnStr] = useState('');
@@ -380,7 +381,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
     if (isOpen) {
       fetch(`${(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}/api/credentials`, { headers: { Authorization: `Bearer ${token}` } })
-        .then(res => (res.ok ? res.json() : [])).then(setCredentials).catch(() => setCredentials([]));
+        .then(res => (res.ok ? res.json() : null)).then(setCredentials).catch(() => setCredentials(null));
       loadNotifications().then((notifs) => {
         if (editingMonitor) {
           const cfg = editingMonitor.config_json || {};
@@ -611,7 +612,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
       enabled,
       tags: normalizeTags(tagsStr),
       config_json,
-      credential_id: shared?.id ?? null
+      credential_id: sentCredentialId
     };
     const controller = new AbortController();
     const timeoutTimer = setTimeout(() => controller.abort(), 20000);
@@ -645,8 +646,10 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
   };
 
   /** What the form does not show, such as headers set through the API: an edit must not delete it. */
-  const usable = credentials.filter(c => c.kind === type);
+  const usable = (credentials ?? []).filter(c => c.kind === type);
   const shared = csvMonitors.length ? undefined : usable.find(c => c.id === credentialId);
+  // Without the list, the field is not sent and the server keeps the credential of the monitor.
+  const sentCredentialId = credentials ? shared?.id ?? null : undefined;
 
   const keptConfig = () => {
     if (!editingMonitor || editingMonitor.type !== type) return {};
@@ -748,7 +751,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
         enabled,
         tags: sharedTags,
         config_json: base_config_json,
-        credential_id: shared?.id ?? null
+        credential_id: sentCredentialId
       };
       onSave(payload);
     }

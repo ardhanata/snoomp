@@ -73,3 +73,21 @@ def test_executive_uses_period_outages_mttr(monkeypatch):
     text = re.sub(r"\s+", " ", " ".join(t.decode() if isinstance(t, bytes) else t for t in drawn))
     assert "12 min" in text and "999 min" not in text
     assert "Snoomp Enterprise" not in text
+
+
+def test_cluster_report_of_an_endpoint_with_one_tenant(monkeypatch):
+    """Its stored figures have a tenant and no cluster, and the report said 0 B and 0 tenants."""
+    shown = {}
+
+    class Gauge(hcp_pdf.CapacityHeroGauge):
+        def __init__(self, **values):
+            shown.update(values)
+            super().__init__(**values)
+
+    monkeypatch.setattr(hcp_pdf, "CapacityHeroGauge", Gauge)
+    tenant = {"name": "alpha", "status": "warning", "storage_used_bytes": 7, "storage_used_formatted": "7 TB",
+              "hard_quota_formatted": "8 TB", "used_percent": 88.0, "object_count": 5}
+    hcp = types.SimpleNamespace(name="hcp", host="hcp", port=9090, site=None)
+    data = {"status": "warning", "tenant": tenant, "namespaces": [{"name": "b", "tenant_name": "alpha"}]}
+    assert _is_pdf(hcp_pdf.build_hcp_cluster_report(hcp, data))
+    assert (shown["used_str"], shown["hard_str"], shown["used_pct"], shown["tenant_count"]) == ("7 TB", "8 TB", 88.0, 1)

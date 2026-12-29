@@ -53,3 +53,28 @@ def test_tenant_report(monkeypatch, quota):
     for ns in data["namespaces"][:1]:   # metrics cached before the share was added
         del ns["tenant_used_percent"]
     assert build_hcp_tenant_report(object(), "ben", data).startswith(b"%PDF")
+
+
+@pytest.mark.parametrize("broken", ["limited", "limited/statistics"])
+@pytest.mark.parametrize("failure", [503, httpx.ReadTimeout("")])
+def test_a_bucket_without_an_answer_is_not_empty(monkeypatch, broken, failure):
+    """It counted as 0 bytes used, which ended the alarm of a full bucket with a false recovery."""
+    def answer(request):
+        path = request.url.path
+        if path.endswith(f"/namespaces/{broken}"):
+            if isinstance(failure, Exception):
+                raise failure
+            return httpx.Response(failure)
+        if path.endswith("/namespaces"):
+            return httpx.Response(200, json={"name": ["limited"]})
+        return httpx.Response(200, json={"hardQuota": "2 TB", "storageCapacityUsed": 2 * TB})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(hcp_service.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(answer)))
+    bucket, = asyncio.run(hcp_service.query_hcp_tenant_mapi("hcp", 9090, "ben", "u", "p"))["namespaces"]
+    assert bucket["error"]
+
+    from app.services.hcp_sync import _quota_states
+    before = {"ben / limited": {"status": "critical", "was_critical": True, "detail": ""}}
+    states = _quota_states({"tenant": {"name": "ben"}, "namespaces": [bucket]}, before)
+    assert states["ben / limited"]["status"] == "critical"

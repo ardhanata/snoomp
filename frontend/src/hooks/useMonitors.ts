@@ -104,7 +104,8 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
             ...m,
             status: last.status ?? m.status,
             response_time_ms: last.response_time_ms ?? m.response_time_ms,
-            error: last.error ?? m.error,
+            // Null after a recovery, which must remove the old error.
+            error: 'error' in last ? last.error : m.error,
             metrics: last.metrics ?? m.metrics,
             recent_heartbeats: [
               ...checks.filter(c => c.status).map(c => ({ status: c.status })).reverse(),
