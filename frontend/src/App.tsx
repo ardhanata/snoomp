@@ -448,7 +448,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
   return (
     <div className="app-root" style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
-      <TopBar view={view} hasMonitor={Boolean(selectedMonitor)} onOpen={openView} theme={theme} onTheme={setTheme} role={role}
+      <TopBar view={view} hasMonitor={Boolean(selectedMonitor)} live={data.live} onOpen={openView} theme={theme} onTheme={setTheme} role={role}
         drawer={fullWidth ? undefined : { isOpen: drawerOpen, onToggle: () => setDrawerOpen(open => !open), buttonRef: drawerToggleRef }}
         hasUpdate={version.hasUpdate} onShowUpdate={() => setShowUpdate(true)} onSignOut={signOut}
         brandName={instanceSettings.appearance.brand_name} brandLogo={instanceSettings.appearance.brand_logo} />

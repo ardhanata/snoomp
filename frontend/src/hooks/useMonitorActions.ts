@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { confirmAction } from '../components/ConfirmDialog';
 import { API_URL, authHeaders, jsonHeaders, reportRefusal } from '../lib/session';
 import type { Session } from '../lib/session';
@@ -30,6 +30,9 @@ export function useMonitorActions(session: Session, { monitors, setMonitors, ref
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedMonitorIds, setSelectedMonitorIds] = useState<string[]>([]);
 
+  /** Monitors with a pause or resume that the server did not answer yet. */
+  const toggling = useRef(new Set<string>());
+
   const put = (m: any) => fetch(targetUrl(m.id), { method: 'PUT', headers: jsonHeaders(token), body: JSON.stringify(m) });
 
   const onPagesText = (ids: string[]) => {
@@ -49,12 +52,27 @@ export function useMonitorActions(session: Session, { monitors, setMonitors, ref
     return false;
   };
 
+  // The page changes before the server answers, so a failed request must undo it.
   const toggle = async (m: any) => {
+    // A second click before the answer would send the opposite request, and the two can arrive in any order.
+    if (toggling.current.has(m.id)) return;
+    toggling.current.add(m.id);
+    const { name, type, host, port, path, check_interval, enabled, tags, config_json } = m;
+    const show = (value: boolean) => setMonitors(list => list.map(x => x.id === m.id ? { ...x, enabled: value } : x));
+    show(!enabled);
     try {
-      const { name, type, host, port, path, check_interval, enabled, tags, config_json } = m;
       const res = await put({ id: m.id, name, type, host, port, path, check_interval, enabled: !enabled, tags, config_json });
-      if (res.ok) { refresh(); refreshStats(); } else await reportRefusal(res, 'The monitor is not saved.', session);
-    } catch { toast('The monitor is not saved.', 'error'); }
+      if (res.ok) { refresh(); refreshStats(); return; }
+      show(enabled);
+      await reportRefusal(res, 'The monitor is not saved.', session);
+    } catch {
+      show(enabled);
+      toast('The monitor is not saved.', 'error');
+      // The server can have the change although its answer did not arrive.
+      refresh();
+    } finally {
+      toggling.current.delete(m.id);
+    }
   };
 
   const checkNow = async (id: string) => {

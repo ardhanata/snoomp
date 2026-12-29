@@ -824,17 +824,25 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 <div className="form-group">
                   <label htmlFor="monitor-type">Monitor Type *</label>
                   <select id="monitor-type" value={type} onChange={(e) => handleTypeChange(e.target.value)}>
-                    <option value="http">HTTP / HTTPS</option>
-                    <option value="ping">ICMP Ping</option>
-                    <option value="tcp">TCP Port</option>
-                    <option value="dns">DNS Query</option>
-                    <option value="snmp">SNMP Metrics</option>
-                    <option value="ssh">SSH System Metrics</option>
-                    <option value="winrm">Windows Server (WinRM / WMI)</option>
-                    <option value="db">PostgreSQL Database</option>
-                    <option value="mongodb">MongoDB Database</option>
-                    <option value="redis">Redis Cache Server</option>
-                    <option value="push">Push Heartbeat (Passive)</option>
+                    <optgroup label="Web and network">
+                      <option value="http">HTTP / HTTPS</option>
+                      <option value="ping">ICMP Ping</option>
+                      <option value="tcp">TCP Port</option>
+                      <option value="dns">DNS Query</option>
+                    </optgroup>
+                    <optgroup label="Server and device">
+                      <option value="snmp">SNMP Metrics</option>
+                      <option value="ssh">SSH System Metrics</option>
+                      <option value="winrm">Windows Server (WinRM / WMI)</option>
+                    </optgroup>
+                    <optgroup label="Database">
+                      <option value="db">PostgreSQL Database</option>
+                      <option value="mongodb">MongoDB Database</option>
+                      <option value="redis">Redis Cache Server</option>
+                    </optgroup>
+                    <optgroup label="Push">
+                      <option value="push">Push Heartbeat (Passive)</option>
+                    </optgroup>
                   </select>
                 </div>
               </div>

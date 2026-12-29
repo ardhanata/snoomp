@@ -8,12 +8,16 @@ export type Checks = Map<string, any[]>;
 const FLUSH_MS = 2000;
 /** The list shows 30 checks of a monitor, so older ones cannot be seen. */
 const MAX_QUEUED = 30;
+/** A first connection that takes longer than this is reported as not open. */
+const CONNECT_GRACE_MS = 10_000;
 
 /** All monitors and the statistics, kept up to date by the live connection. */
 export function useMonitors({ token, signOut, toast }: Session, onFirstList: (list: any[]) => void) {
   const [monitors, setMonitors] = useState<any[]>([]);
   const [stats, setStats] = useState<any>({ total_targets: 0, status_summary: { up: 0, down: 0, warning: 0, critical: 0 } });
   const [loading, setLoading] = useState(true);
+  /** Null during the first connection, so that the page does not show "Offline" for a moment. */
+  const [live, setLive] = useState<boolean | null>(null);
   const listed = useRef(false);
   /** The page of a monitor also wants its new checks. */
   const onChecks = useRef<((checks: Checks) => void) | null>(null);
@@ -60,6 +64,8 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
     refreshStats();
 
     let mounted = true;
+    setLive(null);
+    const graceTimer = setTimeout(() => setLive(open => open ?? false), CONNECT_GRACE_MS);
     let socket: WebSocket | null = null;
     let ticketAbort: AbortController | null = null;
     let retryDelay = 1000;
@@ -132,6 +138,7 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
 
     const scheduleReconnect = () => {
       if (!mounted) return;
+      setLive(false);
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
         retryDelay = Math.min(retryDelay * 2, 30_000);
@@ -180,6 +187,7 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
       ws.onopen = () => {
         if (!mounted) return;
         retryDelay = 1000;
+        setLive(true);
         // Keep the connection active so reverse proxies do not drop idle sockets.
         clearInterval(pingTimer);
         pingTimer = setInterval(() => { if (ws.readyState === WebSocket.OPEN) ws.send('ping'); }, 30_000);
@@ -209,10 +217,11 @@ export function useMonitors({ token, signOut, toast }: Session, onFirstList: (li
       clearTimeout(retryTimer);
       clearTimeout(flushTimer);
       clearTimeout(statsTimer);
+      clearTimeout(graceTimer);
       clearInterval(pingTimer);
       socket?.close();
     };
   }, [token]); // eslint-disable-line
 
-  return { monitors, setMonitors, stats, loading, refresh, refreshStats, onChecks };
+  return { monitors, setMonitors, stats, loading, live, refresh, refreshStats, onChecks };
 }

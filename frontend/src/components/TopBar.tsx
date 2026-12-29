@@ -10,6 +10,8 @@ export type View = 'dashboard' | 'status-pages' | 'executive' | 'incidents' | 'h
 interface Props {
   view: View;
   hasMonitor: boolean;
+  /** State of the live connection. Null while the first connection opens. */
+  live: boolean | null;
   onOpen: (view: View) => void;
   /** Undefined on a page without the list of monitors. */
   drawer?: { isOpen: boolean; onToggle: () => void; buttonRef: Ref<HTMLButtonElement> };
@@ -23,8 +25,10 @@ interface Props {
   brandLogo?: string;
 }
 
+const OFFLINE_HELP = 'The data can be out of date. Snoomp tries to connect again.';
+
 /** The menu at the top of every page. */
-export default function TopBar({ view, hasMonitor, onOpen, drawer, theme, onTheme, role, hasUpdate, onShowUpdate, onSignOut, brandName, brandLogo }: Props) {
+export default function TopBar({ view, hasMonitor, live, onOpen, drawer, theme, onTheme, role, hasUpdate, onShowUpdate, onSignOut, brandName, brandLogo }: Props) {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
@@ -147,9 +151,19 @@ export default function TopBar({ view, hasMonitor, onOpen, drawer, theme, onThem
 
       <div className="navbar-actions">
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 500, color: 'var(--muted)', marginLeft: '4px', marginRight: '4px' }}>
-          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--up)' }} aria-hidden="true" />
-          <span>Live</span>
+        {/* Always present: a screen reader announces only changes inside an existing status region. */}
+        <div
+          role="status"
+          title={live === false ? OFFLINE_HELP : undefined}
+          style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 500, color: live === false ? 'var(--warn)' : 'var(--muted)', marginLeft: '4px', marginRight: '4px' }}
+        >
+          {live !== null && (
+            <>
+              <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: live ? 'var(--up)' : 'var(--warn)' }} aria-hidden="true" />
+              <span>{live ? 'Live' : 'Offline'}</span>
+              {!live && <span className="sr-only">. {OFFLINE_HELP}</span>}
+            </>
+          )}
         </div>
 
         <button

@@ -8,7 +8,7 @@ import { copyToClipboard } from '../utils/clipboard';
 import { plural } from '../utils/plural';
 import { maintenanceNow } from '../utils/maintenance';
 import { ChartSkeleton } from './ChartSkeleton';
-import { formatDateTime } from '../utils/time';
+import { asUtc, formatDateTime } from '../utils/time';
 import { normalizeTags } from '../utils/tags';
 import { API_URL, authHeaders } from '../lib/session';
 import { monitorShareUrl } from '../utils/monitor';
@@ -21,6 +21,8 @@ import type { DatabaseTab } from './DatabaseDetails';
 
 const MonitorIncidents = lazy(() => import('./IncidentsPage').then(m => ({ default: m.MonitorIncidents })));
 const LatencyChart = lazy(() => import('./MetricsCharts').then(m => ({ default: m.LatencyChart })));
+
+const checkedAt = (hb: any): number => Date.parse(asUtc(hb?.checked_at ?? ''));
 
 interface Props {
   monitor: any;
@@ -58,6 +60,34 @@ export default function MonitorDetail({
   const [pushToken, setPushToken] = useState('');
   const [pushTokenError, setPushTokenError] = useState('');
   const [pushTokenBusy, setPushTokenBusy] = useState(false);
+  // Server time of the latest check at the click; the browser clock can differ.
+  const awaitedAfter = useRef<number | null>(null);
+  const giveUpTimer = useRef<number>();
+  const [pulse, setPulse] = useState<any>(null);
+
+  const checkNow = () => {
+    awaitedAfter.current = Math.max(0, ...heartbeats.map(checkedAt).filter(Number.isFinite));
+    window.clearTimeout(giveUpTimer.current);
+    giveUpTimer.current = window.setTimeout(() => { awaitedAfter.current = null; }, 180_000);
+    actions.checkNow(sm.id);
+  };
+
+  useEffect(() => () => window.clearTimeout(giveUpTimer.current), []);
+
+  useEffect(() => {
+    const after = awaitedAfter.current;
+    const newest = heartbeats[heartbeats.length - 1];
+    if (after === null || !(checkedAt(newest) > after)) return;
+    awaitedAfter.current = null;
+    window.clearTimeout(giveUpTimer.current);
+    setPulse(newest);
+  }, [heartbeats]);
+
+  useEffect(() => {
+    if (!pulse) return;
+    const timer = window.setTimeout(() => setPulse(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [pulse]);
 
   useEffect(() => {
     if (!canManagePushToken) {
@@ -129,6 +159,7 @@ export default function MonitorDetail({
 
   return (
     <div className="anim-fade-in">
+      <span className="sr-only" role="status">{pulse ? `New check result: ${pulse.status}.` : ''}</span>
 
       <div className="monitor-detail-header">
         <div>
@@ -140,6 +171,7 @@ export default function MonitorDetail({
               const statusLabel = statusKey === 'up' ? 'Up' : statusKey === 'down' ? 'Down' : statusKey === 'warn' ? 'Warn' : statusKey === 'critical' ? 'Critical' : statusKey === 'maintenance' ? 'Maintenance' : 'Off';
               return (
                 <div
+                  className={pulse ? 'status-badge result-pulse' : 'status-badge'}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -218,7 +250,7 @@ export default function MonitorDetail({
                   height: '36px',
                   minHeight: '36px'
                 }}
-                onClick={() => actions.checkNow(sm.id)}
+                onClick={checkNow}
                 title="Trigger immediate check"
               >
                 <Icon icon={ArrowsClockwise} size={16} />
@@ -384,7 +416,7 @@ export default function MonitorDetail({
               {heartbeats.map((hb: any, i: number) => (
                 <div
                   key={hb.id || i}
-                  className={`hb-block ${hb.status}`}
+                  className={`hb-block ${hb.status}${pulse && hb === pulse ? ' result-pulse' : ''}`}
                   style={{ flex: 1, borderRadius: '2px', minWidth: 0 }}
                   title={`${formatDateTime(hb.checked_at)} - Status: ${(hb.status || '').toUpperCase()} - Latency: ${new Intl.NumberFormat(navigator.language).format(hb.response_time_ms || 0)} ms${hb.error ? ' - ' + hb.error : ''}`}
                 />

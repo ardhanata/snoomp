@@ -225,13 +225,13 @@ export default function MonitorSidebar({
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                 System or application group
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              <div className="sidebar-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                 <button
                   type="button"
                   className={`filter-chip ${!selectedGroupTag ? 'active' : ''}`}
                   onClick={() => setSelectedGroupTag(null)}
                   aria-pressed={!selectedGroupTag}
-                  style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedGroupTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+                  style={{ fontSize: '12px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedGroupTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
                 >
                   All systems
                 </button>
@@ -252,13 +252,13 @@ export default function MonitorSidebar({
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                 Environment
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              <div className="sidebar-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                 <button
                   type="button"
                   className={`filter-chip ${!selectedEnvTag ? 'active' : ''}`}
                   onClick={() => setSelectedEnvTag(null)}
                   aria-pressed={!selectedEnvTag}
-                  style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedEnvTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+                  style={{ fontSize: '12px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedEnvTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
                 >
                   All environments
                 </button>
@@ -279,13 +279,13 @@ export default function MonitorSidebar({
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                 Site
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              <div className="sidebar-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                 <button
                   type="button"
                   className={`filter-chip ${!selectedSiteTag ? 'active' : ''}`}
                   onClick={() => setSelectedSiteTag(null)}
                   aria-pressed={!selectedSiteTag}
-                  style={{ fontSize: '12px', height: '24px', minHeight: '24px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedSiteTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+                  style={{ fontSize: '12px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedSiteTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
                 >
                   All sites
                 </button>

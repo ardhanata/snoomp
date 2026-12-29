@@ -141,8 +141,6 @@ export const TagChip: React.FC<TagChipProps> = ({
     alignItems: 'center',
     gap: '4px',
     padding: '0 8px',
-    height: '24px',
-    minHeight: '24px',
     fontSize: '12px',
     fontWeight: 500,
     lineHeight: '22px',
