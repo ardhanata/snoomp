@@ -42,7 +42,8 @@ Run the script again when you add a service to the monitor, or after an update o
 ## 4. Add the monitor
 
 In Snoomp, add a monitor of the type **Windows Server (WinRM / WMI)**. Enter the account, and the same service names in
-**Windows Services to monitor**. Snoomp accepts no service name with `$`, such as a named SQL Server instance.
+**Windows Services to monitor**. A named SQL Server instance has a `$` in its service name: write it in single
+quotes in step 3, such as `-Services 'W32Time,MSSQL$PROD'`, or PowerShell reads `$PROD` as a variable.
 
 ## Undo
 

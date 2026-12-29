@@ -243,3 +243,51 @@ def test_import_schedules_the_monitors(client, admin_headers):
     finally:
         del app.state.scheduler
         scheduler.shutdown(wait=False)
+
+
+def test_import_that_turns_a_monitor_off_ends_its_problem(client, admin_headers):
+    """The problem stayed open for ever, because nothing checks the monitor any more."""
+    from app.models.incident import Incident
+
+    db = TestingSessionLocal()
+    db.add(Target(id="turned-off", name="web", type="ping", host="h", config_json={}))
+    db.add(Incident(target_id="turned-off", from_status="up", to_status="down"))
+    db.commit()
+    body = json.dumps({"data": {"targets": [
+        {"id": "turned-off", "name": "web", "type": "ping", "host": "h", "enabled": False, "config_json": {}}]}}).encode()
+    res = client.post("/api/backup/import?mode=merge", headers=admin_headers,
+                      files={"file": ("b.json", io.BytesIO(body), "application/json")})
+    assert res.status_code == 200, res.text
+    assert db.query(Incident.resolved_at).filter_by(target_id="turned-off").scalar() is not None
+    db.close()
+
+
+def test_only_a_change_that_matters_starts_a_check(client, admin_headers):
+    """A renamed tag is saved on every monitor at once, which must not start all checks together."""
+    from datetime import datetime, timedelta, timezone
+
+    from apscheduler.schedulers.background import BackgroundScheduler
+
+    scheduler = BackgroundScheduler()
+    scheduler.start(paused=True)
+    app.state.scheduler = scheduler
+    monitor = {"name": "db", "type": "http", "host": "db.example", "check_interval": 3600, "enabled": True, "tags": [],
+               "config_json": {"headers": {"Authorization": "Bearer x"}}}
+    try:
+        monitor = client.post("/api/targets", json=monitor, headers=admin_headers).json()
+
+        def starts_now(**change):
+            monitor.update(change)
+            res = client.put(f"/api/targets/{monitor['id']}", json=monitor, headers=admin_headers)
+            assert res.status_code == 200, res.text
+            job = scheduler.get_job(f"check_{monitor['id']}")
+            return bool(job) and job.next_run_time - datetime.now(timezone.utc) < timedelta(seconds=10)
+
+        assert not starts_now(tags=["Production"])
+        assert not starts_now(name="database")
+        assert starts_now(check_interval=60)
+        assert not starts_now(enabled=False)
+        assert starts_now(enabled=True)
+    finally:
+        del app.state.scheduler
+        scheduler.shutdown(wait=False)

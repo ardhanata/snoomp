@@ -24,6 +24,14 @@ MAX_SSH_OUTPUT_BYTES = 256 * 1024
 MAX_SSH_STDERR_BYTES = 4 * 1024
 MAX_DISKS = 64
 
+#: `df` ends with an error when one mount is not readable, although it prints the others.
+LINUX_COMMAND = (
+    "(uptime -p 2>/dev/null || uptime) && free -m && (df -h -P || true) && cat /proc/stat && cat /proc/loadavg && nproc"
+)
+
+#: How long the last CPU counters stay, at least. A slow monitor needs them for longer than its interval.
+CPU_SAMPLE_SECONDS = 180
+
 _BARE_KEY_PREFIXES = ("ssh-ed25519 ", "ssh-rsa ", "ecdsa-sha2-", "sk-ssh-", "sk-ecdsa-")
 
 
@@ -161,7 +169,7 @@ def calculate_proc_stat_cpu_percent(
     target_key: str,
     curr_total: int,
     curr_idle: int,
-    ttl: int = 180,
+    ttl: int = CPU_SAMPLE_SECONDS,
     redis_conn=None
 ) -> float | None:
     """
@@ -256,8 +264,10 @@ def parse_uptime_str(line: str) -> str:
     raw = match.group(1).strip() if match else line.strip()
     return re.sub(r'\b(\d{1,2}):(\d{2})\b', r'\1 hours', raw)
 
-def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=None) -> dict:
-    """Parses output of: (uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"""
+def parse_metrics_output(
+    output: str, target_id: str | None = None, redis_conn=None, sample_ttl: int = CPU_SAMPLE_SECONDS,
+) -> dict:
+    """Parses output of LINUX_COMMAND."""
     output = output[:MAX_SSH_OUTPUT_BYTES]
     metrics = {
         "uptime": "unknown",
@@ -389,7 +399,7 @@ def parse_metrics_output(output: str, target_id: str | None = None, redis_conn=N
     delta_cpu = None
     if stat_sample and target_id:
         curr_total, curr_idle = stat_sample
-        delta_cpu = calculate_proc_stat_cpu_percent(target_id, curr_total, curr_idle, redis_conn=redis_conn)
+        delta_cpu = calculate_proc_stat_cpu_percent(target_id, curr_total, curr_idle, ttl=sample_ttl, redis_conn=redis_conn)
 
     if delta_cpu is not None:
         metrics["cpu_percent"] = delta_cpu
@@ -514,10 +524,10 @@ async def _check_ssh(
     redis_conn: Any = None,
     host_key: Optional[str] = None,
     require_host_key: bool = False,
+    sample_ttl: int = CPU_SAMPLE_SECONDS,
 ) -> CheckerResult:
     """Async check using asyncssh supporting both Linux and Windows SSH hosts."""
     start = time.monotonic()
-    command = "(uptime -p 2>/dev/null || uptime) && free -m && df -h -P && cat /proc/stat && cat /proc/loadavg && nproc"
     win_command = 'powershell -NoProfile -Command "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $os=Get-CimInstance Win32_OperatingSystem; Write-Output CPU_PCT=$cpu; Write-Output MEM_TOTAL=$([math]::Round($os.TotalVisibleMemorySize/1024,1)); Write-Output MEM_FREE=$([math]::Round($os.FreePhysicalMemory/1024,1)); Get-CimInstance Win32_LogicalDisk | ForEach-Object { if ($_.Size -gt 0) { $u=[math]::Round(($_.Size - $_.FreeSpace)/$_.Size * 100,1); $s=[math]::Round($_.Size/1GB,1); Write-Output DISK=$($_.DeviceID)~$($_.VolumeName)~$s~$u } }"'
 
     client_keys = []
@@ -568,7 +578,7 @@ async def _check_ssh(
                 connect_ms = round((t_conn_end - t_conn_start) * 1000, 1)
 
                 t_exec_start = time.monotonic()
-                result = await _run_bounded(conn, command, timeout=timeout)
+                result = await _run_bounded(conn, LINUX_COMMAND, timeout=timeout)
                 t_exec_end = time.monotonic()
                 exec_ms = round((t_exec_end - t_exec_start) * 1000, 1)
                 elapsed = (t_exec_end - start) * 1000
@@ -581,7 +591,8 @@ async def _check_ssh(
                 }
 
                 if result.exit_status == 0:
-                    metrics = parse_metrics_output(result.stdout, target_id=target_id or host, redis_conn=redis_conn)
+                    metrics = parse_metrics_output(
+                        result.stdout, target_id=target_id or host, redis_conn=redis_conn, sample_ttl=sample_ttl)
                     metrics["timing"] = timing
                     status, err = evaluate_resource_status(metrics["cpu_percent"], metrics["mem_percent"], metrics["disk_percent"])
                     return CheckerResult(

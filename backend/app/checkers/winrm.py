@@ -11,7 +11,9 @@ from app.checkers.validation import clamp_int
 from app.redaction import _scrub_error_text, describe_error
 
 VALID_AUTH_METHODS = frozenset({"ntlm", "negotiate", "basic"})
-SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._ -]{1,128}$")
+# `$` is in the name of each named SQL Server instance. The script puts names in single quotes, where
+# PowerShell reads it as plain text; a quote of any kind must stay out.
+SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._ $-]{1,128}$")
 MAX_SERVICES = 25
 MAX_OUTPUT_BYTES = 131072
 WINRM_CONNECT_TIMEOUT_MAX = 4
@@ -234,7 +236,9 @@ def _parse_metrics_payload(raw_stdout: str, requested_services: list[str]) -> di
         if size_bytes is None or size_bytes <= 0:
             continue
         free_bytes = _to_float(item.get("free_space"))
-        free_bytes = max(0.0, min(size_bytes, free_bytes)) if free_bytes is not None else 0.0
+        if free_bytes is None:
+            continue  # unknown is not full
+        free_bytes = max(0.0, min(size_bytes, free_bytes))
         used_bytes = size_bytes - free_bytes
         device_id = str(item.get("device_id") or "").strip()
         volume_name = str(item.get("volume_name") or "").strip()

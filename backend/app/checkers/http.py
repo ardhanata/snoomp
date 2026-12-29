@@ -217,6 +217,8 @@ async def check_http(
     timeout = clamp_int(timeout, 10, 1, 30)
     clean_path = path if path.startswith("/") else f"/{path}"
     safe_path = clean_path.split("?", 1)[0].split("#", 1)[0]
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"  # an IPv6 address
     url = f"{scheme_l}://{host}{port_str}{clean_path}"
     accepted_status_codes = accepted_status_codes or [200, 201, 202, 301, 302]
 

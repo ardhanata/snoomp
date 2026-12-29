@@ -1,3 +1,4 @@
+import datetime
 import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -10,14 +11,19 @@ from app.services.push import grace_seconds
 logger = logging.getLogger(__name__)
 
 
-def _make_job(target_id: str) -> None:
+#: A queued check that waited longer than this, or longer than its interval, is not worth running.
+_QUEUE_LIMIT = 120
+
+
+def _make_job(target_id: str, check_interval: int = 60) -> None:
     """
     Queue a check on the Celery worker.
     Broker dispatch errors are logged as faults instead of falling back in-process.
     """
     try:
         from worker.tasks import run_check_task
-        run_check_task.delay(target_id)
+        # Otherwise a worker that was stopped first runs every check it missed.
+        run_check_task.apply_async(args=[target_id], expires=max(check_interval or 60, _QUEUE_LIMIT))
     except Exception:
         logger.exception("Could not queue check for target %s — is the Celery broker reachable?", target_id)
 
@@ -108,7 +114,6 @@ def start_scheduler() -> BackgroundScheduler:
         
         for i, target in enumerate(targets):
             # Offset initial checks to prevent thundering herd
-            import datetime
             initial_run_time = datetime.datetime.now() + datetime.timedelta(seconds=i * 1.5)
             if (target.type or "").lower() == "push":
                 # Pushes could not arrive while Snoomp was down, so give hosts time to report again.
@@ -117,7 +122,7 @@ def start_scheduler() -> BackgroundScheduler:
             scheduler.add_job(
                 func=_make_job,
                 trigger=IntervalTrigger(seconds=target.check_interval),
-                args=[target.id],
+                args=[target.id, target.check_interval],
                 id=f"check_{target.id}",
                 replace_existing=True,
                 max_instances=1,
@@ -255,16 +260,22 @@ def stop_scheduler(scheduler: BackgroundScheduler) -> None:
     scheduler.shutdown(wait=False)
     logger.info("Scheduler stopped.")
 
-def add_target_job(scheduler: BackgroundScheduler, target: Target) -> None:
+def add_target_job(scheduler: BackgroundScheduler, target: Target, delay: float | None = 0) -> None:
+    """
+    Check the monitor after `delay` seconds and then at its interval. None waits one interval, which can
+    be a whole day, so it is only for a change that the check does not depend on.
+    """
+    wait = target.check_interval if delay is None else delay
     scheduler.add_job(
         func=_make_job,
         trigger=IntervalTrigger(seconds=target.check_interval),
-        args=[target.id],
+        args=[target.id, target.check_interval],
         id=f"check_{target.id}",
         replace_existing=True,
         max_instances=1,
         misfire_grace_time=30,
         coalesce=True,
+        next_run_time=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=wait),
     )
     logger.info(f"Dynamically scheduled/updated job for target {target.name} ({target.id})")
 
@@ -282,5 +293,5 @@ def sync_target_jobs(scheduler: BackgroundScheduler, db) -> None:
     for job in scheduler.get_jobs():
         if job.id.startswith("check_") and job.id[len("check_"):] not in enabled:
             scheduler.remove_job(job.id)
-    for target in enabled.values():
-        add_target_job(scheduler, target)
+    for number, target in enumerate(enabled.values()):
+        add_target_job(scheduler, target, delay=number * 1.5)  # not all at once

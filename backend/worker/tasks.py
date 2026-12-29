@@ -41,7 +41,7 @@ from app.models.incident import Incident
 from app.checkers.http import check_http
 from app.checkers.ping import check_icmp
 from app.checkers.snmp import check_snmp
-from app.checkers.ssh import check_ssh
+from app.checkers.ssh import CPU_SAMPLE_SECONDS, check_ssh
 from app.checkers.winrm import check_winrm
 from app.checkers.tcp import check_tcp
 from app.checkers.dns import check_dns
@@ -77,15 +77,20 @@ DB_CHECK_TIMEOUT = 4
 # slowest legitimate run (a check plus delivery to several alert channels).
 CHECK_HARD_LIMIT = 180
 
-def _attach_icmp_ping_latency(res, host: str | None) -> None:
+def _attach_icmp_ping_latency(res, host: str | None, port: int | None = None) -> None:
     """Overwrites response_time_ms with pure ICMP ping latency when the host is reachable.
     Prevents heavy metric collection (e.g. SSH commands, DB statistics, SNMP walks) from inflating
-    network response time metrics."""
+    network response time metrics. With `port`, a host that refuses ping gets the time to open that port."""
     if getattr(res, "status", None) in ("up", "warning", "critical") and host:
         try:
             ping_res = check_icmp(host=host, count=1, timeout=1)
             if ping_res.status == "up":
                 res.response_time_ms = ping_res.response_time_ms
+                return
+            if port:
+                opened = check_tcp(host=host, port=port, timeout=2)
+                if opened.status == "up":
+                    res.response_time_ms = opened.response_time_ms
         except Exception:
             pass
 
@@ -185,26 +190,28 @@ async def execute_checker(target: Target, credential=None) -> dict:
             host_key=cfg.get("host_key") or cfg.get("known_hosts"),
             require_host_key=bool(cfg.get("require_host_key")),
             target_id=target.id,
-            redis_conn=redis_client
+            redis_conn=redis_client,
+            sample_ttl=max(CPU_SAMPLE_SECONDS, 3 * (getattr(target, "check_interval", None) or 60)),
         )
         await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
         return res.to_dict()
 
     elif t_type == "winrm":
         use_ssl = bool(cfg.get("use_ssl", True))
-        default_port = 5986 if use_ssl else 5985
+        port = target.port or (5986 if use_ssl else 5985)
         res = await check_winrm(
             host=target.host,
             username=cfg.get("username", ""),
             password=cfg.get("password"),
-            port=target.port or default_port,
+            port=port,
             auth_method=cfg.get("auth_method", "ntlm"),
             use_ssl=use_ssl,
             ignore_tls=bool(cfg.get("ignore_tls", False)),
             services=cfg.get("services") or [],
             timeout=clamp_int(cfg.get("timeout"), 4, 1, 4),
         )
-        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host)
+        # The Windows firewall refuses ping by default.
+        await asyncio.to_thread(_attach_icmp_ping_latency, res, target.host, port)
         return res.to_dict()
         
     elif t_type == "push":
@@ -309,7 +316,7 @@ def trigger_alerts(
 
                 for n in notifs:
                     try:
-                        dispatch_notification(
+                        delivered = dispatch_notification(
                             n.type,
                             n.config_json_raw(),
                             title,
@@ -317,7 +324,10 @@ def trigger_alerts(
                             status=new_status,
                             monitor_data=monitor_info
                         )
-                        logger.info(f"Alert delivered via channel '{n.name}' ({n.type}) for target {target.name}")
+                        if delivered:
+                            logger.info(f"Alert delivered via channel '{n.name}' ({n.type}) for target {target.name}")
+                        else:
+                            logger.error(f"Channel '{n.name}' ({n.type}) did not accept the alert for target {target.name}")
                     except Exception as exc:
                         logger.error(f"Failed delivering alert via '{n.name}': {describe_error(exc)}")
         finally:
@@ -424,6 +434,10 @@ def run_check_task(target_id: str):
                 logger.error("Credentials of %s: %s", target.name, exc)
                 res_dict = {"status": "warning", "response_time_ms": 0.0, "error": exc.public}
                 refused = exc.public
+            except Exception as exc:  # noqa: BLE001 — without a result the monitor keeps its last status
+                refused = f"Snoomp could not run this check: {describe_error(exc)}"
+                logger.error("%s: %s", target.name, refused)
+                res_dict = {"status": "warning", "response_time_ms": 0.0, "error": refused}
             finally:
                 loop.close()
                 asyncio.set_event_loop(None)

@@ -67,7 +67,7 @@ def get_stats(db: Session = Depends(get_db)):
                 up_count += 1
             elif status == "down":
                 down_count += 1
-            elif status == "warning":
+            elif status in ("warning", "degraded"):
                 warning_count += 1
             elif status == "critical":
                 critical_count += 1

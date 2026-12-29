@@ -28,6 +28,7 @@ from app.models.notification import Notification
 from app.models.status_page import StatusPage
 from app.models.setting import Setting
 from app.scheduler.runner import sync_target_jobs
+from app.services.incidents import end_open
 from app.services import backups, settings_store
 from app.websockets import publish_update
 
@@ -391,6 +392,8 @@ async def import_backup(
                 target.tags = t_data.get("tags") or []
                 target.config_json = t_config
                 target.credential_id = shared.id if shared else None
+                if not target.enabled:
+                    end_open(db, target.id)
             imported_counts["targets"] += 1
 
         db.flush()
