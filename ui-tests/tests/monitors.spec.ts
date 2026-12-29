@@ -51,8 +51,11 @@ test('a new check shows without a reload', async ({ page, admin }) => {
   await expect(page.locator('.monitor-detail-header')).toContainText('Up');
   await push(admin, id, 99);
   await expect(page.locator('.monitor-detail-header')).toContainText('Critical');
+  await expect(page.locator('.error-alert')).toContainText('CPU 99.0%');
   await push(admin, id, 30);
   await expect(page.locator('.monitor-detail-header')).toContainText('Up');
+  // The error goes away with the problem.
+  await expect(page.locator('.error-alert')).toHaveCount(0);
 });
 
 test('the reports of a monitor', async ({ page, admin }) => {
