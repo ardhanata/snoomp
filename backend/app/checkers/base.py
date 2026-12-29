@@ -24,12 +24,12 @@ DISK_WARN, DISK_CRIT = 85.0, 95.0
 
 
 def evaluate_resource_status(
-    cpu: float,
-    mem: float,
-    disk: float,
+    cpu: float | None,
+    mem: float | None,
+    disk: float | None,
     thresholds: dict[str, float | None] | None = None,
 ) -> tuple[str, str | None]:
-    """Classify resource readings. Keys match app/services/thresholds.py; None disables a check."""
+    """Classify resource readings. Keys match app/services/thresholds.py; None disables a check, and a reading of None is unknown."""
     t = thresholds or {}
 
     def limit(key: str, fallback: float) -> float | None:
@@ -42,8 +42,8 @@ def evaluate_resource_status(
     mem_warn, mem_crit = limit("mem_warn", MEM_WARN), limit("mem_crit", MEM_CRIT)
     disk_warn, disk_crit = limit("disk_warn", DISK_WARN), limit("disk_crit", DISK_CRIT)
 
-    def over(value: float, ceiling: float | None) -> bool:
-        return ceiling is not None and value >= ceiling
+    def over(value: float | None, ceiling: float | None) -> bool:
+        return value is not None and ceiling is not None and value >= ceiling
 
     reasons = []
     if over(cpu, cpu_warn) or over(cpu, cpu_crit): reasons.append(f"CPU at {cpu:.1f}%")

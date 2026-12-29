@@ -23,7 +23,7 @@ class Agent:
 
     host = "127.0.0.2"   # 127.0.0.1 returns mock metrics
 
-    def __init__(self, cores, bulk=True, processor_devices=0, last=False):
+    def __init__(self, cores, bulk=True, processor_devices=0, last=False, missing=()):
         self.bulk = bulk
         ucd, host = "1.3.6.1.4.1.2021", "1.3.6.1.2.1.25"
         integers = {f"{ucd}.11.9.0": 10, f"{ucd}.11.10.0": 5, f"{ucd}.4.5.0": 8000000, f"{ucd}.4.6.0": 4000000,
@@ -34,7 +34,7 @@ class Agent:
         for n in range(processor_devices):
             rows[f"{host}.3.2.1.2.{n + 1}"] = _V2C.ObjectIdentifier(f"{host}.3.1.3")
         rows[f"{host}.3.2.1.2.900"] = _V2C.ObjectIdentifier(f"{host}.3.1.4")   # a network card
-        self.rows = {tuple(map(int, oid.split("."))): value for oid, value in rows.items()}
+        self.rows = {tuple(map(int, oid.split("."))): value for oid, value in rows.items() if not oid.startswith(missing)}
         # `last`: nothing follows the processor table, so the agent answers endOfMibView
         self.walkable = sorted(o for o in self.rows if not last or o[:7] != (1, 3, 6, 1, 4, 1, 2021))
 
@@ -77,7 +77,7 @@ class Agent:
             elif request.isSameTypeWith(_V2C.GetNextRequestPDU()):
                 result = self._after(tuple(_V2C.apiPDU.get_varbinds(request)[0][0]), 1)
             else:
-                result = [(oid, self.rows[tuple(oid)]) for oid, _ in _V2C.apiPDU.get_varbinds(request)]
+                result = [(oid, self.rows.get(tuple(oid), _V2C.NoSuchInstance(""))) for oid, _ in _V2C.apiPDU.get_varbinds(request)]
             _V2C.apiPDU.set_varbinds(pdu, result)
             self.socket.sendto(encoder.encode(reply), client)
 
@@ -96,6 +96,18 @@ class TestSnmpChecker(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.details["cpu_percent"], 15.0)
         self.assertEqual(res.details["cpu_cores"], 8)
         self.assertEqual(res.details["mem_percent"], 50.0)
+
+    async def test_a_figure_that_the_agent_does_not_send_is_not_zero(self):
+        """Without "disk /" in snmpd.conf the disk showed 0% used, so a full disk looked empty."""
+        ucd = "1.3.6.1.4.1.2021"
+        with Agent(cores=2, missing=(f"{ucd}.9.",)) as agent:
+            res = await check_snmp(agent.host, port=agent.port)
+        self.assertEqual((res.status, res.details["cpu_percent"], res.details["mem_percent"]), ("up", 15.0, 50.0))
+        self.assertEqual((res.details["disk_percent"], res.details["disk_total_gb"]), (None, None))
+        with Agent(cores=0, missing=(ucd,)) as switch:
+            res = await check_snmp(switch.host, port=switch.port)
+        self.assertEqual(res.status, "up")
+        self.assertEqual([res.details[k] for k in ("cpu_percent", "mem_percent", "ram_total_gb")], [None] * 3)
 
     async def test_cores_beyond_one_response(self):
         with Agent(cores=150) as agent:

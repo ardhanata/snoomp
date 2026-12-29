@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 import worker.tasks as tasks
 from app.checkers import ping, ssh
-from app.checkers.base import CheckerResult
+from app.checkers.base import CheckerResult, evaluate_resource_status
 from app.checkers.http import check_http
 from app.checkers.winrm import _build_collection_script, _parse_metrics_payload, validate_service_names
 from app.models.heartbeat import Heartbeat
@@ -143,6 +143,15 @@ def test_an_unreadable_mount_does_not_make_the_host_down(tmp_path, monkeypatch):
     assert run.returncode == 0
     metrics = ssh.parse_metrics_output(run.stdout)
     assert metrics["disk_percent"] == 40.0 and metrics["mem_percent"] == 25.0 and metrics["cpu_cores"] == 4
+
+
+def test_a_figure_that_ssh_did_not_read_is_not_zero():
+    """Without an answer from df the disk showed 0% used, which is never above a limit."""
+    linux = ssh.parse_metrics_output("up 1 day\n0.10 0.10 0.10 1/1 1\n4")
+    windows = ssh.parse_windows_metrics_output("CPU_PCT=5")
+    for figures in (linux, windows):
+        assert [figures[k] for k in ("mem_percent", "disk_percent", "ram_total_gb", "disk_total_gb")] == [None] * 4
+        assert evaluate_resource_status(5.0, figures["mem_percent"], figures["disk_percent"]) == ("up", None)
 
 
 def test_cpu_of_a_host_that_is_checked_every_ten_minutes(monkeypatch):

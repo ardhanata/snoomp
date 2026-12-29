@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ping monitors** show the round-trip time also when Snoomp uses the `ping` command. Before, they showed the time of the whole command, about two seconds.
 - **Windows services with `$` in the name,** such as `MSSQL$PROD`, can be monitored.
 - **Windows drives** that do not report their free space no longer count as full.
+- **SNMP and SSH monitors** show "No data" for a CPU, memory or disk figure that the server does not send, for example without `disk /` in `snmpd.conf`. Before, they showed 0% used.
 - **HTTP monitors with an IPv6 address** work.
 - **"Active Error"** goes away when the monitor recovers, without a reload of the page.
 - **Slow websites** ("degraded") are in the count of warnings.

@@ -274,11 +274,11 @@ def parse_metrics_output(
         "cpu_percent": 0.0,
         "load_1min": 0.0,
         "load_percent": 0.0,
-        "mem_percent": 0.0,
-        "disk_percent": 0.0,
+        "mem_percent": None,
+        "disk_percent": None,
         "cpu_cores": 1,
-        "ram_total_gb": 0.0,
-        "disk_total_gb": 0.0,
+        "ram_total_gb": None,
+        "disk_total_gb": None,
         "disks": []
     }
 
@@ -360,7 +360,7 @@ def parse_metrics_output(
 
     if parsed_disks:
         metrics["disks"] = parsed_disks
-        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else 0.0
+        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else None
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
     try:
@@ -415,11 +415,11 @@ def parse_windows_metrics_output(output: str) -> dict:
     metrics = {
         "uptime": "Windows Server Host",
         "cpu_percent": 0.0,
-        "mem_percent": 0.0,
-        "disk_percent": 0.0,
+        "mem_percent": None,
+        "disk_percent": None,
         "cpu_cores": 1,
-        "ram_total_gb": 0.0,
-        "disk_total_gb": 0.0,
+        "ram_total_gb": None,
+        "disk_total_gb": None,
         "disks": []
     }
     
@@ -444,7 +444,7 @@ def parse_windows_metrics_output(output: str) -> dict:
         elif line.startswith("MEM_FREE="):
             try:
                 free_mb = float(line.split("=")[1])
-                total_mb = metrics["ram_total_gb"] * 1024
+                total_mb = (metrics["ram_total_gb"] or 0) * 1024
                 if total_mb > 0:
                     metrics["mem_percent"] = max(0.0, min(100.0, round(((total_mb - free_mb) / total_mb) * 100, 2)))
             except Exception:
@@ -476,7 +476,7 @@ def parse_windows_metrics_output(output: str) -> dict:
 
     if parsed_disks:
         metrics["disks"] = parsed_disks
-        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else 0.0
+        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else None
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
     return metrics

@@ -123,6 +123,7 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
                 error=str(error_indication or error_status),
             )
 
+        # A figure that the agent does not have stays None: 0% would hide a full disk.
         # Parse CPU: ssCpuUser [0] + ssCpuSystem [1]
         # These are integer percentages (0-100), directly representing real CPU usage
         # Matches what `top` shows as %us + %sy
@@ -131,7 +132,7 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
             cpu_sys  = int(var_binds[1][1])
             cpu = max(0.0, min(100.0, round(float(cpu_user + cpu_sys), 2)))
         except (IndexError, ValueError, TypeError):
-            cpu = 0.0
+            cpu = None
         
         # Calculate memory percentage and total RAM size [2][3] + optional buffers [7], cached [8]
         try:
@@ -156,20 +157,20 @@ async def check_snmp(host: str, community: str = "public", port: int = 161) -> C
                 effective_free = min(mem_total, max(0, mem_avail))
 
             actual_used = max(0, mem_total - effective_free)
-            mem_percent = max(0.0, min(100.0, round((actual_used / mem_total) * 100, 2))) if mem_total > 0 else 0.0
+            mem_percent = max(0.0, min(100.0, round((actual_used / mem_total) * 100, 2))) if mem_total > 0 else None
             ram_total_gb = max(0.0, round(mem_total / 1024 / 1024, 1))
         except (IndexError, ValueError, TypeError):
-            mem_percent = 0.0
-            ram_total_gb = 0.0
+            mem_percent = ram_total_gb = None
             
         # Parse disk percentage [4] and total disk size [6]
         try:
             disk_percent = max(0.0, min(100.0, round(float(str(var_binds[4][1])), 2)))
-            disk_total = int(var_binds[6][1])
-            disk_total_gb = max(0.0, round(disk_total / 1024 / 1024, 1))
         except (IndexError, ValueError, TypeError):
-            disk_percent = 0.0
-            disk_total_gb = 0.0
+            disk_percent = None
+        try:
+            disk_total_gb = max(0.0, round(int(var_binds[6][1]) / 1024 / 1024, 1))
+        except (IndexError, ValueError, TypeError):
+            disk_total_gb = None
 
         # Parse uptime [5]
         try:
