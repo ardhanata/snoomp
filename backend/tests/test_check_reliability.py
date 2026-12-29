@@ -24,7 +24,7 @@ from app.models.target import Target
 from app.models import registry  # noqa: F401 — db_engine creates the tables that are loaded
 from app.scheduler import runner
 from app.services import incidents
-from app.services.notification_service import build_apprise_uri
+from app.services.notification_service import build_apprise_uri, dispatch_notification
 from tests.test_push_monitors import _check, _latest, _target, db  # noqa: F401 — fixture
 
 
@@ -202,6 +202,17 @@ def test_email_on_port_465_is_encrypted_from_the_start():
     config = {"smtpHost": "mail.example.com", "smtpPort": 465, "smtpTo": "ops@example.com", "smtpFrom": "s@example.com"}
     channel = apprise.Apprise.instantiate(build_apprise_uri("smtp", config))
     assert channel.secure_mode == "ssl" and channel.port == 465
+
+
+def test_email_reaches_every_recipient(monkeypatch):
+    """The address of the server was split at the comma, so nobody got the alert."""
+    sent = []
+    monkeypatch.setattr(apprise.Apprise, "notify", lambda self, **_: sent.extend(self) or True)
+    assert dispatch_notification("smtp", {
+        "smtpHost": "mail.example.com", "smtpTo": "ops@example.com, noc@example.com", "smtpFrom": "snoomp@example.com"}, "t", "b")
+    channel, = sent
+    assert [address for _, address in channel.targets] == ["ops@example.com", "noc@example.com"]
+    assert channel.from_addr[1] == "snoomp@example.com"
 
 
 def test_an_alert_that_was_refused_is_not_logged_as_delivered(db, monkeypatch, caplog):  # noqa: F811

@@ -77,7 +77,7 @@ def build_apprise_uri(notif_type: str, cfg: Dict[str, Any]) -> Optional[str]:
             # Port 465 is encrypted from the first byte; the default of Apprise waits there for a greeting.
             mode = "&mode=ssl" if secure and str(port).strip() == "465" else ""
             from_q = f"&from={quote(from_addr, safe='@')}" if from_addr else ""
-            return f"{proto}://{auth}{host}:{port}?to={quote(to_addr, safe='@,')}{from_q}{mode}"
+            return f"{proto}://{auth}{host}:{port}?to={quote(to_addr, safe='@')}{from_q}{mode}"
 
     elif t == "teams":
         url = cfg.get("teamsWebhookURL", "").strip()

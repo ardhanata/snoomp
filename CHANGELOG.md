@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A check that stops with an error** is recorded as a warning with the reason. Before, the monitor kept its last status and stayed green.
 - **New, changed and resumed monitors** are checked at once. Before, the first check came after one whole interval, up to a day, and the monitor showed "down" until then.
 - **After a stop of the worker,** old checks that still waited are dropped. Before, all of them ran first and delayed the current ones.
-- **Email alerts** arrive when the user name is an email address, when the password has characters such as `@`, `/` or `#`, and on port 465.
+- **Email alerts** arrive when the user name is an email address, when there is more than one recipient, when the password has characters such as `@`, `/` or `#`, and on port 465.
 - **The log** no longer says that an alert was delivered when the channel refused it.
 - **SSH monitors** stay up when the account may not read one of the mounts. Before, the server showed as down.
 - **CPU of SSH monitors** with an interval of more than three minutes is the real CPU use. Before, it was the load average.
