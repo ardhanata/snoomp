@@ -119,7 +119,7 @@ def _run_send_in_thread(schedule_id: str) -> dict:
     # Request-scoped SQLAlchemy sessions cannot cross threads safely.
     worker_db = SessionLocal()
     try:
-        return deliver_scheduled_report(worker_db, schedule_id)
+        return deliver_scheduled_report(worker_db, schedule_id, by_hand=True)
     finally:
         worker_db.close()
 

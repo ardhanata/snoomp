@@ -10,13 +10,16 @@ from types import SimpleNamespace
 import apprise
 import httpx
 import pytest
+import redis
 from apscheduler.schedulers.background import BackgroundScheduler
+from pymongo.errors import OperationFailure
 from sqlalchemy.orm import sessionmaker
 
 import worker.tasks as tasks
-from app.checkers import ping, ssh
+from app.checkers import mongodb, ping, ssh
 from app.checkers.base import CheckerResult, evaluate_resource_status
 from app.checkers.http import check_http
+from app.checkers.redis_check import check_redis
 from app.checkers.winrm import _build_collection_script, _parse_metrics_payload, validate_service_names
 from app.models.heartbeat import Heartbeat
 from app.models.incident import Incident
@@ -233,6 +236,34 @@ def test_an_alert_that_was_refused_is_not_logged_as_delivered(db, monkeypatch, c
     with caplog.at_level("INFO"):
         tasks.trigger_alerts(target, "up", "down", db=db)
     assert "did not accept the alert" in caplog.text and "Alert delivered" not in caplog.text
+
+
+# -- databases -------------------------------------------------------------------------------
+def test_redis_without_the_right_to_read_statistics_is_not_down(redis_url):
+    admin = redis.Redis.from_url(redis_url)
+    admin.execute_command("ACL", "SETUSER", "snoomp-ping", "on", ">pw", "+ping")
+    try:
+        address = redis_url.split("//")[1].split("@")[-1]
+        result = check_redis(f"redis://snoomp-ping:pw@{address}")
+        assert result.status == "warning" and "may not read the statistics" in result.error
+        assert check_redis(f"redis://snoomp-ping:wrong@{address}").status == "down"
+    finally:
+        admin.execute_command("ACL", "DELUSER", "snoomp-ping")
+        admin.close()
+
+
+@pytest.mark.parametrize("command,code,status", [
+    ("serverStatus", 13, "warning"), ("ismaster", 18, "down"), ("serverStatus", 1, "down")])
+def test_mongodb_without_the_right_to_read_statistics_is_not_down(monkeypatch, command, code, status):
+    def run(name):
+        if name == command:
+            raise OperationFailure("not authorized on admin", code)
+        return {}
+
+    client = SimpleNamespace(admin=SimpleNamespace(command=run), close=lambda: None)
+    monkeypatch.setattr(mongodb, "MongoClient", lambda *_a, **_k: client)
+    result = mongodb.check_mongodb("mongodb://h")
+    assert result.status == status and ("may not read the statistics" in result.error) == (status == "warning")
 
 
 # -- addresses -------------------------------------------------------------------------------

@@ -1,7 +1,12 @@
 import time
 from pymongo import MongoClient
+from pymongo.errors import OperationFailure
 from app.checkers.base import CheckerResult
 from app.checkers.validation import clamp_int, sanitize_db_error, validate_mongodb_conn_str
+
+
+#: The server refuses a command because the account does not have the right to it.
+_UNAUTHORIZED = 13
 
 
 def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
@@ -62,6 +67,13 @@ def check_mongodb(connection_string: str, timeout: int = 3) -> CheckerResult:
         )
     except Exception as e:
         elapsed = (time.monotonic() - start) * 1000
+        if isinstance(e, OperationFailure) and e.code == _UNAUTHORIZED:
+            # MongoDB answered, so it is not down.
+            return CheckerResult(
+                status="warning",
+                response_time_ms=round(elapsed, 2),
+                error="MongoDB answers, but this account may not read the statistics. It needs the role clusterMonitor."
+            )
         return CheckerResult(
             status="down",
             response_time_ms=round(elapsed, 2),

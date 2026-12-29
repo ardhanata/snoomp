@@ -246,7 +246,8 @@ def generate_report_pdf(db: Session, schedule: ReportSchedule) -> tuple[bytes, s
     raise ValueError(f"Unsupported report type: {report_type}")
 
 
-def deliver_scheduled_report(db: Session, schedule_id: str) -> dict:
+def deliver_scheduled_report(db: Session, schedule_id: str, by_hand: bool = False) -> dict:
+    """Send one report. One sent by hand is a test: it leaves no record, so the scheduled one still goes out that day."""
     schedule = db.query(ReportSchedule).filter_by(id=schedule_id).first()
     if not schedule:
         raise LookupError("Report schedule not found.")
@@ -276,7 +277,7 @@ def deliver_scheduled_report(db: Session, schedule_id: str) -> dict:
         err = describe_error(exc)[:300]
         logger.warning("Scheduled report %s failed: %s", schedule_id, err)
         db.rollback()
-        refreshed = db.query(ReportSchedule).filter_by(id=schedule_id).first()
+        refreshed = None if by_hand else db.query(ReportSchedule).filter_by(id=schedule_id).first()
         if refreshed is not None:
             refreshed.last_run_at = datetime.datetime.utcnow()
             refreshed.last_status = "error"
@@ -284,10 +285,11 @@ def deliver_scheduled_report(db: Session, schedule_id: str) -> dict:
             db.commit()
         return {"ok": False, "error": err}
 
-    schedule.last_run_at = datetime.datetime.utcnow()
-    schedule.last_status = "ok"
-    schedule.last_error = None
-    db.commit()
+    if not by_hand:
+        schedule.last_run_at = datetime.datetime.utcnow()
+        schedule.last_status = "ok"
+        schedule.last_error = None
+        db.commit()
     return {"ok": True, "filename": filename, "recipients": len(recipients)}
 
 

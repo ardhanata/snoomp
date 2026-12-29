@@ -46,6 +46,13 @@ def check_redis(connection_string: str, timeout: int = 3) -> CheckerResult:
             response_time_ms=round(elapsed, 2),
             details=details
         )
+    except redis.exceptions.NoPermissionError:
+        # Redis answered and accepted the sign-in, so it is not down.
+        return CheckerResult(
+            status="warning",
+            response_time_ms=round((time.monotonic() - start) * 1000, 2),
+            error="Redis answers, but this account may not read the statistics. It needs the commands PING and INFO."
+        )
     except Exception as e:
         elapsed = (time.monotonic() - start) * 1000
         return CheckerResult(
