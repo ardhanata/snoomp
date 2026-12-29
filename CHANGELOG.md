@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Windows services with `$` in the name,** such as `MSSQL$PROD`, can be monitored.
 - **Windows drives** that do not report their free space no longer count as full.
 - **SNMP and SSH monitors** show "No data" for a CPU, memory or disk figure that the server does not send, for example without `disk /` in `snmpd.conf`. Before, they showed 0% used.
+- **SSH monitors** compare the fullest disk with the limits, as Windows monitors do. Before, they used the total of all disks, so a full `/` did not show beside a large empty disk. Snaps, CDs and other read-only images do not count. A server with one almost full disk can start to alert after the update.
 - **Redis and MongoDB monitors** show a warning when the server answers but the account may not read its statistics. Before, they showed "down".
 - **Scheduled reports:** a report that you send by hand is a test, and the scheduled one still goes out. Before, it skipped that day, and a monthly report skipped the month. "Sent" in the list is the last scheduled report.
 - **HTTP monitors with an IPv6 address** work.

@@ -29,6 +29,12 @@ LINUX_COMMAND = (
     "(uptime -p 2>/dev/null || uptime) && free -m && (df -h -P || true) && cat /proc/stat && cat /proc/loadavg && nproc"
 )
 
+WINDOWS_COMMAND = 'powershell -NoProfile -Command "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $os=Get-CimInstance Win32_OperatingSystem; Write-Output CPU_PCT=$cpu; Write-Output MEM_TOTAL=$([math]::Round($os.TotalVisibleMemorySize/1024,1)); Write-Output MEM_FREE=$([math]::Round($os.FreePhysicalMemory/1024,1)); Get-CimInstance Win32_LogicalDisk | ForEach-Object { if ($_.DriveType -eq 3 -and $_.Size -gt 0 -and $_.FreeSpace -ne $null) { $u=[math]::Round(($_.Size - $_.FreeSpace)/$_.Size * 100,1); $s=[math]::Round($_.Size/1GB,1); Write-Output DISK=$($_.DeviceID)~$($_.VolumeName)~$s~$u } }"'
+
+#: Read-only images are always 100% full, and the page does not list the system mounts.
+_IMAGE_FILESYSTEMS = ("/dev/loop", "/dev/sr", "composefs")
+_SYSTEM_MOUNTS = ("/dev/", "/sys/", "/run/", "/snap/", "/var/lib/snapd/")
+
 #: How long the last CPU counters stay, at least. A slow monitor needs them for longer than its interval.
 CPU_SAMPLE_SECONDS = 180
 
@@ -235,6 +241,10 @@ def calculate_proc_stat_cpu_percent(
 
     return None
 
+def _can_fill_up(filesystem: str, mount: str) -> bool:
+    return not filesystem.startswith(_IMAGE_FILESYSTEMS) and not f"{mount}/".startswith(_SYSTEM_MOUNTS)
+
+
 def _parse_df_size_to_gb(size_str: str) -> float:
     """Converts df human-readable size string (e.g. '95G', '3.2G', '5.0M', '150K', '0') to float GB."""
     if not size_str or size_str == "-":
@@ -324,7 +334,7 @@ def parse_metrics_output(
     # -P gives POSIX single-line rows.
     parsed_disks = []
     total_disk_gb = 0.0
-    total_used_gb = 0.0
+    fullest = None
 
     for line in lines:
         parts = line.split()
@@ -333,10 +343,14 @@ def parse_metrics_output(
             mount_point = parts[5]
             filesystem = parts[0]
 
-            if not pct_str.isdigit() or len(parsed_disks) >= MAX_DISKS:
+            if not pct_str.isdigit():
                 continue
 
             used_pct = float(pct_str)
+            if _can_fill_up(filesystem, mount_point):
+                fullest = max(fullest or 0.0, min(100.0, used_pct))
+            if len(parsed_disks) >= MAX_DISKS:
+                continue
             size_str = parts[1]
             used_str = parts[2] if len(parts) >= 3 else ""
 
@@ -356,11 +370,10 @@ def parse_metrics_output(
             })
 
             total_disk_gb += size_gb
-            total_used_gb += used_gb
 
     if parsed_disks:
         metrics["disks"] = parsed_disks
-        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else None
+        metrics["disk_percent"] = fullest
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
     try:
@@ -425,7 +438,7 @@ def parse_windows_metrics_output(output: str) -> dict:
     
     parsed_disks = []
     total_disk_gb = 0.0
-    total_used_gb = 0.0
+    fullest = None
 
     for line in output.splitlines():
         line = line.strip()
@@ -470,13 +483,13 @@ def parse_windows_metrics_output(output: str) -> dict:
                         "use_pct": used_pct
                     })
                     total_disk_gb += size_gb
-                    total_used_gb += used_gb
+                    fullest = max(fullest or 0.0, used_pct)
             except Exception:
                 pass
 
     if parsed_disks:
         metrics["disks"] = parsed_disks
-        metrics["disk_percent"] = max(0.0, min(100.0, round((total_used_gb / total_disk_gb) * 100, 2))) if total_disk_gb > 0 else None
+        metrics["disk_percent"] = fullest
         metrics["disk_total_gb"] = round(total_disk_gb, 1)
 
     return metrics
@@ -528,8 +541,6 @@ async def _check_ssh(
 ) -> CheckerResult:
     """Async check using asyncssh supporting both Linux and Windows SSH hosts."""
     start = time.monotonic()
-    win_command = 'powershell -NoProfile -Command "$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average; $os=Get-CimInstance Win32_OperatingSystem; Write-Output CPU_PCT=$cpu; Write-Output MEM_TOTAL=$([math]::Round($os.TotalVisibleMemorySize/1024,1)); Write-Output MEM_FREE=$([math]::Round($os.FreePhysicalMemory/1024,1)); Get-CimInstance Win32_LogicalDisk | ForEach-Object { if ($_.Size -gt 0) { $u=[math]::Round(($_.Size - $_.FreeSpace)/$_.Size * 100,1); $s=[math]::Round($_.Size/1GB,1); Write-Output DISK=$($_.DeviceID)~$($_.VolumeName)~$s~$u } }"'
-
     client_keys = []
     if private_key:
         try:
@@ -603,7 +614,7 @@ async def _check_ssh(
                     )
                 else:
                     t_win_start = time.monotonic()
-                    win_result = await _run_bounded(conn, win_command, timeout=timeout)
+                    win_result = await _run_bounded(conn, WINDOWS_COMMAND, timeout=timeout)
                     t_win_end = time.monotonic()
                     win_exec_ms = round((t_win_end - t_win_start) * 1000, 1)
                     elapsed = (t_win_end - start) * 1000

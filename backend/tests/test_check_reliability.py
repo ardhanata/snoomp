@@ -157,6 +157,33 @@ def test_a_figure_that_ssh_did_not_read_is_not_zero():
         assert evaluate_resource_status(5.0, figures["mem_percent"], figures["disk_percent"]) == ("up", None)
 
 
+def test_a_full_disk_does_not_hide_beside_a_large_empty_one():
+    """The total of all disks was 10% here, so nobody heard that the root disk was full."""
+    linux = ssh.parse_metrics_output("up 1 day\n/dev/a 20G 20G 0 100% /\n/dev/b 980G 80G 900G 9% /data\n0.1 0.1 0.1 1/1 1\n4")
+    windows = ssh.parse_windows_metrics_output("DISK=C:~~100~97\nDISK=D:~Data~900~5")
+    assert (linux["disk_percent"], linux["disk_total_gb"]) == (100.0, 1000.0)
+    assert (windows["disk_percent"], windows["disk_total_gb"]) == (97.0, 1000.0)
+
+
+def test_the_fullest_disk_is_found_after_the_last_one_in_the_list():
+    many = "\n".join(f"overlay 100G 40G 60G 40% /c/{i}" for i in range(ssh.MAX_DISKS))
+    assert ssh.parse_metrics_output(f"{many}\n/dev/b 10G 9G 1G 99% /late\n4")["disk_percent"] == 99.0
+
+
+@pytest.mark.parametrize("row", [
+    "/dev/loop3 64M 64M 0 100% /snap/core20/1", "/dev/loop9 64M 64M 0 100% /var/lib/snapd/snap/core20/1",
+    "/dev/sr0 4.4G 4.4G 0 100% /media/cdrom", "composefs 14M 14M 0 100% /",
+    "efivarfs 256K 250K 6K 98% /sys/firmware/efi/efivars", "tmpfs 1M 1M 0 100% /run/x"])
+def test_a_volume_that_is_always_full_is_not_a_full_disk(row):
+    """A snap, a CD or another read-only image has no free space by design."""
+    assert ssh.parse_metrics_output(f"{row}\n/dev/a 100G 40G 60G 40% /home\n4")["disk_percent"] == 40.0
+
+
+def test_windows_over_ssh_reads_only_fixed_drives():
+    """A CD has no free space, and a drive without that value would count as full."""
+    assert "$_.DriveType -eq 3" in ssh.WINDOWS_COMMAND and "$_.FreeSpace -ne $null" in ssh.WINDOWS_COMMAND
+
+
 def test_cpu_of_a_host_that_is_checked_every_ten_minutes(monkeypatch):
     """The last sample was kept for three minutes, so the load average was shown as CPU use."""
     samples = iter([("cpu  1000 50 200 8000 100 10 20 0", 1_000_000.0), ("cpu  1100 50 250 8600 100 10 20 0", 1_000_600.0)])
