@@ -176,7 +176,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                         }}
                       >
                         <span>{name}</span>
-                        <span style={{ opacity: 0.6, fontSize: '12px' }}>({count})</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>({count})</span>
                         <button
                           type="button"
                           onClick={() => toggleRemoveTag(name)}

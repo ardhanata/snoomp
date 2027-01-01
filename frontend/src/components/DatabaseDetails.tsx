@@ -165,7 +165,7 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
                   }}
                   onClick={() => onTab(tab.key as DatabaseTab)}
                 >
-                  {tab.label} {tab.count != null && <span style={{ opacity: 0.7, fontWeight: '400' }}>({tab.count})</span>}
+                  {tab.label} {tab.count != null && <span style={{ fontWeight: '400' }}>({tab.count})</span>}
                 </button>
               ))}
             </div>
@@ -176,7 +176,7 @@ export default function DatabaseDetails({ monitor: sm, details, tab: dbActiveTab
                   <div style={{ padding: '24px', textAlign: 'center', fontSize: '12px', color: 'var(--text-muted)' }}>
                     <Pulse size={20} style={{ opacity: 0.3, marginBottom: '8px' }} />
                     <div>No slow queries</div>
-                    <div style={{ fontSize: '12px', marginTop: '4px', opacity: 0.6 }}>All queries are in the usual time range.</div>
+                    <div style={{ fontSize: '12px', marginTop: '4px' }}>All queries are in the usual time range.</div>
                   </div>
                 ) : (
                   <table style={{ width: '100%', minWidth: '940px', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
