@@ -5,6 +5,7 @@ import { ArrowLeft, Bell, Plus } from '@phosphor-icons/react';
 import { confirmAction } from './ConfirmDialog';
 import NotificationDialog, { NotificationItem } from './NotificationDialog';
 import { permits, SharedCredential } from '../lib/credentials';
+import { TagChip } from './TagChip';
 import { DEFAULT_SETTINGS, DefaultsSettings, FAILED_CHECKS_HINT, MAX_FAILED_CHECKS, REDACTED, isFailedChecks } from '../lib/settings';
 import { formatDuration } from '../utils/time';
 import { normalizeTags, normalizeTag, tagEquals, tagIncludes, SITE_TAGS, isSiteTag } from '../utils/tags';
@@ -1386,25 +1387,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                       const currentList = getCurrentTagsList();
                       const isActive = tagIncludes(currentList, env) || (env === 'staging' && tagIncludes(currentList, 'stag'));
                       return (
-                        <button
-                          type="button"
-                          key={env}
-                          className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                          onClick={() => handleToggleEnvTag(env)}
-                          style={{
-                            fontSize: '12px',
-                            padding: '4px 12px',
-                            background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
-                            border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                            borderRadius: '12px',
-                            color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                            cursor: 'pointer',
-                            fontWeight: isActive ? '600' : 'normal',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          {isActive ? `✓ ${env}` : `+ ${env}`}
-                        </button>
+                        <TagChip key={env} tag={env} selected={isActive} onClick={() => handleToggleEnvTag(env)} />
                       );
                     })}
                   </div>
@@ -1412,33 +1395,13 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
                 <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                    Site:
+                    Site
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }} role="group" aria-label="Site location">
                     {SITE_TAGS.map(site => {
                       const isActive = tagIncludes(getCurrentTagsList(), site);
                       return (
-                        <button
-                          type="button"
-                          key={site}
-                          id={`monitor-site-${site}`}
-                          aria-pressed={isActive}
-                          className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                          onClick={() => handleToggleSiteTag(site)}
-                          style={{
-                            fontSize: '12px',
-                            padding: '4px 12px',
-                            background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
-                            border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                            borderRadius: '12px',
-                            color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                            cursor: 'pointer',
-                            fontWeight: isActive ? '600' : 'normal',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          {isActive ? `✓ ${site.toUpperCase()}` : `+ ${site.toUpperCase()}`}
-                        </button>
+                        <TagChip key={site} id={`monitor-site-${site}`} tag={site} label={site.toUpperCase()} selected={isActive} onClick={() => handleToggleSiteTag(site)} />
                       );
                     })}
                   </div>
@@ -1447,31 +1410,14 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 {availableGroupTags.length > 0 && (
                   <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                      System or application tags:
+                      System or application
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                       {availableGroupTags.map(tag => {
                         const currentList = getCurrentTagsList();
                         const isActive = tagIncludes(currentList, tag);
                         return (
-                          <button
-                            type="button"
-                            key={tag}
-                            className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                            onClick={() => handleToggleGroupTag(tag)}
-                            style={{
-                              fontSize: '12px',
-                              padding: '4px 12px',
-                              background: isActive ? 'rgba(var(--accent-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.04)',
-                              border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                              borderRadius: '12px',
-                              color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
-                              cursor: 'pointer',
-                              transition: 'all 0.15s ease',
-                            }}
-                          >
-                            {isActive ? `✓ ${tag}` : `+ ${tag}`}
-                          </button>
+                          <TagChip key={tag} tag={tag} selected={isActive} onClick={() => handleToggleGroupTag(tag)} />
                         );
                       })}
                     </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { TagChip } from './TagChip';
 import { X, Check, Warning, ShieldCheck, ShieldWarning, CircleNotch } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import { SITE_TAGS } from '../utils/tags';
@@ -531,44 +532,11 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
               Site
             </label>
             <div style={{ display: 'flex', gap: '8px' }} role="group" aria-label="Site location">
-              <button
-                type="button"
-                className={`tag-badge-btn ${site === null ? 'active' : ''}`}
-                onClick={() => setSite(null)}
-                style={{
-                  fontSize: '12px',
-                  padding: '4px 12px',
-                  background: site === null ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.04)',
-                  border: site === null ? '1px solid var(--accent)' : '1px solid var(--border)',
-                  borderRadius: '12px',
-                  color: site === null ? 'var(--accent-text)' : 'var(--text-secondary)',
-                  cursor: 'pointer',
-                  fontWeight: site === null ? '600' : 'normal'
-                }}
-              >
-                None
-              </button>
+              <TagChip tag="None" dot={false} selected={site === null} onClick={() => setSite(null)} />
               {SITE_TAGS.map(s => {
                 const isActive = site === s;
                 return (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`tag-badge-btn ${isActive ? 'active' : ''}`}
-                    onClick={() => setSite(isActive ? null : s)}
-                    style={{
-                      fontSize: '12px',
-                      padding: '4px 12px',
-                      background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.04)',
-                      border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                      borderRadius: '12px',
-                      color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
-                      cursor: 'pointer',
-                      fontWeight: isActive ? '600' : 'normal'
-                    }}
-                  >
-                    {isActive ? `✓ ${s.toUpperCase()}` : s.toUpperCase()}
-                  </button>
+                  <TagChip key={s} tag={s} label={s.toUpperCase()} selected={isActive} onClick={() => setSite(isActive ? null : s)} />
                 );
               })}
             </div>

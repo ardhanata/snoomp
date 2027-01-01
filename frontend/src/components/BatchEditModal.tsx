@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Tag, Clock, Power, ArrowsClockwise } from '@phosphor-icons/react';
 import Dialog from './Dialog';
+import { TagChip } from './TagChip';
 import IconButton from './IconButton';
 
 interface BatchEditModalProps {
@@ -152,7 +153,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             
             {assignedTagsList.length > 0 && (
-              <div style={{ }}>
+              <div>
                 <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
                   Current tags
                 </div>
@@ -160,23 +161,8 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                   {assignedTagsList.map(({ name, count }) => {
                     const isMarkedForRemove = tagAction === 'remove' && tagIncludes(normalizeTags(tagsStr), name);
                     return (
-                      <span
-                        key={name}
-                        style={{
-                          fontSize: '12px',
-                          padding: '4px 8px 4px 12px',
-                          borderRadius: '8px',
-                          background: isMarkedForRemove ? 'rgba(var(--down-rgb), 0.15)' : 'var(--bg-elevated)',
-                          border: `1px solid ${isMarkedForRemove ? 'rgba(var(--down-rgb), 0.4)' : 'var(--border)'}`,
-                          color: isMarkedForRemove ? 'var(--color-down)' : 'var(--text-primary)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          textDecoration: isMarkedForRemove ? 'line-through' : 'none'
-                        }}
-                      >
-                        <span>{name}</span>
-                        <span style={{ opacity: 0.6, fontSize: '12px', fontFamily: 'var(--font-mono)' }}>({count})</span>
+                      <TagChip key={name} tag={name} struck={isMarkedForRemove}>
+                        <span style={{ color: 'var(--text-muted)' }}>({count})</span>
                         <button
                           type="button"
                           onClick={() => toggleRemoveTag(name)}
@@ -196,7 +182,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                         >
                           <X size={12} />
                         </button>
-                      </span>
+                      </TagChip>
                     );
                   })}
                 </div>
@@ -250,23 +236,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                       {envTagOptions.map(env => {
                         const isSelected = tagIncludes(normalizeTags(tagsStr), env);
                         return (
-                          <button
-                            key={env}
-                            type="button"
-                            onClick={() => toggleTagInInput(env)}
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 600,
-                              padding: '4px 12px',
-                              borderRadius: '8px',
-                              border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
-                              background: isSelected ? 'var(--accent-dim)' : 'var(--bg-elevated)',
-                              color: isSelected ? 'var(--accent-text)' : 'var(--text-secondary)',
-                              cursor: 'pointer'
-                            }}
-                          >
-                            {isSelected ? `✓ ${env}` : `+ ${env}`}
-                          </button>
+                          <TagChip key={env} tag={env} selected={isSelected} onClick={() => toggleTagInInput(env)} />
                         );
                       })}
                     </div>
@@ -276,28 +246,13 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                   {groupTagOptions.length > 0 && (
                     <div>
                       <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
-                        System or application tags
+                        System or application
                       </div>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', maxHeight: '80px', overflowY: 'auto' }}>
                         {groupTagOptions.map(grp => {
                           const isSelected = tagIncludes(normalizeTags(tagsStr), grp);
                           return (
-                            <button
-                              key={grp}
-                              type="button"
-                              onClick={() => toggleTagInInput(grp)}
-                              style={{
-                                fontSize: '12px',
-                                padding: '4px 8px',
-                                borderRadius: '4px',
-                                border: `1px solid ${isSelected ? 'var(--accent)' : 'var(--border)'}`,
-                                background: isSelected ? 'var(--accent-dim)' : 'rgba(var(--overlay-rgb), 0.04)',
-                                color: isSelected ? 'var(--accent-text)' : 'var(--text-muted)',
-                                cursor: 'pointer'
-                              }}
-                            >
-                              {isSelected ? `✓ ${grp}` : grp}
-                            </button>
+                            <TagChip key={grp} tag={grp} selected={isSelected} onClick={() => toggleTagInInput(grp)} />
                           );
                         })}
                       </div>
@@ -323,7 +278,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             </div>
 
             {/* Check Interval */}
-            <div >
+            <div>
               <label htmlFor="batch-interval-input" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <Clock size={16} color="var(--accent-text)" /> Check interval (seconds)
               </label>

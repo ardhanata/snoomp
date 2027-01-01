@@ -29,8 +29,6 @@ interface Props {
   details: MonitorDetails;
   session: Session;
   actions: MonitorActions;
-  isLight: boolean;
-  tagColors?: Record<string, string>;
   /** Names of the status pages that show it. */
   onPages: string[];
   databaseTab: DatabaseTab;
@@ -44,7 +42,7 @@ interface Props {
 
 /** The page of one monitor. */
 export default function MonitorDetail({
-  monitor: sm, details, session, actions, isLight, tagColors, onPages, databaseTab, onDatabaseTab,
+  monitor: sm, details, session, actions, onPages, databaseTab, onDatabaseTab,
   onEdit, onReport, onDeleted, onOpenIncidents, onOpenStatusPages,
 }: Props) {
   const { token, role } = session;
@@ -222,7 +220,7 @@ export default function MonitorDetail({
             {sm.tags && sm.tags.length > 0 && (
               <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                 {normalizeTags(sm.tags).map((t: string) => (
-                  <TagChip key={t} tag={t} isLight={isLight} tagColorsMap={tagColors} />
+                  <TagChip key={t} tag={t} />
                 ))}
               </div>
             )}

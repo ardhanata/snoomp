@@ -110,6 +110,12 @@ test('cockpit unfiltered and filtered layout + Group by alignment', async ({ pag
   await assertNoHorizontalOverflow(page, 'cockpit 1440 filtered');
   await assertGroupByInsideSidebar(page, 'cockpit 1440 filtered');
   await expect(page.locator('.sidebar-status-count.all')).toHaveText('1');
+  // The choice shows without color: a check mark takes the place of the dot.
+  const chosen = page.locator('aside#sidebar-nav').getByRole('button', { name: 'gis-bpdlh', exact: true });
+  await expect(chosen).toHaveAttribute('aria-pressed', 'true');
+  await expect(chosen.locator('svg')).toBeVisible();
+  await expect(chosen.locator('.tag-chip-dot')).toHaveCount(0);
+  await runAxeCheck(page, 'cockpit filtered');
   await page.screenshot({ path: path.join(SHOT_DIR, '02-cockpit-filtered.png'), fullPage: false });
 
   // Also verify narrower laptop viewport (1280x800).

@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Setup script for Windows servers** (`deploy/windows`): gives the monitoring account the rights to read Windows services without making it an administrator, with undo and a guide.
 
 ### Changed
-- **A calmer interface.** Labels, table heads and group names are in normal letters, not in capitals. Status is a dot or a sign and a word. Tags keep their look.
+- **A calmer interface.** Labels, table heads and group names are in normal letters, not in capitals. Status is a dot or a sign and a word.
+- **Tags** are one neutral chip with a clear outline, the name in the normal text color, and a dot in the color of the tag. A chosen filter has a check mark, a thicker outline and a bolder name, so you do not need color to see it.
 - **Numbers** have the text font with figures of equal width. The code font is for addresses, queries, commands and service names.
 - **The page of a database** has no boxes inside the box. The time of each step of a website check shows once for each step, and the slowest one stands out.
 - **HCP storage** shows each figure once, in one line. Before, the number of tenants was there three times.

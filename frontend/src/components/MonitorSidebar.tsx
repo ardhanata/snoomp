@@ -18,7 +18,6 @@ interface Props {
   actions: MonitorActions;
   openId: string | null;
   onOpen: (monitor: any) => void;
-  isLight: boolean;
   settings: InstanceSettings;
   version: { current: string; latest: string; hasUpdate: boolean };
   onShowUpdate: () => void;
@@ -26,7 +25,7 @@ interface Props {
 
 /** The list of monitors with its search, filters and groups, and the selection of several monitors. */
 export default function MonitorSidebar({
-  role, isOpen, onAdd, onEditSelected, filters, actions, openId, onOpen, isLight, settings, version, onShowUpdate,
+  role, isOpen, onAdd, onEditSelected, filters, actions, openId, onOpen, settings, version, onShowUpdate,
 }: Props) {
   const {
     searchTerm, setSearchTerm, selectedGroupTag, setSelectedGroupTag, selectedEnvTag, setSelectedEnvTag, selectedSiteTag, setSelectedSiteTag,
@@ -226,21 +225,11 @@ export default function MonitorSidebar({
                 System or application group
               </div>
               <div className="sidebar-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                <button
-                  type="button"
-                  className={`filter-chip ${!selectedGroupTag ? 'active' : ''}`}
-                  onClick={() => setSelectedGroupTag(null)}
-                  aria-pressed={!selectedGroupTag}
-                  style={{ fontSize: '12px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedGroupTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
-                >
-                  All systems
-                </button>
+                <TagChip tag="All systems" dot={false} selected={!selectedGroupTag} onClick={() => setSelectedGroupTag(null)} />
                 {groupTags.map(tag => (
                   <TagChip
                     key={tag}
                     tag={tag}
-                    isLight={isLight}
-                    tagColorsMap={settings.appearance?.tag_colors}
                     selected={selectedGroupTag === tag}
                     onClick={() => setSelectedGroupTag(selectedGroupTag === tag ? null : tag)}
                   />
@@ -253,21 +242,11 @@ export default function MonitorSidebar({
                 Environment
               </div>
               <div className="sidebar-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                <button
-                  type="button"
-                  className={`filter-chip ${!selectedEnvTag ? 'active' : ''}`}
-                  onClick={() => setSelectedEnvTag(null)}
-                  aria-pressed={!selectedEnvTag}
-                  style={{ fontSize: '12px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedEnvTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
-                >
-                  All environments
-                </button>
+                <TagChip tag="All environments" dot={false} selected={!selectedEnvTag} onClick={() => setSelectedEnvTag(null)} />
                 {envTags.map(tag => (
                   <TagChip
                     key={tag}
                     tag={tag}
-                    isLight={isLight}
-                    tagColorsMap={settings.appearance?.tag_colors}
                     selected={selectedEnvTag === tag}
                     onClick={() => setSelectedEnvTag(selectedEnvTag === tag ? null : tag)}
                   />
@@ -280,21 +259,11 @@ export default function MonitorSidebar({
                 Site
               </div>
               <div className="sidebar-chips" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                <button
-                  type="button"
-                  className={`filter-chip ${!selectedSiteTag ? 'active' : ''}`}
-                  onClick={() => setSelectedSiteTag(null)}
-                  aria-pressed={!selectedSiteTag}
-                  style={{ fontSize: '12px', padding: '0 8px', borderRadius: '8px', border: '1px solid var(--border)', background: !selectedSiteTag ? 'var(--panel2)' : 'transparent', color: 'var(--text)', cursor: 'pointer' }}
-                >
-                  All sites
-                </button>
+                <TagChip tag="All sites" dot={false} selected={!selectedSiteTag} onClick={() => setSelectedSiteTag(null)} />
                 {SITE_TAGS.map(tag => (
                   <TagChip
                     key={tag}
                     tag={tag}
-                    isLight={isLight}
-                    tagColorsMap={settings.appearance?.tag_colors}
                     selected={selectedSiteTag === tag}
                     onClick={() => setSelectedSiteTag(selectedSiteTag === tag ? null : tag)}
                   />

@@ -320,7 +320,7 @@ export default function PreferencesTagsTab({
                     <>
                       {/* Left: Chip & Usage Count */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                        <TagChip tag={tagItem.name} tagColorsMap={tagColorsMap} isLight={isLight} />
+                        <TagChip tag={tagItem.name} tagColorsMap={tagColorsMap} />
                         <span style={{ fontSize: '12px', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>
                           {tagItem.count} {tagItem.count === 1 ? 'monitor' : 'monitors'}
                         </span>
@@ -356,9 +356,7 @@ export default function PreferencesTagsTab({
 
                         {TAG_COLOR_PRESETS.map((preset) => {
                           const isSelected = assignedColor === preset;
-                          const swatchColor = TAG_COLORS[preset].dark.text;
-                          const swatchBg = TAG_COLORS[preset].dark.bg;
-                          const swatchBorder = TAG_COLORS[preset].dark.border;
+                          const swatch = TAG_COLORS[preset][isLight ? 'light' : 'dark'];
 
                           return (
                             <button
@@ -373,8 +371,8 @@ export default function PreferencesTagsTab({
                                 width: '24px',
                                 height: '24px',
                                 borderRadius: '50%',
-                                background: swatchBg,
-                                border: `1px solid ${swatchBorder}`,
+                                background: swatch,
+                                border: 'none',
                                 cursor: 'pointer',
                                 display: 'inline-flex',
                                 alignItems: 'center',
@@ -386,7 +384,7 @@ export default function PreferencesTagsTab({
                               }}
                             >
                               {isSelected && (
-                                <Icon icon={Check} size={16} weight="bold" color={swatchColor} />
+                                <Icon icon={Check} size={16} weight="bold" color="var(--panel)" />
                               )}
                             </button>
                           );
