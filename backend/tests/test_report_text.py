@@ -157,3 +157,41 @@ def test_no_report_shows_a_port(monkeypatch):
     assert "srv.example.com" in text and "2001:db8::1" in text
     assert str(port) not in text
     assert not any(str(port).encode() in report for report in reports)  # the title of the file
+
+
+def test_redesigned_fleet_utilization_and_executive_labels(monkeypatch):
+    from reportlab.pdfgen.textobject import PDFTextObject
+
+    drawn = []
+    original = PDFTextObject._formatText
+    monkeypatch.setattr(PDFTextObject, "_formatText", lambda self, text: drawn.append(text) or original(self, text))
+
+    def render(fn, *args, **kwargs):
+        drawn.clear()
+        assert _is_pdf(fn(*args, **kwargs))
+        return " ".join(t.decode("latin-1") if isinstance(t, bytes) else str(t) for t in drawn)
+
+    fleet_text = render(
+        pdf.build_fleet_report,
+        [{"name": "web-alpha", "host": "10.99.88.77", "type": "http", "status": "up",
+          "enabled": True, "availability": 95.0, "response_time_ms": 12}],
+        [],
+        99.9,
+    )
+    assert "SLA shortfall" in fleet_text
+    assert "10.99.88.77" not in fleet_text
+    assert "Points below" not in fleet_text
+
+    util_text = render(
+        pdf.build_utilization_report,
+        types.SimpleNamespace(name="srv-1", host="10.0.0.1", port=22, type="ssh"),
+        {"has_metrics": True, "range_hours": 24, "cpu": {"current": 10, "avg": 10, "p95": 10, "max": 10},
+         "partitions": [{"mount": "/var/data", "fstype": "xfs", "size_gb": 100.0, "used_gb": 40.0, "use_pct": 40.0}]},
+    )
+    assert "/var/data" in util_text
+    assert "xfs" not in util_text
+
+    exec_text = render(pdf.build_executive_report, [], {}, 99.9)
+    assert "Monthly average" in exec_text
+    assert "Avg recovery time" in exec_text
+    assert "Average of the months" not in exec_text

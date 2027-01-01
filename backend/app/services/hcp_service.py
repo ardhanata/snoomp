@@ -546,6 +546,8 @@ async def query_hcp_cluster_mapi(
                     "storage_used_formatted": "0 B",
                     "hard_quota_bytes": None,
                     "hard_quota_formatted": "Unlimited",
+                    "storage_free_bytes": None,
+                    "storage_free_formatted": "Unlimited",
                     "used_percent": 0.0,
                     "object_count": 0,
                     "ingested_volume_bytes": 0,
@@ -668,6 +670,7 @@ async def query_hcp_cluster_mapi(
         tenants_list.append(t_info)
 
     cluster_hard_bytes = total_hard_bytes if total_hard_bytes > 0 else None
+    cluster_free_bytes = max(0, cluster_hard_bytes - total_used_bytes) if cluster_hard_bytes else None
     cluster_used_pct = round((total_used_bytes / cluster_hard_bytes * 100.0), 2) if cluster_hard_bytes else 0.0
     cluster_quota_str = format_bytes(cluster_hard_bytes) if cluster_hard_bytes else "Unlimited / Multi-tenant"
 
@@ -688,6 +691,8 @@ async def query_hcp_cluster_mapi(
             "storage_used_formatted": format_bytes(total_used_bytes),
             "hard_quota_bytes": cluster_hard_bytes,
             "hard_quota_formatted": cluster_quota_str,
+            "storage_free_bytes": cluster_free_bytes,
+            "storage_free_formatted": format_bytes(cluster_free_bytes),
             "used_percent": cluster_used_pct,
             "object_count": total_objects,
             "ingested_volume_bytes": total_ingested_bytes,

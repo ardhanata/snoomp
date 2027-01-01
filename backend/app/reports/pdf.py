@@ -43,7 +43,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    BaseDocTemplate, CondPageBreak, Flowable, Frame, PageTemplate,
+    BaseDocTemplate, CondPageBreak, Flowable, Frame, PageBreak, PageTemplate,
     Paragraph, Spacer, Table, TableStyle,
 )
 
@@ -719,8 +719,8 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
         ("Outages", fmt_num(report.get("failures")),
          f"{fmt_num(report.get('total_checks'))} checks", RED if report.get("failures") else None),
         ("Mean outage", fmt_duration(report["mttr_min"] * 60) if report.get("mttr_min") is not None else "—",
-         "Time to recover (MTTR)", None),
-        ("Between outages", fmt_num(report.get("mtbf_hours"), " h"), "On average (MTBF)", None),
+         "Average recovery (MTTR)", None),
+        ("Between outages", fmt_num(report.get("mtbf_hours"), " h"), "Average interval (MTBF)", None),
         ("Response", f"{fmt_num(report.get('avg_response_ms'), ' ms')}",
          f"95% within {fmt_num(report.get('p95_response_ms'), ' ms')}", None),
     ]), Spacer(1, 17)]
@@ -1002,7 +1002,6 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
             used_str = _fmt_storage(p.get("used_gb"), is_size=False)
             p_rows.append([
                 _cell(str(p.get("mount") or "/"), bold=True),
-                _cell(str(p.get("fstype") or "local")),
                 _cell(sz_str),
                 _cell(used_str),
                 _cell(f"{pct:.1f}%", bold=True, colour=col),
@@ -1010,13 +1009,13 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
         if len(partitions) > MAX_PARTITION_ROWS:
             p_rows.append([
                 _cell(f"and {len(partitions) - MAX_PARTITION_ROWS} more", 7.5, MUTED),
-                _cell(""), _cell(""), _cell(""), _cell(""),
+                _cell(""), _cell(""), _cell(""),
             ])
         story += [_table(
-            ["Mount point", "Type", "Size", "Used", "Full"],
+            ["Mount point", "Size", "Used", "Full"],
             p_rows,
-            [CONTENT_W * 0.30, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.16],
-            {2: "RIGHT", 3: "RIGHT", 4: "RIGHT"},
+            [CONTENT_W * 0.46, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.18],
+            {1: "RIGHT", 2: "RIGHT", 3: "RIGHT"},
         ), Spacer(1, 17)]
 
     if is_database:
@@ -1117,43 +1116,19 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
         story += _section("Below the SLA target", f"{len(breaching)} of {len(enabled)} monitors")
         rows = [[
             _cell(m.get("name") or "—", bold=True),
-            _cell(m.get("host") or "—", colour=MUTED),
             _cell(f"{(m.get('availability') or 0):.2f}%", bold=True,
                   colour=RED if (m.get("availability") or 0) < sla_target - 1 else AMBER),
             _cell(f"{sla_target - (m.get('availability') or 0):.2f}"),
         ] for m in breaching]
-        story += [_table(["Monitor", "Host", "Availability", "Points below"], rows,
-                         [CONTENT_W * 0.32, CONTENT_W * 0.38, CONTENT_W * 0.15, CONTENT_W * 0.15],
-                         {2: "RIGHT", 3: "RIGHT"}), Spacer(1, 17)]
-
-    def rank(m):
-        s = (m.get("status") or "").lower()
-        return (0 if s == "down" else 1 if s in _LIMIT
-                else 3 if s == "up" else 2, m.get("availability") or 0)
-
-    story += _section("All monitors", f"average response {fmt_num(sum(lats) / len(lats), ' ms')}" if lats else "")
-    rows = []
-    for m in sorted(mons, key=rank):
-        rows.append([
-            _cell(m.get("name") or "—", bold=True),
-            _cell(m.get("host") or "—", colour=MUTED),
-            _cell(str(m.get("type") or "").upper()),
-            _state_cell(m.get("status")),
-            _cell(f"{m['availability']:.2f}%" if m.get("availability") is not None else "—"),
-            _cell(f"{m['response_time_ms']:,.0f} ms" if (m.get("response_time_ms") or 0) > 0 else "—"),
-        ])
-    story += [_table(
-        ["Monitor", "Host", "Type", "State", "Availability", "Response"], rows,
-        [CONTENT_W * 0.24, CONTENT_W * 0.25, CONTENT_W * 0.10, CONTENT_W * 0.14,
-         CONTENT_W * 0.14, CONTENT_W * 0.13],
-        {4: "RIGHT", 5: "RIGHT"},
-    ), Spacer(1, 17)]
+        story += [_table(["Monitor", "Availability", "SLA shortfall"], rows,
+                         [CONTENT_W * 0.60, CONTENT_W * 0.20, CONTENT_W * 0.20],
+                         {1: "RIGHT", 2: "RIGHT"}), Spacer(1, 17)]
 
     story += _hcp_section(hcp)
 
     story += _section("Recent incidents")
     if not incidents:
-        story += [Paragraph("No incidents in this period.", S_BODY)]
+        story += [Paragraph("No incidents in this period.", S_BODY), Spacer(1, 17)]
     else:
         rows = []
         for inc in incidents:
@@ -1167,7 +1142,32 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
                 _cell(_cause(inc) if to_s != "up" else "—"),
             ])
         story += [_table(["Monitor", "From", "To", "When", "Cause"], rows,
-                         [CONTENT_W * 0.22, CONTENT_W * 0.12, CONTENT_W * 0.12, CONTENT_W * 0.18, CONTENT_W * 0.36])]
+                         [CONTENT_W * 0.22, CONTENT_W * 0.12, CONTENT_W * 0.12, CONTENT_W * 0.18, CONTENT_W * 0.36]),
+                  Spacer(1, 17)]
+
+    def rank(m):
+        s = (m.get("status") or "").lower()
+        return (0 if s == "down" else 1 if s in _LIMIT
+                else 3 if s == "up" else 2, m.get("availability") or 0)
+
+    if len(mons) > 10:
+        story.append(PageBreak())
+
+    story += _section("All monitors", f"average response {fmt_num(sum(lats) / len(lats), ' ms')}" if lats else "")
+    rows = []
+    for m in sorted(mons, key=rank):
+        rows.append([
+            _cell(m.get("name") or "—", bold=True),
+            _cell(str(m.get("type") or "").upper()),
+            _state_cell(m.get("status")),
+            _cell(f"{m['availability']:.2f}%" if m.get("availability") is not None else "—"),
+            _cell(f"{m['response_time_ms']:,.0f} ms" if (m.get("response_time_ms") or 0) > 0 else "—"),
+        ])
+    story += [_table(
+        ["Monitor", "Type", "State", "Availability", "Response"], rows,
+        [CONTENT_W * 0.42, CONTENT_W * 0.12, CONTENT_W * 0.16, CONTENT_W * 0.15, CONTENT_W * 0.15],
+        {3: "RIGHT", 4: "RIGHT"},
+    )]
 
     return _render(story, "Fleet report", "System health", brand=brand)
 
@@ -1255,10 +1255,10 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
         story += [_availability_verdict(current, sla_target, f"{period}, without planned maintenance"), Spacer(1, 16)]
 
     story += [_kpis([
-        ("Average of the months", f"{period_avg:.2f}%" if period_avg is not None else "—",
+        ("Monthly average", f"{period_avg:.2f}%" if period_avg is not None else "—",
          f"{len(observed)} months with data" if observed else "No history",
          None if period_avg is None or period_avg >= sla_target else AMBER),
-        ("Mean time to recovery", f"{fmt_num(mttr)} min" if mttr is not None else "—",
+        ("Avg recovery time", f"{fmt_num(mttr)} min" if mttr is not None else "—",
          mttr_sub, None),
     ]), Spacer(1, 17)]
 

@@ -195,6 +195,45 @@ def test_cluster_report_excludes_errored_buckets_from_breaches():
     assert b"Warning" not in broken_section
 
 
+def test_cluster_report_redesign_free_space_no_access_and_empty_summary():
+    from app.reports.hcp_pdf import build_hcp_cluster_report
+
+    cluster_data = {
+        "status": "ok",
+        "cluster": {
+            "storage_used_bytes": 36 * TB,
+            "storage_used_formatted": "36.00 TB",
+            "hard_quota_bytes": 600 * TB,
+            "hard_quota_formatted": "600.00 TB",
+            "used_percent": 6.0,
+            "object_count": 1200,
+        },
+        "tenants_summary": {"healthy_count": 2, "warning_count": 0, "critical_count": 0},
+        "tenants": [
+            {"name": "active-tenant", "status": "ok", "storage_used_bytes": 36 * TB,
+             "storage_used_formatted": "36.00 TB", "hard_quota_formatted": "500.00 TB",
+             "used_percent": 7.2, "object_count": 1200, "namespaces_accessible": True},
+            {"name": "idle-tenant", "status": "ok", "storage_used_bytes": 0,
+             "storage_used_formatted": "0 B", "hard_quota_formatted": "100.00 TB",
+             "used_percent": 0.0, "object_count": 0, "namespaces_accessible": False},
+        ],
+        "namespaces": [{"name": "b1", "tenant_name": "active-tenant", "status": "ok",
+                        "storage_used_bytes": 36 * TB, "used_percent": 7.2}],
+    }
+    pdf = build_hcp_cluster_report(type("H", (), {"name": "hcp", "host": "hcp", "site": "dc"})(), cluster_data)
+    text = _pdf_text(pdf)
+    assert b"564.00 TB" in text
+    assert b"Not limited" not in text
+    assert b"worst state" not in text
+    assert b"All 2 tenants and 1 buckets within quota" in text or b"All 2 tenants and 1 bucket" in text
+    assert b"Delegated" not in text
+    assert b"Restricted" not in text
+    assert b"active-tenant" in text
+    assert b"1 empty tenant" in text
+    assert b"idle-tenant" in text
+    assert b"/Count 2" in pdf  # Summary page 1 + tenant condition list page 2
+
+
 def test_quota_states_preserves_alarm_when_status_error_has_no_message():
     from app.services.hcp_sync import _quota_states
 
