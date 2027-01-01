@@ -186,7 +186,7 @@ export default function MonitorReport({ monitor, session, onClose, downloading, 
 
                 {utilizationData.partitions && utilizationData.partitions.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)' }}>
                       Fullest volumes
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>

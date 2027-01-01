@@ -86,14 +86,13 @@ export const MonitorRow: React.FC<MonitorRowProps> = React.memo(({
           <span
             style={{
               fontSize: '12px',
-              fontFamily: 'Noto Sans Mono, monospace',
               fontVariantNumeric: 'tabular-nums',
               color: latency >= 1000 ? 'var(--warn)' : 'var(--muted)',
               fontWeight: 400,
               flexShrink: 0
             }}
           >
-            {latency}ms
+            {latency} ms
           </span>
         )}
       </div>

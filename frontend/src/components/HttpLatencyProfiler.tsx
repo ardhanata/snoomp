@@ -1,15 +1,8 @@
 import React, { useState } from 'react';
 import {
-  Pulse,
-  Globe,
-  Lock,
   ShieldCheck,
-  HardDrives,
-  DownloadSimple,
   CaretDown,
-  CaretUp,
-  Info,
-  Radio
+  CaretUp
 } from '@phosphor-icons/react';
 import { plural } from '../utils/plural';
 import { formatDate } from '../utils/time';
@@ -46,7 +39,6 @@ interface HttpLatencyProfilerProps {
 
 export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monitor }) => {
   const [showAnatomy, setShowAnatomy] = useState(false);
-  const [hoveredPhase, setHoveredPhase] = useState<string | null>(null);
 
   const totalTime = monitor.response_time_ms && monitor.response_time_ms > 0 ? monitor.response_time_ms : 0;
   const timing: HttpTimingData | undefined = monitor.metrics?.timing;
@@ -60,207 +52,55 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
   const phases = [
     {
       id: 'dns',
-      name: 'DNS Lookup',
+      name: 'DNS lookup',
       ms: timing.dns_ms,
-      color: '#38bdf8',
-      icon: Globe,
       desc: 'Find the IP address'
     },
     {
       id: 'tcp',
-      name: 'TCP Connect',
+      name: 'TCP connect',
       ms: timing.tcp_ms,
-      color: '#818cf8',
-      icon: Radio,
       desc: 'Connect to the server'
     },
     ...(timing.tls_ms > 0 ? [{
       id: 'tls',
-      name: 'TLS Handshake',
+      name: 'TLS handshake',
       ms: timing.tls_ms,
-      color: '#a855f7',
-      icon: Lock,
       desc: 'Start the encryption'
     }] : []),
     {
       id: 'ttfb',
       name: 'Server',
       ms: timing.ttfb_ms,
-      color: '#f59e0b',
-      icon: HardDrives,
       desc: 'Wait for the server'
     },
     {
       id: 'transfer',
       name: 'Download',
       ms: timing.transfer_ms,
-      color: 'var(--up)',
-      icon: DownloadSimple,
       desc: 'Get the content'
     }
   ];
 
-  const sumMs = phases.reduce((acc, p) => acc + p.ms, 0) || 1;
   const slowest = phases.reduce((a, b) => (b.ms > a.ms ? b : a));
 
   return (
-    <div
-      style={{
-        marginTop: '16px',
-        background: 'var(--bg-elevated)',
-        border: `1px solid ${totalTime >= 1000 ? 'var(--color-warning)' : 'var(--border)'}`,
-        borderRadius: 'var(--radius-md)',
-        padding: '16px 16px',
-        boxShadow: 'var(--shadow-sm)',
-        transition: 'border-color 0.2s ease'
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            style={{
-              width: '28px',
-              height: '28px',
-              borderRadius: '8px',
-              background: 'var(--accent-dim)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--accent-text)'
-            }}
-          >
-            <Pulse size={16} />
+    <div style={{ marginTop: '24px' }}>
+      <div className="section-title" style={{ alignItems: 'baseline' }}>
+        <h2 style={{ fontSize: 'inherit', margin: 0, fontWeight: 'inherit' }}>Time of each step</h2>
+        <span style={{ color: totalTime >= 1000 ? 'var(--color-warning)' : 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{totalTime.toFixed(0)} ms in total</span>
+      </div>
+      <dl className="http-steps">
+        {phases.map(p => (
+          <div key={p.id} className={p.id === slowest.id ? 'is-slowest' : undefined} title={p.desc}>
+            <dt>{p.name}</dt>
+            <dd className="http-step-bar" aria-hidden="true"><i style={{ width: `${Math.max(1, (slowest.ms > 0 ? p.ms / slowest.ms : 0) * 100)}%` }} /></dd>
+            <dd>{p.ms < 10 ? p.ms.toFixed(1) : p.ms.toFixed(0)} ms</dd>
           </div>
-          <div>
-            <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '0.02em', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              Time of each step
-            </div>
-          </div>
-        </div>
+        ))}
+      </dl>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              fontSize: '14px',
-              fontWeight: 700,
-              fontFamily: 'var(--font-mono)',
-              color: totalTime >= 1000 ? 'var(--color-warning)' : 'var(--text-primary)'
-            }}
-          >
-            {totalTime.toFixed(1)} ms
-          </span>
-        </div>
-      </div>
-
-      <div style={{ marginBottom: '12px' }}>
-        <div
-          style={{
-            height: '16px',
-            width: '100%',
-            borderRadius: '4px',
-            overflow: 'hidden',
-            display: 'flex',
-            background: 'var(--bg-void)',
-            border: '1px solid var(--border)'
-          }}
-        >
-          {phases.map((p) => {
-            const pct = Math.max(2, (p.ms / sumMs) * 100);
-            const isHovered = hoveredPhase === p.id;
-            return (
-              <div
-                key={p.id}
-                onMouseEnter={() => setHoveredPhase(p.id)}
-                onMouseLeave={() => setHoveredPhase(null)}
-                style={{
-                  width: `${pct}%`,
-                  height: '100%',
-                  background: p.color,
-                  opacity: hoveredPhase ? (isHovered ? 1 : 0.4) : 0.9,
-                  transition: 'opacity 0.2s, transform 0.2s',
-                  }}
-                title={`${p.name}: ${p.ms.toFixed(1)} ms (${pct.toFixed(1)}%)`}
-              />
-            );
-          })}
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginTop: '8px' }}>
-          {phases.map((p) => (
-            <div
-              key={p.id}
-              onMouseEnter={() => setHoveredPhase(p.id)}
-              onMouseLeave={() => setHoveredPhase(null)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '12px',
-                cursor: 'pointer',
-                opacity: hoveredPhase ? (hoveredPhase === p.id ? 1 : 0.5) : 1
-              }}
-            >
-              <div style={{ width: '8px', height: '8px', borderRadius: '2px', background: p.color }} />
-              <span style={{ color: 'var(--text-muted)' }}>{p.name}:</span>
-              <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--text-primary)' }}>
-                {p.ms.toFixed(1)}ms
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: `repeat(auto-fit, minmax(130px, 1fr))`,
-          gap: '8px',
-          marginBottom: '12px'
-        }}
-      >
-        {phases.map((p) => {
-          const pct = Math.round((p.ms / sumMs) * 100);
-          const isHighest = p.id === slowest.id;
-          const isHovered = hoveredPhase === p.id;
-
-          return (
-            <div
-              key={p.id}
-              onMouseEnter={() => setHoveredPhase(p.id)}
-              onMouseLeave={() => setHoveredPhase(null)}
-              style={{
-                background: isHovered ? 'var(--bg-elevated)' : 'var(--bg-secondary)',
-                border: `1px solid ${isHighest ? p.color : (isHovered ? 'var(--border-focus)' : 'var(--border)')}`,
-                borderRadius: '8px',
-                padding: '8px 12px',
-                position: 'relative',
-                transition: 'all 0.15s ease',
-                cursor: 'pointer'
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                <span style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <p.icon size={12} style={{ color: p.color }} />
-                  {p.name}
-                </span>
-                <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--text-primary)', fontWeight: 700 }}>
-                  {pct}%
-                </span>
-              </div>
-
-              <div style={{ fontSize: '14px', fontWeight: 700, fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>
-                {p.ms.toFixed(1)} <span style={{ fontSize: '12px', fontWeight: 400, color: 'var(--text-muted)' }}>ms</span>
-              </div>
-
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                {p.desc}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      <div style={{ borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+      <div>
         <button
           type="button"
           onClick={() => setShowAnatomy(!showAnatomy)}
@@ -268,10 +108,11 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
             width: '100%',
             background: 'transparent',
             border: 'none',
-            padding: '8px 4px',
+            padding: '8px 0',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: 'flex-start',
+            gap: '4px',
             cursor: 'pointer',
             color: 'var(--accent-text)',
             fontSize: '12px',
@@ -279,7 +120,6 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
           }}
         >
           <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Info size={16} />
             {showAnatomy ? 'Hide details' : 'Show details'}
           </span>
           {showAnatomy ? <CaretUp size={16} /> : <CaretDown size={16} />}
@@ -288,11 +128,7 @@ export const HttpLatencyProfiler: React.FC<HttpLatencyProfilerProps> = ({ monito
         {showAnatomy && (
           <div
             style={{
-              marginTop: '8px',
-              padding: '16px',
-              background: 'var(--bg-void)',
-              borderRadius: '8px',
-              border: '1px solid var(--border)'
+              marginTop: '8px'
             }}
           >
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>

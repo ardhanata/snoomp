@@ -211,7 +211,7 @@ const PublicStatusPage: React.FC<{ slug: string }> = ({ slug }) => {
         {logoUrl ? (
           <img src={logoUrl} alt="" height="32" style={{ maxWidth: '160px', objectFit: 'contain' }} />
         ) : hasCustomBrandName ? (
-          <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em' }}>{customBrandName}</span>
+          <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text)' }}>{customBrandName}</span>
         ) : (
           <SnoompLogo width={96} />
         )}
@@ -282,7 +282,7 @@ export const PublicStatusIndex: React.FC = () => {
         {indexLogoUrl ? (
           <img src={indexLogoUrl} alt={indexBrandName || 'Status'} height="32" style={{ maxWidth: '160px', objectFit: 'contain' }} />
         ) : hasCustomIndexBrand ? (
-          <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em' }}>{indexBrandName}</span>
+          <span style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text)' }}>{indexBrandName}</span>
         ) : (
           <SnoompLogo width={96} />
         )}

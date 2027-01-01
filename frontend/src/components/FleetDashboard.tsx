@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type React from 'react';
 import { CaretDown, CaretRight, CheckCircle, FileText, Warning, XCircle } from '@phosphor-icons/react';
 import '../styles/fleet.css';
 import { HistoryStrip, StripLegend } from './HistoryStrip';
@@ -225,7 +226,7 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
   const track = useRef<HTMLDivElement>(null);
   const count = fleet.bucket_count;
 
-  const { rows, peaks } = useMemo(() => {
+  const rows = useMemo(() => {
     const groups = new Map<string, any[]>();
     for (const m of monitors) {
       const name = groupBy === 'system' ? systemOf(m.tags) ?? 'No system' : normalizeTags(m.tags).find(isSiteTag)?.toUpperCase() ?? 'No site';
@@ -241,21 +242,13 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
       return { key: `group:${name}`, name, history: combine(items.map(i => i.history), count), members: items };
     });
     list.sort((a, b) => share(b.history) - share(a.history) || a.name.localeCompare(b.name));
-    const known = monitors.map(m => fleet.monitors[m.id]).filter(Boolean);
-    return {
-      rows: list,
-      peaks: Array.from({ length: count }, (_, i) => {
-        const down = known.filter(h => (h.down[i] ?? 0) > 0).length;
-        return { down, warn: known.filter(h => (h.warn[i] ?? 0) > 0 && !((h.down[i] ?? 0) > 0)).length };
-      }),
-    };
+    return list;
   }, [fleet, monitors, groupBy, count]);
 
   const single = rows.length === 1;
   const isOpen = (row: Row) => single || Boolean(open[row.key]);
   const shown: (Row & { child?: boolean })[] = rows.flatMap(row => (isOpen(row) ? [row, ...(row.members as Row[]).map(m => ({ ...m, child: true }))] : [row]));
   const allOpen = rows.every(isOpen);
-  const top = Math.max(1, ...peaks.map(p => p.down + p.warn));
 
   const move = (event: React.PointerEvent) => {
     const area = track.current?.getBoundingClientRect();
@@ -274,7 +267,6 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
   const details = () => {
     if (!tip || hover === null) return null;
     const when = <strong>{slotLabel(fleet, hover)}</strong>;
-    if (tip.row === 'peaks') return <>{when}<span>{plural(peaks[hover].down, 'monitor')} down</span><span>{peaks[hover].warn} above a limit</span></>;
     const row = shown.find(r => r.key === tip.row);
     if (!row) return null;
     const down = row.history.down[hover];
@@ -314,25 +306,7 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
         </div>
       </div>
       <div className="fleet-timeline" ref={box} onPointerMove={move} onPointerLeave={leave}>
-        <div className="fleet-row fleet-peaks" data-row="peaks">
-          <span className="fleet-row-name">Monitors with a problem</span>
-          <div className="fleet-track" ref={track}>
-            <span className="fleet-peak-max" aria-hidden="true">{top}</span>
-            <svg viewBox={`0 0 ${count * 10} 48`} preserveAspectRatio="none" role="img" aria-label={`Monitors with a problem over time, ${top} at most`}>
-              {peaks.map((p, i) => {
-                const downHeight = (p.down / top) * 48;
-                const warnHeight = (p.warn / top) * 48;
-                return p.down + p.warn ? (
-                  <React.Fragment key={i}>
-                    <rect className="strip-down" x={i * 10 + 1} width={8} y={48 - downHeight} height={downHeight} />
-                    <rect className="strip-warn" x={i * 10 + 1} width={8} y={48 - downHeight - warnHeight} height={warnHeight} />
-                  </React.Fragment>
-                ) : null;
-              })}
-            </svg>
-          </div>
-        </div>
-        {shown.map(row => {
+        {shown.map((row, index) => {
           const up = availability(row.members ? row.members.map(m => m.history) : [row.history]);
           const text = up === null ? 'No data' : percent(up);
           return (
@@ -346,7 +320,7 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
                 <span title={row.name}>{row.name}</span>
                 {row.members ? <small>{row.members.length}<span className="sr-only"> monitors</span></small> : null}
               </span>
-              <div className="fleet-track"><HistoryStrip history={row.history} count={count} label={`${row.name}: ${up === null ? 'no data' : `${text} available, ${plural(row.history.failed, 'failed check')}`}`} /></div>
+              <div className="fleet-track" ref={index === 0 ? track : undefined}><HistoryStrip history={row.history} count={count} label={`${row.name}: ${up === null ? 'no data' : `${text} available, ${plural(row.history.failed, 'failed check')}`}`} /></div>
               <span className="fleet-number">{text}</span>
             </button>
           );
@@ -360,7 +334,6 @@ const Timeline = ({ fleet, monitors, hover, setHover, onSelect }: {
         ) : null}
       </div>
       <StripLegend warn="Above a limit" />
-      <p className="fleet-note">Bar height: the share of {groupBy === 'system' ? 'the system' : 'the site'} that had a problem, or the share of checks for one monitor.</p>
     </section>
   );
 };

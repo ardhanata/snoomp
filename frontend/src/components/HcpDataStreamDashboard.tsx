@@ -50,17 +50,13 @@ const LINE: React.CSSProperties = { borderBottom: '1px solid var(--border)' };
 const ICON_BUTTON: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '36px', height: '36px', padding: 0 };
 const PATH: React.CSSProperties = { ...TD, fontFamily: 'var(--font-mono)', maxWidth: '360px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
 
-const TONES = {
-  up: { background: 'rgba(var(--up-rgb), 0.08)', color: 'var(--color-up)' },
-  warn: { background: 'rgba(var(--warn-rgb), 0.08)', color: 'var(--color-warning)' },
-  down: { background: 'rgba(var(--down-rgb), 0.08)', color: 'var(--color-down)' },
-};
+const TONES = { up: 'var(--color-up)', warn: 'var(--color-warning)', down: 'var(--color-down)' };
 
 /** Small rates in KB/s, because 0 MB/s would hide them. */
 const formatRate = (bytes: number) => (bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB/s` : `${(bytes / 1024 ** 2).toFixed(1)} MB/s`);
 
-const Badge = ({ tone, children }: { tone: keyof typeof TONES; children: React.ReactNode }) => (
-  <span style={{ ...TONES[tone], fontSize: '12px', fontWeight: 600, padding: '4px 8px', borderRadius: '4px', whiteSpace: 'nowrap' }}>{children}</span>
+const State = ({ tone, children }: { tone: keyof typeof TONES; children: React.ReactNode }) => (
+  <span style={{ color: TONES[tone], fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>{children}</span>
 );
 
 const Empty = ({ children }: { children: React.ReactNode }) => (
@@ -196,12 +192,12 @@ const Overview = ({ data }: { data: any }) => {
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '12px' }}>
           {flagged.map((t: any) => (
-            <div key={`${t.name}/${t.kind}`} style={{ ...ROW, flexWrap: 'nowrap', padding: '8px 12px', borderRadius: '8px', background: 'var(--surface-sunken)', border: '1px solid var(--border)' }}>
+            <div key={`${t.name}/${t.kind}`} style={{ ...ROW, flexWrap: 'nowrap' }}>
               <div style={{ minWidth: 0 }}>
                 <div style={TITLE}>{t.name}</div>
                 <div style={{ ...NOTE, overflowWrap: 'anywhere' }}>{t.reason}</div>
               </div>
-              <Badge tone={FLAG[t.kind][0]}>{FLAG[t.kind][1]}</Badge>
+              <State tone={FLAG[t.kind][0]}>{FLAG[t.kind][1]}</State>
             </div>
           ))}
         </div>
@@ -267,7 +263,7 @@ const Traffic = ({ data, onProbe }: { data: any; onProbe?: (tenant: string, buck
           </thead>
           <tbody>
             {rows.map((s: any) => (
-              <tr key={`${s.tenant_name}/${s.namespace_name}`} style={LINE}>
+              <tr key={`${s.tenant_name}/${s.namespace_name}`}>
                 <td style={TD}>
                   <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.namespace_name}</div>
                   <div style={NOTE}>{s.tenant_name}</div>
@@ -315,7 +311,7 @@ const Nodes = ({ data }: { data: any }) => (data.nodes.length ? (
       <div key={n.node_number} style={{ ...PANEL, borderColor: n.reporting ? 'var(--border)' : 'rgba(var(--down-rgb), 0.4)' }}>
         <div style={{ ...ROW, marginBottom: '4px' }}>
           <h2 style={TITLE}>Node {n.node_number}</h2>
-          <Badge tone={n.reporting ? 'up' : 'down'}>{n.reporting ? 'Reporting' : 'Not reporting'}</Badge>
+          <State tone={n.reporting ? 'up' : 'down'}>{n.reporting ? 'Reporting' : 'Not reporting'}</State>
         </div>
         <p style={{ ...NOTE, marginBottom: '16px' }}>
           <span style={{ fontFamily: 'var(--font-mono)' }}>{n.frontend_ip || 'No IP address'}</span>{n.reporting ? null : `, last data ${ageOf(n.timestamp)}`}
@@ -348,9 +344,9 @@ const Probes = ({ data }: { data: any }) => (
           </thead>
           <tbody>
             {data.probes.map((p: any) => (
-              <tr key={p.id} style={LINE}>
+              <tr key={p.id}>
                 <td style={{ ...TD, fontWeight: 600, color: 'var(--text-primary)' }}>{p.tenant_name} / {p.namespace_name}</td>
-                <td style={TD}><Badge tone={p.success ? 'up' : 'down'}>{p.success ? 'Answered' : 'Failed'}</Badge></td>
+                <td style={TD}><State tone={p.success ? 'up' : 'down'}>{p.success ? 'Answered' : 'Failed'}</State></td>
                 <td style={TD}>{Math.round(p.latency_ms).toLocaleString()} ms</td>
                 <td style={TD}>{formatMoment(p.timestamp)}</td>
                 <td style={{ ...TD, color: 'var(--text-muted)' }}>{p.success ? `HTTP ${p.status_code}` : p.error_message}</td>
@@ -374,7 +370,7 @@ const Investigation = ({ data }: { data: any }) => (
             <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>Address</th><th style={TH}>Requests</th><th style={TH}>Errors</th><th style={TH}>Sent</th></tr></thead>
             <tbody>
               {data.top_clients.map((c: any) => (
-                <tr key={c.client_ip} style={LINE}>
+                <tr key={c.client_ip}>
                   <td style={{ ...TD, fontFamily: 'var(--font-mono)' }}>{c.client_ip}</td>
                   <td style={TD}>{c.requests.toLocaleString()}</td>
                   <td style={{ ...TD, color: c.errors ? 'var(--color-warning)' : 'var(--text-muted)' }}>{c.errors.toLocaleString()} ({c.errors && c.error_rate_percent < 0.1 ? '<0.1' : c.error_rate_percent}%)</td>
@@ -393,8 +389,8 @@ const Investigation = ({ data }: { data: any }) => (
             <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>Status</th><th style={TH}>Bucket and user</th><th style={TH}>Count</th><th style={TH}>Latest example</th></tr></thead>
             <tbody>
               {data.errors.map((e: any) => (
-                <tr key={`${e.status_code}/${e.method}/${e.tenant_name}/${e.namespace_name}/${e.user_name}`} style={LINE}>
-                  <td style={TD}><Badge tone={e.status_code >= 500 ? 'down' : 'warn'}>{e.status_code}</Badge></td>
+                <tr key={`${e.status_code}/${e.method}/${e.tenant_name}/${e.namespace_name}/${e.user_name}`}>
+                  <td style={TD}><State tone={e.status_code >= 500 ? 'down' : 'warn'}>{e.status_code}</State></td>
                   <td style={TD}>
                     <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{e.tenant_name} / {e.namespace_name}</div>
                     <div style={NOTE}>{e.user_name || 'Anonymous'}</div>
@@ -416,7 +412,7 @@ const Investigation = ({ data }: { data: any }) => (
           <thead><tr style={{ ...LINE, color: 'var(--text-muted)' }}><th style={TH}>When</th><th style={TH}>Client</th><th style={TH}>Bucket</th><th style={TH}>Request</th><th style={TH}>Time</th><th style={TH}>Sent</th><th style={TH}>Speed</th></tr></thead>
           <tbody>
             {data.slowest.map((r: any, i: number) => (
-              <tr key={`${r.time}${r.path}${i}`} style={LINE}>
+              <tr key={`${r.time}${r.path}${i}`}>
                 <td style={TD}>{formatMoment(r.time)}</td>
                 <td style={{ ...TD, fontFamily: 'var(--font-mono)' }}>{r.client_ip}</td>
                 <td style={TD}>{r.tenant_name} / {r.namespace_name}</td>

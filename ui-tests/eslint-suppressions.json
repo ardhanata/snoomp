@@ -8,9 +8,6 @@
     }
   },
   "src/components/BatchEditModal.tsx": {
-    "snoomp/no-emoji": {
-      "count": 2
-    },
     "snoomp/no-raw-colour": {
       "count": 1
     }
@@ -49,25 +46,11 @@
     },
     "snoomp/design-scale": {
       "count": 1
-    },
-    "snoomp/no-emoji": {
-      "count": 2
-    },
-    "snoomp/no-raw-colour": {
-      "count": 2
     }
   },
   "src/components/HcpTenantModal.tsx": {
     "no-restricted-syntax": {
       "count": 2
-    },
-    "snoomp/no-emoji": {
-      "count": 1
-    }
-  },
-  "src/components/HttpLatencyProfiler.tsx": {
-    "snoomp/no-raw-colour": {
-      "count": 4
     }
   },
   "src/components/IncidentsPage.tsx": {
@@ -94,9 +77,6 @@
     },
     "snoomp/design-scale": {
       "count": 8
-    },
-    "snoomp/no-emoji": {
-      "count": 3
     }
   },
   "src/components/MonitorReport.tsx": {
@@ -111,7 +91,7 @@
   },
   "src/components/MonitorSidebar.tsx": {
     "snoomp/design-scale": {
-      "count": 4
+      "count": 3
     }
   },
   "src/components/NotificationDialog.tsx": {
@@ -152,7 +132,7 @@
   },
   "src/components/TagChip.tsx": {
     "snoomp/no-raw-colour": {
-      "count": 36
+      "count": 12
     }
   },
   "src/components/TopBar.tsx": {

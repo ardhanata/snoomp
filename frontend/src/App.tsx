@@ -17,6 +17,7 @@ import type { StatusPageData } from './components/StatusPages';
 import { Toast } from './components/Toast';
 import type { ToastMessage, ToastTone } from './components/Toast';
 import TopBar from './components/TopBar';
+import { TagColors } from './components/TagChip';
 import type { View } from './components/TopBar';
 import { useMonitorActions } from './hooks/useMonitorActions';
 import { useMonitorDetails } from './hooks/useMonitorDetails';
@@ -44,7 +45,7 @@ const IncidentsPage = React.lazy(() => import('./components/IncidentsPage'));
 const ExecutiveDashboard = React.lazy(() => import('./components/ExecutiveDashboard'));
 
 const TITLES: Partial<Record<View, string>> = {
-  executive: 'Executive Dashboard', 'status-pages': 'Status Pages', incidents: 'Incidents', preferences: 'Preferences', hcp: 'HCP Storage', 'monitor-form': 'Monitor',
+  executive: 'Executive dashboard', 'status-pages': 'Status pages', incidents: 'Incidents', preferences: 'Preferences', hcp: 'HCP storage', 'monitor-form': 'Monitor',
 };
 /** Pages without the list of monitors. */
 const FULL_WIDTH: View[] = ['executive', 'incidents', 'preferences', 'monitor-form'];
@@ -434,7 +435,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
       case 'hcp': return <HcpStorageDashboard canEdit={role === 'admin' || role === 'editor'} token={token} apiUrl={API_URL} onToast={showToast} />;
       default: return selectedMonitor ? (
         <MonitorDetail key={selectedMonitor.id} monitor={selectedMonitor} details={details} session={session} actions={actions}
-          isLight={theme === 'light'} tagColors={instanceSettings.appearance?.tag_colors} onPages={pagesWith([selectedMonitor.id])}
+          onPages={pagesWith([selectedMonitor.id])}
           databaseTab={databaseTab} onDatabaseTab={setDatabaseTab} onEdit={() => openEditMonitor(selectedMonitor)}
           onReport={() => setReportMonitor(selectedMonitor)} onDeleted={() => setSelectedMonitor(null)}
           onOpenIncidents={openIncidents} onOpenStatusPages={() => openView('status-pages')} />
@@ -446,6 +447,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
   };
 
   return (
+    <TagColors.Provider value={instanceSettings.appearance?.tag_colors}>
     <div className="app-root" style={{ display: 'flex', flexDirection: 'column', minHeight: '100dvh' }}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <TopBar view={view} hasMonitor={Boolean(selectedMonitor)} live={data.live} onOpen={openView} theme={theme} onTheme={setTheme} role={role}
@@ -475,7 +477,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
           {fullWidth ? null : (
             <MonitorSidebar role={role} isOpen={drawerOpen} onAdd={openAddMonitor}
               onEditSelected={() => setIsBatchEditOpen(true)} monitorCount={monitors.length} filters={filters} actions={actions}
-              openId={view === 'dashboard' ? selectedMonitorId ?? null : null} onOpen={openMonitor} isLight={theme === 'light'}
+              openId={view === 'dashboard' ? selectedMonitorId ?? null : null} onOpen={openMonitor}
               settings={instanceSettings} version={version} onShowUpdate={() => setShowUpdate(true)} />
           )}
           {/* Only for the pointer: Esc and the button in the menu close the list too. */}
@@ -515,6 +517,7 @@ function Workspace({ session, look, onToken }: WorkspaceProps) {
         ) : null}
       </React.Suspense>
     </div>
+    </TagColors.Provider>
   );
 }
 

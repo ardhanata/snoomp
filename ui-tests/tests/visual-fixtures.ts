@@ -4,6 +4,8 @@ import path from 'node:path';
 export const DEFAULT_SCREENSHOT_DIR = path.join(os.tmpdir(), 'snoomp-ui-verify');
 
 export const WINRM_ID = 'winrm-gisdb-001';
+export const DATABASE_ID = 'db-mis-003';
+export const WEBSITE_ID = 'http-fdb-004';
 
 export function buildFixtures() {
   const now = Date.now();
@@ -87,7 +89,7 @@ export function buildFixtures() {
       },
     },
     {
-      id: 'db-mis-003',
+      id: DATABASE_ID,
       name: 'MIS PROD DB',
       type: 'db',
       host: '192.0.2.30',
@@ -104,7 +106,7 @@ export function buildFixtures() {
       metrics: {},
     },
     {
-      id: 'http-fdb-004',
+      id: WEBSITE_ID,
       name: 'Dev_FDB Daprog',
       type: 'http',
       host: 'fdb.example.internal',
@@ -118,7 +120,13 @@ export function buildFixtures() {
       tags: ['sakti', 'dev', 'drc'],
       config_json: { scheme: 'https', method: 'GET' },
       recent_heartbeats: heartbeatsUp.slice(-30).map(h => ({ status: h.status })),
-      metrics: {},
+      metrics: {
+        timing: { dns_ms: 1.2, tcp_ms: 2.4, tls_ms: 5.1, ttfb_ms: 13.6, transfer_ms: 1.1, total_ms: 23.4, bottleneck: 'ttfb' },
+        status_code: 200,
+        ssl_expiry_days: 64,
+        valid_ssl: true,
+        certificate: { subject: 'fdb.example.internal', issuer: 'Example CA', expires_at: iso(64 * 24 * 3600_000) },
+      },
     },
   ];
 
@@ -249,7 +257,47 @@ export function buildFixtures() {
     status_summary: { up: 3, down: 0, warning: 1, critical: 0 },
   };
 
-  return { targets, heartbeatsUp, winrmMetrics, fleet, settings, reportSchedules, stats };
+  const databaseMetrics = Array.from({ length: 24 }, (_, i) => ({
+    checked_at: iso(-(23 - i) * 3600_000),
+    details_json: { connections_current: 30 + (i % 9), cache_hit_ratio: 99.2, storage_size_mb: 86_000 + i },
+  }));
+
+  const databaseStatus = {
+    type: 'postgresql',
+    info: {
+      storage_size_mb: 86_425, database_count: 5, active_connections: 42, max_connections: 200, shared_buffers: '8GB',
+      effective_cache_size: '24GB', uptime_seconds: 41 * 86_400 + 22_320, version: 'PostgreSQL 16.4',
+    },
+    slow_queries: [
+      { pid: 20418, usename: 'mis_app', client_addr: '192.0.2.31', application_name: 'mis-api', datname: 'mis', state: 'active', duration_sec: 412, query: 'SELECT * FROM invoices WHERE paid_at IS NULL ORDER BY due_at' },
+      { pid: 20871, usename: 'report', client_addr: null, application_name: null, datname: 'reporting', state: 'idle in transaction', duration_sec: 12.6, query: 'SELECT day, sum(amount) FROM ledger GROUP BY day' },
+    ],
+    tables: [{ table_name: 'mis', total_size: '61 GB' }, { table_name: 'reporting', total_size: '18 GB' }],
+    tablespaces: [{ tablespace_name: 'pg_default', location: '/var/lib/postgresql/16/main', size: '84 GB' }],
+  };
+
+  const tenant = (name: string, status: string, used: number, open: boolean) => ({
+    name, status, used_percent: used, soft_quota_pct: 85, storage_used_bytes: used * 1024 ** 3, storage_used_formatted: `${used} GB`,
+    hard_quota_formatted: '100 GB', storage_free_formatted: `${100 - used} GB`, ingested_volume_formatted: `${used} GB`,
+    object_count: used * 1000, namespaces_accessible: open, warning_namespaces_count: 0,
+  });
+  const hcp = [{
+    id: 'hcp-1', name: 'Object storage', site: 'dc', host: 'admin.storage.example.internal', port: 9090, is_cluster: true, tenant_name: '*',
+    last_status: 'warning', last_sync_at: iso(-6 * 60_000), last_response_time_ms: 2400, last_error: null, username: 'monitor',
+    metrics: {
+      is_cluster: true,
+      cluster: { storage_used_formatted: '20.10 TB', hard_quota_formatted: '31.00 TB', used_percent: 64.8, soft_quota_pct: 85, object_count: 32_811_037, ingested_volume_formatted: '19.50 TB', total_tenants: 3 },
+      tenants: [tenant('scans', 'warning', 91, true), tenant('archive', 'ok', 44, true), tenant('research', 'critical', 97, false)],
+      namespaces: [
+        { name: 'photo-scans', tenant_name: 'scans', status: 'warning', storage_used_bytes: 1862 * 1024 ** 3, storage_used_formatted: '1.82 TB', hard_quota_bytes: 2048 * 1024 ** 3, hard_quota_formatted: '2.00 TB', used_percent: 91, tenant_used_percent: 21, tenant_quota_formatted: '10.00 TB', object_count: 910_022 },
+        { name: 'receipts', tenant_name: 'archive', status: 'ok', storage_used_bytes: 900 * 1024 ** 3, storage_used_formatted: '900.00 GB', hard_quota_bytes: 0, hard_quota_formatted: null, used_percent: 0, tenant_used_percent: 11, tenant_quota_formatted: '8.00 TB', object_count: 220_022 },
+      ],
+      tenants_summary: { healthy_count: 1, warning_count: 1, critical_count: 1 },
+      namespaces_summary: { warning_count: 1, critical_count: 0 },
+    },
+  }];
+
+  return { targets, heartbeatsUp, winrmMetrics, databaseMetrics, databaseStatus, hcp, fleet, settings, reportSchedules, stats };
 }
 
 export function resolveMockApi(pathname: string, method: string, role: 'admin' | 'viewer' = 'admin'): { status: number; body: unknown } | null {
@@ -267,6 +315,8 @@ export function resolveMockApi(pathname: string, method: string, role: 'admin' |
   if (cleanPath === '/api/dashboard/fleet') return { status: 200, body: fx.fleet };
   if (cleanPath === `/api/dashboard/targets/${WINRM_ID}/heartbeats`) return { status: 200, body: fx.heartbeatsUp };
   if (cleanPath === `/api/dashboard/targets/${WINRM_ID}/metrics`) return { status: 200, body: fx.winrmMetrics };
+  if (cleanPath === `/api/dashboard/targets/${DATABASE_ID}/metrics`) return { status: 200, body: fx.databaseMetrics };
+  if (cleanPath === `/api/dashboard/targets/${DATABASE_ID}/db-engine-status`) return { status: 200, body: fx.databaseStatus };
   if (/^\/api\/dashboard\/targets\/[^/]+\/heartbeats$/.test(cleanPath)) return { status: 200, body: fx.heartbeatsUp };
   if (/^\/api\/dashboard\/targets\/[^/]+\/metrics$/.test(cleanPath)) return { status: 200, body: [] };
   if (/^\/api\/dashboard\/targets\/[^/]+\/incidents$/.test(cleanPath)) return { status: 200, body: [] };
@@ -274,7 +324,7 @@ export function resolveMockApi(pathname: string, method: string, role: 'admin' |
   if (cleanPath === '/api/status-pages/' || cleanPath === '/api/status-pages') return { status: 200, body: [] };
   if (cleanPath === '/api/notifications/' || cleanPath === '/api/notifications') return { status: 200, body: [] };
   if (cleanPath === '/api/report-schedules/' || cleanPath === '/api/report-schedules') return { status: 200, body: fx.reportSchedules };
-  if (cleanPath === '/api/hcp/tenants' || cleanPath === '/api/hcp/endpoints') return { status: 200, body: [] };
+  if (cleanPath === '/api/hcp/tenants' || cleanPath === '/api/hcp/endpoints') return { status: 200, body: fx.hcp };
   if (cleanPath === '/api/credentials/' || cleanPath === '/api/credentials') return { status: 200, body: [] };
   if (cleanPath === '/api/users/' || cleanPath === '/api/users') return { status: 200, body: [] };
   if (cleanPath === '/api/audit/' || cleanPath === '/api/audit') return { status: 200, body: [] };

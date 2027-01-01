@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 const FOLDER = new URL('../frontend/src/styles/', import.meta.url);
 /** Violations from before this check. A number may only go down. */
-const KNOWN = { 'dashboard.css': 13, 'executive.css': 3 };
+const KNOWN = { 'dashboard.css': 12, 'executive.css': 3 };
 const TEXT_SIZES = [12, 14, 16, 20, 28, 44];
 
 let failed = false;

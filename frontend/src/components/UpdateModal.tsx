@@ -3,14 +3,11 @@ import React, { useEffect, useState } from 'react';
 import {
   X,
   ArrowsClockwise,
-  ArrowCircleUp,
   CheckCircle,
   Warning,
   ArrowSquareOut,
-  TerminalWindow,
   Copy,
   Check,
-  ShieldCheck,
   CircleNotch,
   Calendar,
   Stack
@@ -126,35 +123,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     >
       {/* Modal Header */}
       <div style={{
-        padding: '16px 20px',
-        borderBottom: '1px solid var(--border)',
+        padding: '20px 20px 0',
         display: 'flex',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        background: 'rgba(var(--overlay-rgb), 0.02)'
+        justifyContent: 'space-between'
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '8px',
-            background: 'var(--accent-glow, rgba(var(--accent-rgb), 0.12))',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--accent-text)'
-          }}>
-            <ShieldCheck size={20} />
-          </div>
-          <div>
-            <h2 id="update-modal-title" style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
-              Software Updates
-            </h2>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-              Software version
-            </div>
-          </div>
-        </div>
+        <h2 id="update-modal-title" style={{ fontSize: '20px', fontWeight: 700, margin: 0, color: 'var(--text-primary)' }}>
+          Software updates
+        </h2>
         <IconButton
           icon={<X size={20} />}
           variant="neutral"
@@ -213,29 +189,20 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             {/* Status Card */}
             {updateInfo.has_update ? (
               <div style={{
-                background: 'linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.08))',
-                border: '1px solid rgba(var(--accent-rgb), 0.3)',
-                borderRadius: '12px',
-                padding: '16px 16px',
                 display: 'flex',
                 alignItems: 'flex-start',
                 gap: '16px'
               }}>
-                <ArrowCircleUp size={24} style={{ color: 'var(--accent-text)', flexShrink: 0, marginTop: '4px' }} />
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
-                      Update Available: v{updateInfo.latest_version}
+                      Version {updateInfo.latest_version} is available
                     </span>
                     <span style={{
-                      fontSize: '12px',
-                      background: 'rgba(var(--accent-rgb), 0.2)',
-                      color: 'var(--accent-text)',
-                      padding: '4px 8px',
-                      borderRadius: '12px',
-                      fontWeight: 600
+                      fontSize: '14px',
+                      color: 'var(--text-muted)'
                     }}>
-                      Current: v{updateInfo.current_version}
+                      You have {updateInfo.current_version}
                     </span>
                   </div>
 
@@ -260,10 +227,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       maxHeight: '140px',
                       overflowY: 'auto',
                       whiteSpace: 'pre-wrap',
-                      background: 'var(--surface-sunken)',
-                      padding: '8px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid var(--border)'
+                      paddingRight: '8px'
                     }}>
                       {updateInfo.release_notes}
                     </div>
@@ -324,7 +288,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <TerminalWindow size={12} /> Docker Compose:
+                        Docker Compose
                       </span>
                       <button
                         type="button"
@@ -373,7 +337,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <TerminalWindow size={12} /> Linux installer:
+                        Linux installer
                       </span>
                       <button
                         type="button"
@@ -419,9 +383,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
       {/* Footer Actions */}
       <div style={{
-        padding: '12px 20px',
-        borderTop: '1px solid var(--border)',
-        background: 'rgba(var(--overlay-rgb), 0.02)',
+        padding: '0 20px 20px',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -445,7 +407,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           }}
         >
           <ArrowsClockwise size={16} className={loading ? 'spin' : ''} />
-          {loading ? 'Checking...' : 'Check Again'}
+          {loading ? 'Checking...' : 'Check again'}
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -465,7 +427,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 borderRadius: '8px'
               }}
             >
-              Release Notes <ArrowSquareOut size={12} />
+              Release notes <ArrowSquareOut size={12} />
             </a>
           )}
           <button

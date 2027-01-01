@@ -55,12 +55,12 @@ interface Props {
 }
 
 const REPORT_TYPE_LABELS: Record<ReportType, string> = {
-  fleet: 'Fleet Summary',
-  executive: 'Executive Summary',
-  monitor: 'Single Monitor',
-  utilization: 'Resource Utilization',
-  hcp_cluster: 'HCP Cluster',
-  hcp_tenant: 'HCP Tenant',
+  fleet: 'Fleet summary',
+  executive: 'Executive summary',
+  monitor: 'One monitor',
+  utilization: 'Resource utilization',
+  hcp_cluster: 'HCP cluster',
+  hcp_tenant: 'HCP tenant',
 };
 
 const PERIOD_LABELS: Record<PeriodOption, string> = {

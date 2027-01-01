@@ -32,7 +32,7 @@ export const ResourceMeter: React.FC<{ name: string; note?: string | null; value
           <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>{name}</span>
           {note ? <span style={{ fontSize: '12px', color: 'var(--muted)' }}>{note}</span> : null}
         </div>
-        <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', fontWeight: 600, color: value === null || value === undefined ? 'var(--muted)' : 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+        <span style={{ fontSize: '12px', fontWeight: 600, color: value === null || value === undefined ? 'var(--muted)' : 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
           {percentText(value)}
         </span>
       </div>

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { createContext, useContext } from 'react';
+import { Check } from '@phosphor-icons/react';
 import { normalizeTag } from '../utils/tags';
 
 export type TagColorPreset = 'violet' | 'teal' | 'magenta' | 'indigo' | 'sky' | 'slate';
@@ -12,68 +13,28 @@ export const TAG_COLOR_PRESETS: TagColorPreset[] = [
   'slate'
 ];
 
-export interface TagColorsDefinition {
-  dark: { bg: string; text: string; border: string };
-  light: { bg: string; text: string; border: string };
-}
-
-export const TAG_COLORS: Record<TagColorPreset, TagColorsDefinition> = {
-  violet: {
-    dark: { bg: '#2a2147', text: '#cbb8ff', border: '#43357a' },
-    light: { bg: '#efe9ff', text: '#4b2bb0', border: '#cdbff5' }
-  },
-  teal: {
-    dark: { bg: '#0f2f33', text: '#7fe0d4', border: '#1d5a60' },
-    light: { bg: '#def5f1', text: '#0b5f58', border: '#a5ddd6' }
-  },
-  magenta: {
-    dark: { bg: '#3a1d33', text: '#ff9fd8', border: '#6b2f5c' },
-    light: { bg: '#fde6f3', text: '#9c1f6b', border: '#f3b6d9' }
-  },
-  indigo: {
-    dark: { bg: '#1d2547', text: '#a9bcff', border: '#34428a' },
-    light: { bg: '#e6ebff', text: '#2a3fb0', border: '#b9c4f5' }
-  },
-  sky: {
-    dark: { bg: '#0f2a3a', text: '#86d3ff', border: '#1d5473' },
-    light: { bg: '#e0f3ff', text: '#075985', border: '#a8d8f5' }
-  },
-  slate: {
-    dark: { bg: '#232833', text: '#c5ccdb', border: '#3a4152' },
-    light: { bg: '#eceff4', text: '#3b4558', border: '#cfd5e0' }
-  }
+/** The dot of a tag, in each theme. The name has the normal text color. */
+export const TAG_COLORS: Record<TagColorPreset, { dark: string; light: string }> = {
+  violet: { dark: '#cbb8ff', light: '#4b2bb0' },
+  teal: { dark: '#7fe0d4', light: '#0b5f58' },
+  magenta: { dark: '#ff9fd8', light: '#9c1f6b' },
+  indigo: { dark: '#a9bcff', light: '#2a3fb0' },
+  sky: { dark: '#86d3ff', light: '#075985' },
+  slate: { dark: '#c5ccdb', light: '#3b4558' }
 };
 
 export function isCustomHex(val?: string | null): boolean {
   return typeof val === 'string' && /^#[0-9a-fA-F]{6}$/.test(val.trim());
 }
 
-// Derives theme-aware high-contrast chip colors from a hex override.
-export function computeCustomTagColors(hex: string, isLightMode: boolean): { bg: string; text: string; border: string } {
-  const cleanHex = hex.trim();
-  const r = parseInt(cleanHex.slice(1, 3), 16) || 59;
-  const g = parseInt(cleanHex.slice(3, 5), 16) || 130;
-  const b = parseInt(cleanHex.slice(5, 7), 16) || 246;
-
-  if (isLightMode) {
-    const textR = Math.round(r * 0.60);
-    const textG = Math.round(g * 0.60);
-    const textB = Math.round(b * 0.60);
-    return {
-      bg: `rgba(${r}, ${g}, ${b}, 0.12)`,
-      border: `rgba(${r}, ${g}, ${b}, 0.35)`,
-      text: `#${textR.toString(16).padStart(2, '0')}${textG.toString(16).padStart(2, '0')}${textB.toString(16).padStart(2, '0')}`
-    };
-  } else {
-    const textR = Math.min(255, Math.round(r * 1.35 + 45));
-    const textG = Math.min(255, Math.round(g * 1.35 + 45));
-    const textB = Math.min(255, Math.round(b * 1.35 + 45));
-    return {
-      bg: `rgba(${r}, ${g}, ${b}, 0.18)`,
-      border: `rgba(${r}, ${g}, ${b}, 0.45)`,
-      text: `#${textR.toString(16).padStart(2, '0')}${textG.toString(16).padStart(2, '0')}${textB.toString(16).padStart(2, '0')}`
-    };
-  }
+/** A custom color, made lighter on a dark page and darker on a light page, so that the dot stays visible. */
+export function customDotColor(hex: string, isLightMode: boolean): string {
+  const channel = (at: number) => {
+    const value = parseInt(hex.trim().slice(at, at + 2), 16);
+    const shown = isLightMode ? value * 0.6 : Math.min(255, value * 1.35 + 45);
+    return Math.round(shown).toString(16).padStart(2, '0');
+  };
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
 }
 
 // Hashes by char code sum mod 6; 'prod' and 'mis-bpdlh' are pinned.
@@ -100,143 +61,43 @@ export function resolveTagColor(
   return TAG_COLOR_PRESETS[idx];
 }
 
+/** The colors that an administrator chose, by tag. */
+export const TagColors = createContext<Record<string, string> | undefined>(undefined);
+
 interface TagChipProps {
   tag: string;
-  tagColorsMap?: Record<string, TagColorPreset | string>;
-  isLight?: boolean;
-  className?: string;
+  /** Another text than the tag, such as DC for the site dc. */
+  label?: string;
+  /** Instead of the saved colors, for the preview in Preferences. */
+  tagColorsMap?: Record<string, string>;
+  /** False for a choice that is not a tag, such as "All systems". */
+  dot?: boolean;
   onClick?: () => void;
-  onRemove?: () => void;
   selected?: boolean;
-  style?: React.CSSProperties;
+  /** The tag goes away on save. */
+  struck?: boolean;
+  id?: string;
+  children?: React.ReactNode;
 }
 
-export const TagChip: React.FC<TagChipProps> = ({
-  tag,
-  tagColorsMap,
-  isLight,
-  className = '',
-  onClick,
-  onRemove,
-  selected = false,
-  style
-}) => {
-  const norm = normalizeTag(tag);
-  const customOverride = tagColorsMap?.[norm];
+/** A neutral chip: the name, and a dot in the color of the tag. A chosen one has a check mark and a thicker outline, so nobody needs color to see it. */
+export const TagChip: React.FC<TagChipProps> = ({ tag, label, tagColorsMap, dot = true, onClick, selected = false, struck, id, children }) => {
+  const saved = useContext(TagColors);
+  const colors = tagColorsMap ?? saved;
+  const custom = colors?.[normalizeTag(tag)];
+  const color = isCustomHex(custom)
+    ? { dark: customDotColor(custom!, false), light: customDotColor(custom!, true) }
+    : TAG_COLORS[resolveTagColor(tag, colors)];
 
-  const isLightMode = isLight !== undefined
-    ? isLight
-    : (typeof document !== 'undefined' && document.documentElement.getAttribute('data-theme') === 'light');
-
-  let colorDef: { bg: string; text: string; border: string };
-  if (isCustomHex(customOverride)) {
-    colorDef = computeCustomTagColors(customOverride!, isLightMode);
-  } else {
-    const preset = resolveTagColor(tag, tagColorsMap);
-    colorDef = TAG_COLORS[preset][isLightMode ? 'light' : 'dark'];
-  }
-
-  const chipStyle: React.CSSProperties = {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '4px',
-    padding: '0 8px',
-    fontSize: '12px',
-    fontWeight: 500,
-    lineHeight: '22px',
-    borderRadius: '8px',
-    border: `1px solid ${colorDef.border}`,
-    backgroundColor: colorDef.bg,
-    color: colorDef.text,
-    cursor: onClick ? 'pointer' : 'default',
-    userSelect: 'none',
-    whiteSpace: 'nowrap',
-    fontFamily: 'inherit',
-    boxShadow: selected ? `0 0 0 2px var(--accent-text)` : undefined,
-    transition: 'opacity 0.15s ease, transform 0.15s ease',
-    ...style
-  };
-
-  const removeButton = onRemove ? (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onRemove();
-      }}
-      aria-label={`Remove tag ${tag}`}
-      style={{
-        background: 'none',
-        border: 'none',
-        color: 'inherit',
-        cursor: 'pointer',
-        padding: 0,
-        display: 'inline-flex',
-        alignItems: 'center',
-        fontSize: '12px',
-        opacity: 0.7,
-        marginLeft: '4px'
-      }}
-      onMouseEnter={(e) => { e.currentTarget.style.opacity = '1'; }}
-      onMouseLeave={(e) => { e.currentTarget.style.opacity = '0.7'; }}
-    >
-      &times;
-    </button>
-  ) : null;
-
-  if (onClick) {
-    if (onRemove) {
-      // Avoid nesting <button> inside <button>: render container <span> with sibling buttons
-      return (
-        <span
-          className={`tag-chip tag-chip--composite ${selected ? 'is-selected' : ''} ${className}`.trim()}
-          style={{ ...chipStyle, cursor: 'default', padding: '0 4px 0 8px' }}
-        >
-          <button
-            type="button"
-            className="tag-chip__action"
-            aria-pressed={selected}
-            onClick={onClick}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'inherit',
-              padding: 0,
-              font: 'inherit',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center'
-            }}
-          >
-            {tag}
-          </button>
-          {removeButton}
-        </span>
-      );
-    }
-
-    return (
-      <button
-        type="button"
-        className={`tag-chip tag-chip--interactive ${selected ? 'is-selected' : ''} ${className}`.trim()}
-        aria-pressed={selected}
-        onClick={onClick}
-        style={chipStyle}
-      >
-        <span>{tag}</span>
-      </button>
-    );
-  }
-
-  return (
-    <span
-      className={`tag-chip ${selected ? 'is-selected' : ''} ${className}`.trim()}
-      style={chipStyle}
-    >
-      <span>{tag}</span>
-      {removeButton}
-    </span>
+  const content = (
+    <>
+      {selected ? <Check size={12} weight="bold" aria-hidden="true" /> : dot ? <i className="tag-chip-dot" style={{ '--dot-dark': color.dark, '--dot-light': color.light } as React.CSSProperties} aria-hidden="true" /> : null}
+      <span>{label ?? tag}</span>
+    </>
   );
+  return onClick
+    ? <button type="button" id={id} className="tag-chip" aria-pressed={selected} onClick={onClick}>{content}</button>
+    : <span id={id} className={`tag-chip ${struck ? 'is-struck' : ''}`.trim()}>{content}{children}</span>;
 };
 
 export default TagChip;

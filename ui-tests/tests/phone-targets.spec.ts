@@ -11,9 +11,7 @@ async function heights(all: Locator): Promise<number[]> {
 test('the filter chips of the list are 36px on a touch screen', async ({ page }) => {
   await open(page, '/', '.fleet-timeline');
   await page.getByRole('button', { name: 'Open monitor list' }).click();
-  for (const chips of ['.sidebar-chips .filter-chip', '.sidebar-chips .tag-chip']) {
-    for (const height of await heights(page.locator(chips))) expect(height, chips).toBe(36);
-  }
+  for (const height of await heights(page.locator('.sidebar-chips button'))) expect(height).toBe(36);
 });
 
 test('icon buttons are 44px and a status page card fits 360px', async ({ page, admin }) => {
