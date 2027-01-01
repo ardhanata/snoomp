@@ -321,7 +321,7 @@ export default function PreferencesTagsTab({
                       {/* Left: Chip & Usage Count */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                         <TagChip tag={tagItem.name} tagColorsMap={tagColorsMap} isLight={isLight} />
-                        <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>
+                        <span style={{ fontSize: '12px', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>
                           {tagItem.count} {tagItem.count === 1 ? 'monitor' : 'monitors'}
                         </span>
                       </div>

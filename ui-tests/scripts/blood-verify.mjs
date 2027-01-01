@@ -304,7 +304,7 @@ const ROUTES = [
         const b = kids[row * 2 + 1].getBoundingClientRect();
         return Math.abs(a.y - b.y) <= 2 && b.x > a.x + a.width * 0.5;
       });
-      const saveBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Save Monitor');
+      const saveBtn = Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Save monitor');
       const saveR = saveBtn ? saveBtn.getBoundingClientRect() : null;
       const text = document.body.innerText || '';
       return {

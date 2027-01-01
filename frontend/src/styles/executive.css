@@ -1,7 +1,7 @@
 /* Executive summary. The order is that of the Core System page: status, systems, trends. */
 .exec { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1920px; margin: 0 auto; padding: 24px; }
 .exec-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; padding-bottom: 8px; }
-.exec-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+.exec-head h1 { font-size: 28px; font-weight: 700; }
 .exec-head p { min-height: 20px; margin-top: 4px; color: var(--muted); }
 .exec-quarter { align-self: center; padding: 0 4px 0 12px; font-size: 12px; color: var(--muted); }
 
@@ -28,9 +28,9 @@ button.exec-card:hover { background: var(--panel2); border-color: var(--border-h
 .exec-card.is-main { border-top: 4px solid var(--accent); padding-top: 17px; }
 .exec-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .exec-card-name { min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.exec-card-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 36px; font-weight: 700; line-height: 40px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.exec-card-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 36px; font-weight: 700; line-height: 40px; font-variant-numeric: tabular-nums; }
 .exec-card-figure .is-below { color: var(--warn); }
-.exec-change { font-size: 12px; font-weight: 600; line-height: 16px; letter-spacing: 0; color: var(--muted); }
+.exec-change { font-size: 12px; font-weight: 600; line-height: 16px; color: var(--muted); }
 .exec-change.is-better { color: var(--up); }
 .exec-change.is-worse { color: var(--down); }
 .exec-budget { display: flex; flex-direction: column; gap: 8px; }

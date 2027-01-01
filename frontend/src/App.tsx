@@ -44,7 +44,7 @@ const IncidentsPage = React.lazy(() => import('./components/IncidentsPage'));
 const ExecutiveDashboard = React.lazy(() => import('./components/ExecutiveDashboard'));
 
 const TITLES: Partial<Record<View, string>> = {
-  executive: 'Executive Dashboard', 'status-pages': 'Status Pages', incidents: 'Incidents', preferences: 'Preferences', hcp: 'HCP Storage', 'monitor-form': 'Monitor',
+  executive: 'Executive dashboard', 'status-pages': 'Status pages', incidents: 'Incidents', preferences: 'Preferences', hcp: 'HCP storage', 'monitor-form': 'Monitor',
 };
 /** Pages without the list of monitors. */
 const FULL_WIDTH: View[] = ['executive', 'incidents', 'preferences', 'monitor-form'];

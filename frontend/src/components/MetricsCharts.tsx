@@ -40,12 +40,7 @@ function ResourceHistoryChartImpl({ metricsHistory, resourceHours }: ResourceHis
   return (
     <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
       <AreaChart data={data}>
-        <defs>
-          <linearGradient id="gCpu" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--c1)" stopOpacity={0.25} /><stop offset="95%" stopColor="var(--c1)" stopOpacity={0} /></linearGradient>
-          <linearGradient id="gMem" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--c2)" stopOpacity={0.25} /><stop offset="95%" stopColor="var(--c2)" stopOpacity={0} /></linearGradient>
-          <linearGradient id="gDisk" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--c3)" stopOpacity={0.25} /><stop offset="95%" stopColor="var(--c3)" stopOpacity={0} /></linearGradient>
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+        <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis
           dataKey="timestamp"
           type="number"
@@ -67,9 +62,9 @@ function ResourceHistoryChartImpl({ metricsHistory, resourceHours }: ResourceHis
           labelFormatter={(ts: any) => formatDateTime(Number(ts))}
           contentStyle={TOOLTIP_STYLE}
         />
-        <Area type="monotone" dataKey="cpu" name="CPU" stroke="var(--c1)" fill="url(#gCpu)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-        <Area type="monotone" dataKey="mem" name="Memory" stroke="var(--c2)" fill="url(#gMem)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
-        <Area type="monotone" dataKey="disk" name="Disk" stroke="var(--c3)" fill="url(#gDisk)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+        <Area type="monotone" dataKey="cpu" name="CPU" stroke="var(--c1)" fill="none" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+        <Area type="monotone" dataKey="mem" name="Memory" stroke="var(--c2)" fill="none" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+        <Area type="monotone" dataKey="disk" name="Disk" stroke="var(--c3)" fill="none" strokeWidth={1.5} dot={false} isAnimationActive={false} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -103,13 +98,7 @@ function LatencyChartImpl({ heartbeats, variant }: LatencyChartProps) {
   return (
     <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
       <AreaChart data={data}>
-        <defs>
-          <linearGradient id={v.gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="5%" stopColor="var(--accent)" stopOpacity={v.stopOpacity} />
-            <stop offset="95%" stopColor="var(--accent)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+        <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis dataKey="time" stroke="var(--text-muted)" fontSize={10} tick={AXIS_TICK} interval="preserveStartEnd" minTickGap={40} />
         <YAxis
           stroke="var(--text-muted)"
@@ -124,7 +113,7 @@ function LatencyChartImpl({ heartbeats, variant }: LatencyChartProps) {
           dataKey="latency"
           name="Latency"
           stroke="var(--accent)"
-          fill={`url(#${v.gradientId})`}
+          fill="none"
           strokeWidth={v.strokeWidth}
           dot={false}
           isAnimationActive={false}

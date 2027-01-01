@@ -33,7 +33,7 @@ const NOTIFICATION_TYPES = [
     ],
   },
   {
-    group: 'Chat Platforms',
+    group: 'Chat platforms',
     options: [
       { value: 'discord', label: 'Discord' },
       { value: 'telegram', label: 'Telegram' },
@@ -48,7 +48,7 @@ const NOTIFICATION_TYPES = [
     ],
   },
   {
-    group: 'Push Services',
+    group: 'Push services',
     options: [
       { value: 'gotify', label: 'Gotify' },
       { value: 'ntfy', label: 'Ntfy' },
@@ -340,8 +340,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
       <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', height: '100%', maxHeight: '88vh' }}>
         {/* Header */}
         <div style={{
-          padding: '16px 20px',
-          borderBottom: '1px solid var(--border)',
+          padding: '20px 20px 0',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -401,7 +400,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
 
           {/* Type Select */}
           <div>
-            <label style={labelStyle}>Notification Type</label>
+            <label style={labelStyle}>Type</label>
             <select
               value={type}
               onChange={e => handleTypeChange(e.target.value)}
@@ -419,9 +418,9 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
             </select>
           </div>
 
-          {/* Friendly Name */}
+          {/* Name */}
           <div>
-            <label style={labelStyle}>Friendly Name *</label>
+            <label style={labelStyle}>Name *</label>
             <input
               type="text"
               required
@@ -449,7 +448,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
               </div>
               <div>
-                <label style={labelStyle}>Bot Username (Optional)</label>
+                <label style={labelStyle}>Bot username (optional)</label>
                 <input
                   type="text"
                   placeholder="Snoomp Bot"
@@ -475,7 +474,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           {type === 'telegram' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={labelStyle}>Bot Token *</label>
+                <label style={labelStyle}>Bot token *</label>
                 <input
                   type="password"
                   required
@@ -520,7 +519,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
               </div>
               <div>
-                <label style={labelStyle}>Channel (Optional)</label>
+                <label style={labelStyle}>Channel (optional)</label>
                 <input
                   type="text"
                   placeholder="#alerts"
@@ -530,7 +529,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
               </div>
               <div>
-                <label style={labelStyle}>Bot Username (Optional)</label>
+                <label style={labelStyle}>Bot username (optional)</label>
                 <input
                   type="text"
                   placeholder="Snoomp"
@@ -677,13 +676,13 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                     onChange={e => updateConfig('webhookContentType', e.target.value)}
                     style={fieldStyle}
                   >
-                    <option value="json">JSON (Default)</option>
-                    <option value="form-data">Multipart / Form-Data</option>
+                    <option value="json">JSON (default)</option>
+                    <option value="form-data">Multipart form data</option>
                   </select>
                 </div>
               </div>
               <div>
-                <label style={labelStyle}>Additional Headers (JSON format)</label>
+                <label style={labelStyle}>More headers (JSON format)</label>
                 <input
                   type="text"
                   placeholder='{"Authorization": "Bearer token"}'
@@ -714,7 +713,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           {type === 'pushover' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={labelStyle}>User Key *</label>
+                <label style={labelStyle}>User key *</label>
                 <input
                   type="password"
                   required
@@ -725,7 +724,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
               </div>
               <div>
-                <label style={labelStyle}>Application Token *</label>
+                <label style={labelStyle}>Application token *</label>
                 <input
                   type="password"
                   required
@@ -753,7 +752,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                 />
               </div>
               <div>
-                <label style={labelStyle}>Application Token *</label>
+                <label style={labelStyle}>Application token *</label>
                 <input
                   type="password"
                   required
@@ -798,7 +797,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <label style={{ ...labelStyle, marginBottom: 0 }}>Apprise Destination URI(s) *</label>
+                  <label style={{ ...labelStyle, marginBottom: 0 }}>Apprise addresses *</label>
                   <button
                     type="button"
                     onClick={handleValidateApprise}
@@ -818,7 +817,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                     }}
                   >
                     {validatingApprise && <CircleNotch size={12} className="spin" />}
-                    <span>Validate Syntax</span>
+                    <span>Check the syntax</span>
                   </button>
                 </div>
 
@@ -912,7 +911,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
           )}
 
           {/* Channel Assignment Toggles */}
-          <div style={{ marginTop: '8px', paddingTop: '16px', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px', cursor: 'pointer' }}>
               <input
                 type="checkbox"

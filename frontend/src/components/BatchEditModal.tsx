@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Stack, Tag, Clock, Power, ArrowsClockwise } from '@phosphor-icons/react';
+import { X, Tag, Clock, Power, ArrowsClockwise } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import IconButton from './IconButton';
 
@@ -130,12 +130,9 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
       <div style={{ width: '100%', padding: '24px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <div style={{ padding: '8px', borderRadius: 'var(--radius-md)', background: 'var(--accent-dim)', color: 'var(--accent-text)' }}>
-              <Stack size={20} />
-            </div>
             <div>
               <h3 id="batch-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Batch Edit ({selectedCount} Monitors)
+                Edit {selectedCount} monitors
               </h3>
               <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
                 Empty fields do not change.
@@ -155,8 +152,8 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             
             {assignedTagsList.length > 0 && (
-              <div style={{ background: 'rgba(var(--overlay-rgb), 0.03)', padding: '12px 12px', borderRadius: '8px', border: '1px solid var(--border)' }}>
-                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>
+              <div style={{ }}>
+                <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '8px' }}>
                   Current tags
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
@@ -179,7 +176,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                         }}
                       >
                         <span>{name}</span>
-                        <span style={{ opacity: 0.6, fontSize: '12px', fontFamily: 'var(--font-mono)' }}>({count})</span>
+                        <span style={{ opacity: 0.6, fontSize: '12px' }}>({count})</span>
                         <button
                           type="button"
                           onClick={() => toggleRemoveTag(name)}
@@ -207,7 +204,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             )}
 
             {/* Tag Modification */}
-            <div role="group" aria-labelledby="batch-tag-mod" style={{ background: 'var(--bg-void)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
+            <div role="group" aria-labelledby="batch-tag-mod" >
               <div id="batch-tag-mod" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                 <Tag size={16} color="var(--accent-text)" /> Tags
               </div>
@@ -231,7 +228,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                   onClick={() => setTagAction('replace')}
                   style={{ fontSize: '12px', padding: '8px 4px', borderRadius: '8px', background: tagAction === 'replace' ? 'var(--accent-dim)' : 'transparent', border: `1px solid ${tagAction === 'replace' ? 'var(--accent)' : 'var(--border)'}`, color: tagAction === 'replace' ? 'var(--accent-text)' : 'var(--text-muted)', cursor: 'pointer', textAlign: 'center' }}
                 >
-                  Replace All
+                  Replace all
                 </button>
                 <button
                   type="button"
@@ -246,7 +243,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '12px' }}>
                   {/* Environment Tags */}
                   <div>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Environment
                     </div>
                     <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -278,7 +275,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                   {/* System or application tags */}
                   {groupTagOptions.length > 0 && (
                     <div>
-                      <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                         System or application tags
                       </div>
                       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', maxHeight: '80px', overflowY: 'auto' }}>
@@ -309,7 +306,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
 
                   {/* Tag Input */}
                   <div>
-                    <label htmlFor="batch-tags-input" style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>
+                    <label htmlFor="batch-tags-input" style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)', marginBottom: '4px' }}>
                       Tags
                     </label>
                     <input
@@ -326,9 +323,9 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             </div>
 
             {/* Check Interval */}
-            <div style={{ background: 'var(--bg-void)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
+            <div >
               <label htmlFor="batch-interval-input" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <Clock size={16} color="var(--accent-text)" /> Check Interval (seconds)
+                <Clock size={16} color="var(--accent-text)" /> Check interval (seconds)
               </label>
               <input
                 id="batch-interval-input"
@@ -343,9 +340,9 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
             </div>
 
             {/* Enabled / Disabled State */}
-            <div role="group" aria-labelledby="batch-active-status" style={{ background: 'var(--bg-void)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border)' }}>
+            <div role="group" aria-labelledby="batch-active-status" >
               <div id="batch-active-status" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                <Power size={16} color="var(--accent-text)" /> Active Status
+                <Power size={16} color="var(--accent-text)" /> Active
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
@@ -353,7 +350,7 @@ export const BatchEditModal: React.FC<BatchEditModalProps> = ({
                   onClick={() => setEnabledState('keep')}
                   style={{ flex: 1, fontSize: '12px', padding: '8px', borderRadius: '8px', background: enabledState === 'keep' ? 'var(--accent-dim)' : 'transparent', border: `1px solid ${enabledState === 'keep' ? 'var(--accent)' : 'var(--border)'}`, color: enabledState === 'keep' ? 'var(--accent-text)' : 'var(--text-muted)', cursor: 'pointer' }}
                 >
-                  Keep State
+                  Unchanged
                 </button>
                 <button
                   type="button"

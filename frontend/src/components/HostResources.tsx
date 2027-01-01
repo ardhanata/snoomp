@@ -26,14 +26,12 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
             <ResourceMeter name="Disk" value={sm.metrics.disk_percent} note={sm.metrics.disk_total_gb != null ? `${sm.metrics.disk_total_gb} GB total` : null} />
           </div>
 
-          <div style={{ height: '1px', background: 'var(--border)', margin: '16px 0' }} />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '16px' }}>
             <div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)' }}>Uptime</div>
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>Since last reboot</div>
             </div>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '14px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
               {formatUptime(typeof sm.metrics?.uptime === 'string' ? sm.metrics.uptime : null)}
             </div>
           </div>
@@ -74,14 +72,14 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
                       const isWindowsDrive = /^[A-Za-z]:(?:\\.*|\/?)$/.test(fs);
                       const isNfs = (Boolean(fs) && !isWindowsDrive && fs.includes(':')) || (typeof dk.mount === 'string' && dk.mount.toLowerCase().includes('nfs'));
                       return (
-                        <tr key={idx} style={{ borderBottom: idx < visibleDisks.length - 1 ? '1px solid var(--border)' : 'none' }}>
+                        <tr key={idx}>
                           <td style={{ padding: '8px 0', verticalAlign: 'middle' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                               <span style={{ fontWeight: 600, color: 'var(--text)' }} title={dk.mount}>
                                 {dk.mount}
                               </span>
                               {isNfs && (
-                                <span style={{ fontSize: '12px', background: 'var(--panel2)', border: '1px solid var(--border)', color: 'var(--muted)', padding: '0px 4px', borderRadius: '4px', fontWeight: 500 }}>
+                                <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
                                   NFS
                                 </span>
                               )}
@@ -95,12 +93,12 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
                           <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                               <Meter label={`${dk.mount} used`} value={pct} />
-                              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--text)', fontVariantNumeric: 'tabular-nums', minWidth: '36px', textAlign: 'right' }}>
+                              <span style={{ fontSize: '12px', color: 'var(--text)', fontVariantNumeric: 'tabular-nums', minWidth: '36px', textAlign: 'right' }}>
                                 {percentText(pct)}
                               </span>
                             </div>
                           </td>
-                          <td style={{ padding: '8px 0', textAlign: 'right', verticalAlign: 'middle', fontFamily: 'var(--font-mono)', color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+                          <td style={{ padding: '8px 0', textAlign: 'right', verticalAlign: 'middle', color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
                             {dk.size_gb != null ? `${dk.size_gb} GB` : 'n/a'}
                           </td>
                         </tr>
@@ -121,20 +119,20 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
               <Pulse size={16} aria-hidden="true" />
               Slow check: time of each step
             </span>
-            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)', fontFamily: 'var(--font-mono)' }}>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--warn)' }}>
               Slowest step: {sm.metrics.timing.bottleneck}
             </span>
           </summary>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '12px', marginTop: '12px' }}>
-            <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
+            <div>
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Connect and sign in</div>
-              <div style={{ fontSize: '16px', fontWeight: 600, fontFamily: 'var(--font-mono)', color: sm.metrics.timing.connect_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
+              <div style={{ fontSize: '16px', fontWeight: 600, color: sm.metrics.timing.connect_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
                 {sm.metrics.timing.connect_ms} ms
               </div>
             </div>
-            <div style={{ background: 'var(--panel2)', border: '1px solid var(--border)', borderRadius: '8px', padding: '8px 12px' }}>
+            <div>
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>Run the commands</div>
-              <div style={{ fontSize: '16px', fontWeight: 600, fontFamily: 'var(--font-mono)', color: sm.metrics.timing.exec_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
+              <div style={{ fontSize: '16px', fontWeight: 600, color: sm.metrics.timing.exec_ms >= 500 ? 'var(--warn)' : 'var(--text)' }}>
                 {sm.metrics.timing.exec_ms} ms
               </div>
             </div>
@@ -147,7 +145,7 @@ export default function HostResources({ monitor: sm, history, hours, onHours }: 
           className="system-panel"
           style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px', marginTop: '16px' }}
         >
-          <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: '0 0 16px 0' }}>Windows Services</h2>
+          <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: '0 0 16px 0' }}>Windows services</h2>
           <div style={{ overflowX: 'auto' }}>
             <table className="services-table">
               <thead>

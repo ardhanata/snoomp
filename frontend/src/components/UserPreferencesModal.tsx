@@ -66,11 +66,11 @@ const TABS: { id: TabId; label: string; icon: typeof Shield }[] = [
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'defaults', label: 'Defaults', icon: Gear },
   { id: 'tags', label: 'Tags', icon: Tag },
-  { id: 'reports', label: 'Scheduled Reports', icon: FileText },
+  { id: 'reports', label: 'Scheduled reports', icon: FileText },
   { id: 'credentials', label: 'Credentials', icon: Key },
   { id: 'users', label: 'Users', icon: Users },
   { id: 'log', label: 'Change log', icon: ClockCounterClockwise },
-  { id: 'backup', label: 'Backup & Restore', icon: Database },
+  { id: 'backup', label: 'Backup & restore', icon: Database },
   { id: 'updates', label: 'Updates', icon: ArrowCircleUp },
 ];
 
@@ -569,7 +569,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
                     <div>
                       <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)' }}>
-                        User Information
+                        User information
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         Username and role.
@@ -577,14 +577,8 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     </div>
                     <span
                       style={{
-                        padding: '4px 8px',
-                        borderRadius: 'var(--radius-sm)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        textTransform: 'uppercase',
-                        background: 'var(--surface-raised)',
-                        color: 'var(--accent-text)',
-                        border: '1px solid var(--border)',
+                        fontSize: '14px',
+                        color: 'var(--text-secondary)',
                       }}
                     >
                       {userProfile?.role || role || 'Viewer'}
@@ -597,7 +591,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
                 <div style={card}>
                   <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                    Password Recovery Email
+                    Email for password recovery
                   </div>
                   <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0' }}>
                     Snoomp sends password reset links to this address.
@@ -606,7 +600,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                     <div>
                       <label htmlFor="account-email" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-secondary)' }}>
-                        Email Address
+                        Email address
                       </label>
                       <input
                         id="account-email"
@@ -628,7 +622,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
                     <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-3)', marginTop: 'var(--space-1)' }}>
                       <div style={{ fontWeight: 600, fontSize: '14px', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                        Change Password (Optional)
+                        Change password (optional)
                       </div>
                       <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 var(--space-3) 0' }}>
                         Keep these fields empty to keep your password.
@@ -637,7 +631,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 'var(--space-3)' }}>
                         <div>
                           <label htmlFor="account-password" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-secondary)' }}>
-                            New Password
+                            New password
                           </label>
                           <input
                             id="account-password"
@@ -659,7 +653,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                         </div>
                         <div>
                           <label htmlFor="account-confirm-password" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '8px', color: 'var(--text-secondary)' }}>
-                            Confirm New Password
+                            Confirm the new password
                           </label>
                           <input
                             id="account-confirm-password"
@@ -715,7 +709,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                         ) : (
                           <>
                             <FloppyDisk size={16} />
-                            <span>Save Account</span>
+                            <span>Save account</span>
                           </>
                         )}
                       </button>
@@ -791,9 +785,9 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                 { key: 'bg', label: 'Background', fallback: isLight ? '#f4f6fa' : '#08101d', checkContrast: false },
                 { key: 'panel', label: 'Panel surface', fallback: isLight ? '#ffffff' : '#101a2b', checkContrast: false },
                 { key: 'accent', label: 'Accent color', fallback: isLight ? '#2563eb' : '#0369a1', checkContrast: true },
-                { key: 'up', label: 'Operational (Up)', fallback: isLight ? '#0f7a35' : '#4ac26b', checkContrast: true },
-                { key: 'down', label: 'Down / Critical', fallback: isLight ? '#c4261d' : '#ff6b63', checkContrast: true },
-                { key: 'warn', label: 'Warning / Degraded', fallback: isLight ? '#8a5700' : '#e0a93a', checkContrast: true },
+                { key: 'up', label: 'Operational (up)', fallback: isLight ? '#0f7a35' : '#4ac26b', checkContrast: true },
+                { key: 'down', label: 'Down or critical', fallback: isLight ? '#c4261d' : '#ff6b63', checkContrast: true },
+                { key: 'warn', label: 'Warning', fallback: isLight ? '#8a5700' : '#e0a93a', checkContrast: true },
               ];
 
               const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -831,9 +825,9 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
               const semanticRows: { key: 'accent_color' | 'up_color' | 'down_color' | 'warn_color'; label: string; fallback: string }[] = [
                 { key: 'accent_color', label: 'Accent color', fallback: isLight ? '#2563eb' : '#60a5fa' },
-                { key: 'up_color', label: 'Operational (Up)', fallback: isLight ? '#0f7a35' : '#4ac26b' },
-                { key: 'down_color', label: 'Down / Critical', fallback: isLight ? '#c4261d' : '#ff6b63' },
-                { key: 'warn_color', label: 'Warning / Degraded', fallback: isLight ? '#8a5700' : '#e0a93a' },
+                { key: 'up_color', label: 'Operational (up)', fallback: isLight ? '#0f7a35' : '#4ac26b' },
+                { key: 'down_color', label: 'Down or critical', fallback: isLight ? '#c4261d' : '#ff6b63' },
+                { key: 'warn_color', label: 'Warning', fallback: isLight ? '#8a5700' : '#e0a93a' },
               ];
 
               return (
@@ -1075,7 +1069,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                           disabled={!canEdit}
                           onClick={() => logoInputRef.current?.click()}
                         >
-                          Upload PNG / WebP
+                          Upload PNG or WebP
                         </button>
                         {appearance.brand_logo ? (
                           <button
@@ -1223,7 +1217,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                   </div>
 
                   <div style={{ marginTop: 'var(--space-4)', padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', background: 'var(--bg-secondary)', border: '1px solid var(--border)' }}>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px' }}>Preview</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>Preview</div>
                     <div style={{ display: 'flex', alignItems: 'flex-end', gap: '4px', height: '48px' }} role="img" aria-label="Preview of the three selected chart colors">
                       {[26, 42, 34, 48, 30, 44, 38].map((h, i) => (
                         <React.Fragment key={i}>
@@ -1239,7 +1233,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
               );
             })()}
 
-            {/* ── Scheduled Reports ── */}
+            {/* ── Scheduled reports ── */}
             {activeTab === 'reports' && (
               <ReportSchedulesTab apiUrl={apiUrl} token={token} monitors={monitors} onToast={onToast} />
             )}
@@ -1299,26 +1293,16 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                             </span>
                             <span style={{
                               fontSize: '12px',
-                              padding: '4px 8px',
-                              borderRadius: '12px',
-                              background: 'rgba(var(--accent-rgb), 0.15)',
-                              color: 'var(--accent-text)',
-                              textTransform: 'uppercase',
-                              fontWeight: 700,
-                              letterSpacing: '0.04em',
+                              color: 'var(--text-secondary)',
                             }}>
                               {n.type}
                             </span>
                             {n.is_default && (
                               <span style={{
                                 fontSize: '12px',
-                                padding: '0px 8px',
-                                borderRadius: '4px',
-                                background: 'rgba(var(--up-rgb), 0.15)',
-                                color: 'var(--up)',
-                                fontWeight: 600,
+                                color: 'var(--text-secondary)',
                               }}>
-                                DEFAULT
+                                Default
                               </span>
                             )}
                           </div>
@@ -1497,11 +1481,11 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       <select id="pref-def-type" disabled={!canEdit} value={defaults.monitor_type}
                         onChange={e => setDefaults(d => ({ ...d, monitor_type: e.target.value }))} style={field}>
                         <option value="http">HTTP / HTTPS</option>
-                        <option value="ping">ICMP Ping</option>
-                        <option value="tcp">TCP Port</option>
-                        <option value="dns">DNS Query</option>
-                        <option value="snmp">SNMP Metrics</option>
-                        <option value="ssh">SSH System Metrics</option>
+                        <option value="ping">ICMP ping</option>
+                        <option value="tcp">TCP port</option>
+                        <option value="dns">DNS query</option>
+                        <option value="snmp">SNMP metrics</option>
+                        <option value="ssh">SSH system metrics</option>
                         <option value="db">PostgreSQL</option>
                         <option value="mongodb">MongoDB</option>
                         <option value="redis">Redis</option>
@@ -1647,7 +1631,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
               </div>
             )}
 
-            {/* ── Backup & Restore ── */}
+            {/* ── Backup & restore ── */}
             {activeTab === 'backup' && (
               <div id="pref-panel-backup" role="tabpanel" aria-labelledby="pref-tab-backup" style={{ marginBottom: 'var(--space-4)' }}>
                 {backupMsg && (
@@ -1680,7 +1664,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     padding: 'var(--space-4)',
                     background: 'var(--surface-sunken)',
                   }}>
-                    <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px' }}>
                       Export
                     </legend>
                     <p style={{ margin: '0 0 var(--space-3)', fontSize: '14px', color: 'var(--text-secondary)' }}>
@@ -1705,7 +1689,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                       }}
                     >
                       {exporting ? <CircleNotch size={16} className="spin" /> : <DownloadSimple size={16} />}
-                      {exporting ? 'Generating JSON...' : 'Export Backup JSON'}
+                      {exporting ? 'Generating JSON...' : 'Export backup JSON'}
                     </button>
                   </fieldset>
 
@@ -1716,7 +1700,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     padding: 'var(--space-4)',
                     background: 'var(--surface-sunken)',
                   }}>
-                    <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    <legend style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-secondary)', padding: '0 8px' }}>
                       Import
                     </legend>
                     <p style={{ margin: '0 0 var(--space-3)', fontSize: '12px', color: 'var(--text-secondary)' }}>
@@ -1726,7 +1710,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                       <div>
                         <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>
-                          Backup File (.json)
+                          Backup file (.json)
                         </label>
                         <input
                           type="file"
@@ -1752,7 +1736,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
 
                       <div>
                         <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>
-                          Restore Mode
+                          Restore mode
                         </label>
                         <div style={{ display: 'flex', gap: 'var(--space-4)' }}>
                           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', cursor: 'pointer' }}>
@@ -1799,7 +1783,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                           }}
                         >
                           {importing ? <CircleNotch size={16} className="spin" /> : <UploadSimple size={16} />}
-                          {importing ? 'Importing & Restoring...' : `Restore from Backup (${importMode === 'replace' ? 'Wipe & Replace' : 'Merge'})`}
+                          {importing ? 'Restoring…' : `Restore from backup (${importMode === 'replace' ? 'erase and replace' : 'merge'})`}
                         </button>
                       </div>
                     </div>
@@ -1839,7 +1823,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                     }}
                   >
                     <ArrowsClockwise size={16} className={checkingUpdates ? 'spin' : ''} />
-                    {checkingUpdates ? 'Checking...' : 'Check for Updates'}
+                    {checkingUpdates ? 'Checking...' : 'Check for updates'}
                   </button>
                 </div>
 
@@ -1878,29 +1862,20 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     {updateData.has_update ? (
                       <div style={{
-                        background: 'linear-gradient(135deg, rgba(var(--accent-rgb), 0.12), rgba(var(--accent-rgb), 0.08))',
-                        border: '1px solid rgba(var(--accent-rgb), 0.3)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '16px',
                         display: 'flex',
                         alignItems: 'flex-start',
                         gap: '16px'
                       }}>
-                        <ArrowCircleUp size={24} style={{ color: 'var(--accent-text)', flexShrink: 0, marginTop: '4px' }} />
                         <div style={{ flex: 1 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 700, fontSize: '14px', color: 'var(--text-primary)' }}>
-                              Update Available: v{updateData.latest_version}
+                              Version {updateData.latest_version} is available
                             </span>
                             <span style={{
-                              fontSize: '12px',
-                              background: 'rgba(var(--accent-rgb), 0.2)',
-                              color: 'var(--accent-text)',
-                              padding: '4px 8px',
-                              borderRadius: '12px',
-                              fontWeight: 600
+                              fontSize: '14px',
+                              color: 'var(--text-muted)'
                             }}>
-                              Current: v{updateData.current_version}
+                              You have {updateData.current_version}
                             </span>
                           </div>
                           {updateData.release_name && (
@@ -1916,10 +1891,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                               maxHeight: '120px',
                               overflowY: 'auto',
                               whiteSpace: 'pre-wrap',
-                              background: 'var(--surface-sunken)',
-                              padding: '8px 12px',
-                              borderRadius: 'var(--radius-sm)',
-                              border: '1px solid var(--border)'
+                              paddingRight: '8px'
                             }}>
                               {updateData.release_notes}
                             </div>

@@ -1,7 +1,7 @@
 /* Incidents and planned maintenance */
 .inc { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1440px; margin: 0 auto; padding: 24px; }
 .inc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding-bottom: 8px; }
-.inc-head h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
+.inc-head h1 { font-size: 28px; font-weight: 700; }
 .inc-head .primary { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
 .inc-tabs { display: flex; gap: 4px; }
 .inc-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; background: none; border: 0; border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
@@ -46,8 +46,8 @@
 .inc-error { margin: 0 0 16px; font-size: 14px; color: var(--down); }
 .form-group .fleet-note { margin-top: 4px; }
 .inc-picker { margin: 0 0 16px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.inc-picker legend { padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
-.inc-picker legend span { padding-left: 8px; color: var(--text); text-transform: none; letter-spacing: 0; }
+.inc-picker legend { padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.inc-picker legend span { padding-left: 8px; color: var(--text); }
 .inc-picker-head { display: flex; align-items: center; gap: 16px; margin-bottom: 8px; }
 .inc-picker-head > input { flex: 1; min-width: 0; }
 .inc-picker ul { max-height: 208px; margin: 0; overflow-y: auto; list-style: none; }

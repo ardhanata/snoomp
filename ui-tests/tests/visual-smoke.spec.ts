@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AxeBuilder } from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { DEFAULT_SCREENSHOT_DIR, WINRM_ID, resolveMockApi } from './visual-fixtures';
+import { DATABASE_ID, DEFAULT_SCREENSHOT_DIR, WEBSITE_ID, WINRM_ID, resolveMockApi } from './visual-fixtures';
 
 const SHOT_DIR = process.env.SCREENSHOT_DIR || DEFAULT_SCREENSHOT_DIR;
 
@@ -238,3 +238,39 @@ test('Preferences Appearance (admin & viewer) and Scheduled Reports', async ({ p
   expect(viewerCtx.getPageErrors()).toEqual([]);
   await viewerContext.close();
 });
+
+/** The stack of the interface tests has no HCP, database or website to show, so these pages use sample data. */
+const SAMPLE_PAGES: [string, string, string, string][] = [
+  ['hcp', '/?view=hcp', '.hcp-facts', 'Buckets (2)'],
+  ['database', `/?monitor=${DATABASE_ID}`, '.db-figures', 'Databases'],
+  ['website', `/?monitor=${WEBSITE_ID}`, '.http-steps', 'Show details'],
+];
+
+for (const [name, url, ready, next] of SAMPLE_PAGES) {
+  for (const theme of ['dark', 'light'] as const) {
+    test(`${name}, ${theme}: is accessible, fits each screen and keeps its figures whole`, async ({ page }) => {
+      const ctx = await setupMockSession(page, 'admin');
+      await page.goto(url);
+      await expect(page.locator(ready)).toBeVisible();
+      if (theme === 'light') {
+        await page.getByRole('button', { name: 'Switch to light theme' }).click();
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+      }
+      for (const [width, height] of [[1440, 950], [1024, 768], [390, 844]]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(300);
+        const label = `${name} ${theme} ${width}`;
+        await assertNoHorizontalOverflow(page, label);
+        // A figure that is wider than its column would lie over the next one.
+        const cut = await page.locator(`${ready} > *`).evaluateAll(all => all.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent));
+        expect(cut, `${label}: figures wider than their column`).toEqual([]);
+        await runAxeCheck(page, label);
+        await page.screenshot({ path: path.join(SHOT_DIR, `08-${name}-${theme}-${width}.png`), fullPage: true });
+      }
+      await page.getByRole('button', { name: next }).or(page.getByRole('tab', { name: next })).first().click();
+      await assertNoHorizontalOverflow(page, `${name} ${theme}, after "${next}"`);
+      await runAxeCheck(page, `${name} ${theme}, after "${next}"`);
+      expect(ctx.getPageErrors()).toEqual([]);
+    });
+  }
+}

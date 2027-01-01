@@ -176,7 +176,7 @@ export default function MonitorSidebar({
             />
             <span>Filters</span>
             {activeFilterCount > 0 && (
-              <span style={{ fontSize: '12px', background: 'var(--panel2)', color: 'var(--accent-text)', padding: '0 6px', borderRadius: '12px', fontWeight: 600 }}>
+              <span style={{ fontSize: '12px', color: 'var(--accent-text)', fontWeight: 600 }}>
                 {activeFilterCount}
               </span>
             )}
@@ -220,7 +220,7 @@ export default function MonitorSidebar({
         </div>
 
         {filtersOpen && (
-          <div id="sidebar-filter-panel" style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '12px', padding: '12px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '8px' }}>
+          <div id="sidebar-filter-panel" style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div>
               <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '8px' }}>
                 System or application group
@@ -327,7 +327,7 @@ export default function MonitorSidebar({
         <div style={{ background: 'var(--bg-elevated)', border: '1px solid var(--accent-glow)', padding: '12px 12px', borderRadius: '12px', margin: '8px 12px 4px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--accent-text)' }}>
-              {selectedMonitorIds.length} Selected
+              {selectedMonitorIds.length} selected
             </span>
             <button
               type="button"
@@ -341,7 +341,7 @@ export default function MonitorSidebar({
                 }
               }}
             >
-              {allShownSelected ? 'Deselect All' : 'Select All'}
+              {allShownSelected ? 'Deselect all' : 'Select all'}
             </button>
           </div>
 
@@ -423,12 +423,12 @@ export default function MonitorSidebar({
 
           const groups = new Map<string, any[]>();
           filteredMonitors.forEach(m => {
-            let groupKey = 'UNGROUPED';
+            let groupKey = 'Ungrouped';
             if (groupBy === 'tags') {
               const norm = normalizeTags(m.tags);
-              groupKey = norm.length > 0 ? norm[0] : 'UNGROUPED';
+              groupKey = norm.length > 0 ? norm[0] : 'Ungrouped';
             } else if (groupBy === 'type') {
-              groupKey = m.type ? m.type.toUpperCase() : 'UNKNOWN';
+              groupKey = m.type ? m.type.toUpperCase() : 'Unknown';
             }
 
             const bucket = groups.get(groupKey);
@@ -448,8 +448,8 @@ export default function MonitorSidebar({
           };
 
           return Array.from(groups.keys()).sort((a, b) => {
-            if (a === 'UNGROUPED') return 1;
-            if (b === 'UNGROUPED') return -1;
+            if (a === 'Ungrouped') return 1;
+            if (b === 'Ungrouped') return -1;
             return a.localeCompare(b);
           }).map(groupName => {
             const isCollapsed = collapsedGroups.includes(groupName);
@@ -491,11 +491,11 @@ export default function MonitorSidebar({
           onClick={onShowUpdate}
           title={hasUpdate ? `Update available: v${version.latest} (open details)` : 'Check for updates'}
           style={{
-            background: hasUpdate ? 'var(--accent-dim)' : 'var(--bg-elevated)',
-            border: `1px solid ${hasUpdate ? 'var(--accent)' : 'var(--border)'}`,
+            background: 'none',
+            border: '1px solid var(--border)',
             minHeight: '28px',
             padding: '4px 8px',
-            borderRadius: '12px',
+            borderRadius: 'var(--radius-sm)',
             fontWeight: 600,
             color: 'var(--accent-text)',
             cursor: 'pointer',

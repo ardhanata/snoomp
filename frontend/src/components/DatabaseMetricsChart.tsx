@@ -35,14 +35,14 @@ const C3 = 'var(--chart-3)';
 const PANELS: Record<DbEngine, Panel[]> = {
   db: [
     {
-      title: 'Connections & Cache',
+      title: 'Connections and cache',
       series: [
         { key: 'connections_current', label: 'Active connections', unit: '', color: C2 },
         { key: 'cache_hit_ratio', label: 'Cache hit ratio', unit: '%', color: C1, domain: [0, 100], line: true },
       ],
     },
     {
-      title: 'Total Database Size',
+      title: 'Size of all databases',
       series: [
         // mem_resident_mb holds sum(pg_database_size(...)): on-disk size, not resident memory.
         { key: 'mem_resident_mb', label: 'Database size', unit: ' MB', color: C3 },
@@ -51,7 +51,7 @@ const PANELS: Record<DbEngine, Panel[]> = {
   ],
   mongodb: [
     {
-      title: 'Operations & Connections',
+      title: 'Operations and connections',
       series: [
         { key: 'ops_total', label: 'Operations', unit: '', color: C1, line: true },
         { key: 'connections_current', label: 'Current connections', unit: '', color: C2 },
@@ -67,14 +67,14 @@ const PANELS: Record<DbEngine, Panel[]> = {
   ],
   redis: [
     {
-      title: 'Throughput & Clients',
+      title: 'Throughput and clients',
       series: [
         { key: 'ops_per_sec', label: 'Operations/sec', unit: '', color: C1, line: true },
         { key: 'connections_current', label: 'Connected clients', unit: '', color: C2 },
       ],
     },
     {
-      title: 'Memory & Keyspace',
+      title: 'Memory and keyspace',
       series: [
         { key: 'mem_resident_mb', label: 'Used memory', unit: ' MB', color: C3 },
         { key: 'total_keys', label: 'Keys', unit: '', color: C2, line: true },
@@ -150,7 +150,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
             <ResponsiveContainer width="100%" height={170}>
               {present.every(s => s.line) ? (
                 <LineChart data={data}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" />
                   <XAxis dataKey="timestamp" type="number" scale="time"
                     domain={['dataMin', 'dataMax']} stroke="var(--text-muted)" fontSize={10}
                     tick={{ fill: 'var(--text-muted)' }} interval="preserveStartEnd"
@@ -173,15 +173,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
                 </LineChart>
               ) : (
                 <AreaChart data={data}>
-                  <defs>
-                    {present.map(s => (
-                      <linearGradient key={s.key} id={`grad-${engine}-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor={s.color} stopOpacity={0.25} />
-                        <stop offset="95%" stopColor={s.color} stopOpacity={0} />
-                      </linearGradient>
-                    ))}
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" />
                   <XAxis dataKey="timestamp" type="number" scale="time"
                     domain={['dataMin', 'dataMax']} stroke="var(--text-muted)" fontSize={10}
                     tick={{ fill: 'var(--text-muted)' }} interval="preserveStartEnd"
@@ -202,7 +194,7 @@ export default function DatabaseMetricsChart({ engine, metrics, rangeHours }: Da
                           stroke={s.color} strokeWidth={1.6} dot={false} connectNulls
                           isAnimationActive={false} />
                       : <Area key={s.key} type="monotone" dataKey={s.key} name={s.label}
-                          stroke={s.color} fill={`url(#grad-${engine}-${s.key})`}
+                          stroke={s.color} fill="none"
                           strokeWidth={1.5} dot={false} connectNulls
                           isAnimationActive={false} />
                   ))}

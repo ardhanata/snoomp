@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { FileText, X, DownloadSimple, HardDrives, Database, CircleNotch, WarningCircle, CheckCircle } from '@phosphor-icons/react';
+import { X, DownloadSimple, HardDrives, Database, CircleNotch, WarningCircle, CheckCircle } from '@phosphor-icons/react';
 import Dialog from './Dialog';
 import { downloadPdf } from '../lib/downloadPdf';
 
@@ -105,11 +105,8 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
       className="modal-content"
       style={{ width: '560px', maxWidth: '95vw', background: 'var(--bg-elevated)' }}
     >
-      <div className="modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px', borderBottom: '1px solid var(--border)' }}>
+      <div className="modal-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 20px 0', marginBottom: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
-            <FileText size={20} aria-hidden="true" />
-          </div>
           <div>
             <h3 id="hcp-report-title" style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
               HCP storage report
@@ -141,8 +138,8 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
         {/* Mode Selector */}
         {isCluster && (
           <div>
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>
-              Report Scope
+            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}>
+              What to report
             </label>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <button
@@ -214,19 +211,19 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
                 </strong>
               </div>
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Used Space:</span>{' '}
+                <span style={{ color: 'var(--text-muted)' }}>Used space</span>{' '}
                 <strong style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                   {clusterMeta?.storage_used_formatted ?? '0 B'}
                 </strong>
               </div>
               <div>
-                <span style={{ color: 'var(--text-muted)' }}>Total Objects:</span>{' '}
+                <span style={{ color: 'var(--text-muted)' }}>Objects</span>{' '}
                 <strong style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                   {(clusterMeta?.object_count ?? 0).toLocaleString()}
                 </strong>
               </div>
             </div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px', borderTop: '1px solid var(--border)', paddingTop: '8px' }}>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '12px' }}>
               The report shows the buckets that are above 85% of their quota.
             </div>
           </div>
@@ -236,9 +233,9 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
               <div>
                 <label
                   htmlFor="hcp-subtenant-select"
-                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}
+                  style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '8px' }}
                 >
-                  Target Tenant
+                  Tenant
                 </label>
                 <select
                   id="hcp-subtenant-select"
@@ -302,7 +299,7 @@ export const HcpReportModal: React.FC<HcpReportModalProps> = ({
         )}
       </div>
 
-      <div className="form-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', padding: '12px 20px', borderTop: '1px solid var(--border)' }}>
+      <div className="form-actions" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '12px', padding: '0 20px 20px', marginTop: 0 }}>
         <button
           type="button"
           className="secondary"

@@ -825,26 +825,26 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="monitor-type">Monitor Type *</label>
+                  <label htmlFor="monitor-type">Monitor type *</label>
                   <select id="monitor-type" value={type} onChange={(e) => handleTypeChange(e.target.value)}>
                     <optgroup label="Web and network">
                       <option value="http">HTTP / HTTPS</option>
-                      <option value="ping">ICMP Ping</option>
-                      <option value="tcp">TCP Port</option>
-                      <option value="dns">DNS Query</option>
+                      <option value="ping">ICMP ping</option>
+                      <option value="tcp">TCP port</option>
+                      <option value="dns">DNS query</option>
                     </optgroup>
                     <optgroup label="Server and device">
-                      <option value="snmp">SNMP Metrics</option>
-                      <option value="ssh">SSH System Metrics</option>
-                      <option value="winrm">Windows Server (WinRM / WMI)</option>
+                      <option value="snmp">SNMP metrics</option>
+                      <option value="ssh">SSH system metrics</option>
+                      <option value="winrm">Windows server (WinRM / WMI)</option>
                     </optgroup>
                     <optgroup label="Database">
-                      <option value="db">PostgreSQL Database</option>
-                      <option value="mongodb">MongoDB Database</option>
-                      <option value="redis">Redis Cache Server</option>
+                      <option value="db">PostgreSQL</option>
+                      <option value="mongodb">MongoDB</option>
+                      <option value="redis">Redis</option>
                     </optgroup>
                     <optgroup label="Push">
-                      <option value="push">Push Heartbeat (Passive)</option>
+                      <option value="push">Push heartbeat (passive)</option>
                     </optgroup>
                   </select>
                 </div>
@@ -852,7 +852,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
               {!(type === 'db' || type === 'mongodb' || type === 'redis') && (
                 <div className="form-group">
-                  <label htmlFor="monitor-host">Hostname / IP / URL *</label>
+                  <label htmlFor="monitor-host">Host name, IP or URL *</label>
                   <input
                     id="monitor-host"
                     type="text"
@@ -870,7 +870,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               <div className="form-row">
                 {!(type === 'db' || type === 'mongodb' || type === 'redis') && (
                   <div className="form-group">
-                    <label htmlFor="monitor-port">Port (Optional)</label>
+                    <label htmlFor="monitor-port">Port (optional)</label>
                     <input
                       id="monitor-port"
                       type="number"
@@ -884,7 +884,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 )}
 
                 <div className="form-group">
-                  <label htmlFor="monitor-interval">Check Interval (seconds)</label>
+                  <label htmlFor="monitor-interval">Check interval (seconds)</label>
                   <input
                     id="monitor-interval"
                     type="number"
@@ -898,7 +898,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               </div>
 
               <div className="form-group">
-                <label htmlFor="monitor-path">Path / Endpoint Path</label>
+                <label htmlFor="monitor-path">Path</label>
                 <input
                   id="monitor-path"
                   type="text"
@@ -919,7 +919,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     </select>
                   </div>
                   <div className="form-group">
-                    <label htmlFor="monitor-method">HTTP Method</label>
+                    <label htmlFor="monitor-method">HTTP method</label>
                     <select id="monitor-method" value={method} disabled={csvMonitors.length > 0} onChange={(e) => setMethod(e.target.value)}>
                       <option value="GET">GET</option>
                       <option value="POST">POST</option>
@@ -966,7 +966,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
               {type === 'snmp' && !shared && (
                 <div className="form-group" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', marginBottom: 0, opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
-                  <label htmlFor="monitor-snmp">SNMP Community String</label>
+                  <label htmlFor="monitor-snmp">SNMP community string</label>
                   <input
                     id="monitor-snmp"
                     type="text"
@@ -985,7 +985,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     <>
                       <div className="form-row">
                         <div className="form-group">
-                          <label htmlFor="monitor-ssh-user">SSH Username</label>
+                          <label htmlFor="monitor-ssh-user">SSH username</label>
                           <input
                             id="monitor-ssh-user"
                             type="text"
@@ -997,7 +997,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                           />
                         </div>
                         <div className="form-group">
-                          <label htmlFor="monitor-ssh-pass">SSH Password</label>
+                          <label htmlFor="monitor-ssh-pass">SSH password</label>
                           <input
                             id="monitor-ssh-pass"
                             type="password"
@@ -1010,7 +1010,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         </div>
                       </div>
                       <div className="form-group">
-                        <label htmlFor="monitor-ssh-key">SSH Private Key (PEM format)</label>
+                        <label htmlFor="monitor-ssh-key">SSH private key (PEM format)</label>
                         <textarea
                           id="monitor-ssh-key"
                           rows={3}
@@ -1025,7 +1025,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     </>
                   )}
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="monitor-ssh-host-key">SSH Host Key (Optional)</label>
+                    <label htmlFor="monitor-ssh-host-key">SSH host key (optional)</label>
                     <textarea
                       id="monitor-ssh-host-key"
                       rows={2}
@@ -1045,7 +1045,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   {!shared && (
                     <div className="form-row">
                       <div className="form-group">
-                        <label htmlFor="monitor-winrm-user">WinRM Username</label>
+                        <label htmlFor="monitor-winrm-user">WinRM username</label>
                         <input
                           id="monitor-winrm-user"
                           type="text"
@@ -1058,7 +1058,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         />
                       </div>
                       <div className="form-group">
-                        <label htmlFor="monitor-winrm-pass">WinRM Password</label>
+                        <label htmlFor="monitor-winrm-pass">WinRM password</label>
                         <input
                           id="monitor-winrm-pass"
                           type="password"
@@ -1111,7 +1111,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   </div>
 
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="monitor-winrm-services">Windows Services to monitor</label>
+                    <label htmlFor="monitor-winrm-services">Windows services to monitor</label>
                     <textarea
                       id="monitor-winrm-services"
                       rows={3}
@@ -1133,7 +1133,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               {type === 'dns' && (
                 <div className="form-row" style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="monitor-dns-type">Resolve Type</label>
+                    <label htmlFor="monitor-dns-type">Record type</label>
                     <select id="monitor-dns-type" value={dnsType} disabled={csvMonitors.length > 0} onChange={(e) => setDnsType(e.target.value)}>
                       <option value="A">A (IPv4)</option>
                       <option value="AAAA">AAAA (IPv6)</option>
@@ -1143,7 +1143,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                     </select>
                   </div>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label htmlFor="monitor-dns-server">DNS Server IP (Optional)</label>
+                    <label htmlFor="monitor-dns-server">DNS server IP (optional)</label>
                     <input
                       id="monitor-dns-server"
                       type="text"
@@ -1161,7 +1161,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                 <div style={{ padding: '12px', background: 'var(--surface-raised)', borderRadius: '8px', marginTop: '8px', opacity: csvMonitors.length > 0 ? 0.6 : 1 }}>
                   <div className="form-group" style={{ marginBottom: type === 'db' ? '16px' : 0 }}>
                     <label htmlFor="monitor-db-uri">
-                      {type === 'db' ? 'PostgreSQL Connection URI *' : type === 'mongodb' ? 'MongoDB Connection URI *' : 'Redis Connection URI *'}
+                      {type === 'db' ? 'PostgreSQL connection URI *' : type === 'mongodb' ? 'MongoDB connection URI *' : 'Redis connection URI *'}
                     </label>
                     <input
                       id="monitor-db-uri"
@@ -1181,7 +1181,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                   </div>
                   {type === 'db' && (
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label htmlFor="monitor-db-query">Verification Query</label>
+                      <label htmlFor="monitor-db-query">Check query</label>
                       <input
                         id="monitor-db-query"
                         type="text"
@@ -1213,7 +1213,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                       style={{ fontSize: '12px', padding: '6px 12px', borderRadius: '8px', whiteSpace: 'nowrap', border: '1px solid var(--border)' }}
                       onClick={handleDownloadSampleCsv}
                     >
-                      Download Template
+                      Download template
                     </button>
                     {csvMonitors.length > 0 ? (
                       <button
@@ -1232,7 +1232,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                         onClick={() => csvFileRef.current?.click()}
                         disabled={csvImporting}
                       >
-                        {csvImporting ? 'Importing…' : 'Select CSV File'}
+                        {csvImporting ? 'Importing…' : 'Select CSV file'}
                       </button>
                     )}
                     <input
@@ -1379,7 +1379,7 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
 
                 <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-secondary)' }}>
-                    Environment Tag:
+                    Environment
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {['prod', 'staging', 'dev'].map(env => {
@@ -1394,10 +1394,10 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                           style={{
                             fontSize: '12px',
                             padding: '4px 12px',
-                            background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
-                            border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                            borderRadius: '12px',
-                            color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
+                            background: isActive ? 'var(--panel2)' : 'transparent',
+                            border: isActive ? '1px solid var(--border-hover)' : '1px solid var(--border)',
+                            borderRadius: 'var(--radius-sm)',
+                            color: 'var(--text)',
                             cursor: 'pointer',
                             fontWeight: isActive ? '600' : 'normal',
                             transition: 'all 0.15s ease',
@@ -1428,10 +1428,10 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                           style={{
                             fontSize: '12px',
                             padding: '4px 12px',
-                            background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.05)',
-                            border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                            borderRadius: '12px',
-                            color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
+                            background: isActive ? 'var(--panel2)' : 'transparent',
+                            border: isActive ? '1px solid var(--border-hover)' : '1px solid var(--border)',
+                            borderRadius: 'var(--radius-sm)',
+                            color: 'var(--text)',
                             cursor: 'pointer',
                             fontWeight: isActive ? '600' : 'normal',
                             transition: 'all 0.15s ease',
@@ -1462,10 +1462,10 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                             style={{
                               fontSize: '12px',
                               padding: '4px 12px',
-                              background: isActive ? 'rgba(var(--accent-rgb), 0.15)' : 'rgba(var(--overlay-rgb), 0.04)',
-                              border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
-                              borderRadius: '12px',
-                              color: isActive ? 'var(--accent-text)' : 'var(--text-primary)',
+                              background: isActive ? 'var(--panel2)' : 'transparent',
+                              border: isActive ? '1px solid var(--border-hover)' : '1px solid var(--border)',
+                              borderRadius: 'var(--radius-sm)',
+                              color: 'var(--text)',
                               cursor: 'pointer',
                               transition: 'all 0.15s ease',
                             }}
@@ -1532,11 +1532,11 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
                           <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {n.name}
                           </span>
-                          <span style={{ fontSize: '12px', padding: '0 8px', borderRadius: '4px', background: 'rgba(var(--overlay-rgb), 0.06)', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600 }}>
+                          <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                             {n.type}
                           </span>
                           {n.is_default && (
-                            <span style={{ fontSize: '12px', padding: '0 4px', borderRadius: '4px', background: 'rgba(var(--up-rgb), 0.15)', color: 'var(--up)', fontWeight: 600 }}>
+                            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
                               Default
                             </span>
                           )}
@@ -1610,12 +1610,12 @@ const MonitorModal: React.FC<MonitorModalProps> = ({
               disabled={testStatus === 'testing' || !getEffectiveHost() || csvMonitors.length > 0}
               title={csvMonitors.length > 0 ? 'Not available during a CSV import' : ''}
             >
-              {testStatus === 'testing' ? 'Testing…' : 'Test Connection'}
+              {testStatus === 'testing' ? 'Testing…' : 'Test connection'}
             </button>
 
             <div className="monitor-form-bar-right">
               <button type="button" className="secondary" onClick={requestClose}>Cancel</button>
-              <button type="submit" disabled={testStatus === 'testing'}>Save Monitor</button>
+              <button type="submit" disabled={testStatus === 'testing'}>Save monitor</button>
             </div>
           </div>
         </div>

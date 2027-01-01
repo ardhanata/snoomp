@@ -8,7 +8,6 @@ import {
   Trash,
   Warning,
   MagnifyingGlass,
-  HardDrives,
   Stack,
   Copy,
   Check,
@@ -18,11 +17,9 @@ import {
   FileText,
   Pulse,
   ArrowSquareOut,
-  Buildings,
   CaretDown,
   CaretRight,
   CaretUp,
-  Gauge,
 } from '@phosphor-icons/react';
 import { HcpTenantModal, deriveTenantHost, isValidDnsLabel } from './HcpTenantModal';
 import { HcpReportModal } from './HcpReportModal';
@@ -377,12 +374,9 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       {/* ── Top Header Bar ── */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '16px', marginBottom: '24px' }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>
+          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: 'var(--text-primary)' }}>
             HCP storage
           </h1>
-          <p style={{ margin: '4px 0 0', fontSize: '14px', color: 'var(--text-muted)' }}>
-            Storage, quotas and traffic of the Hitachi Content Platform.
-          </p>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px' }}>
@@ -425,23 +419,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
       {/* ── Empty State: No Tenants Configured ── */}
       {(!tenants || tenants.length === 0) ? (
-        <div style={{ padding: '40px 20px', textAlign: 'center', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+        <div style={{ padding: '40px 20px', textAlign: 'center' }}>
           <div style={{ maxWidth: '580px', margin: '0 auto', padding: '16px' }}>
-            <div
-              style={{
-                width: '56px',
-                height: '56px',
-                borderRadius: '16px',
-                background: 'rgba(var(--accent-rgb), 0.1)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--accent-text)',
-                marginBottom: '16px'
-              }}
-            >
-              <Database size={28} aria-hidden="true" />
-            </div>
             <h2 style={{ fontSize: '20px', fontWeight: 600, margin: '0 0 8px', color: 'var(--text-primary)' }}>
               No HCP endpoints
             </h2>
@@ -467,7 +446,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         <>
           {/* ── Tenant Selector Strip ── */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }} role="tablist" aria-label="HCP Tenants">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflowX: 'auto', paddingBottom: '4px' }} role="tablist" aria-label="HCP tenants">
               {tenants.map(t => {
                 const isSelected = t.id === activeTenant?.id;
                 const statusColor = t.last_status === 'ok' ? 'var(--color-up)' : t.last_status === 'warning' ? 'var(--color-warning)' : 'var(--color-down)';
@@ -498,34 +477,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       }}
                     />
                     <span>{t.name}</span>
-                    {t.is_cluster && (
-                      <span
-                        style={{
-                          fontSize: '12px',
-                          padding: '0px 4px',
-                          borderRadius: '4px',
-                          background: 'var(--surface-raised)',
-                          color: 'var(--text-secondary)',
-                          fontWeight: 700
-                        }}
-                      >
-                        CLUSTER
-                      </span>
-                    )}
-                    {t.site && (
-                      <span
-                        style={{
-                          fontSize: '12px',
-                          padding: '0px 8px',
-                          borderRadius: '4px',
-                          background: 'rgba(var(--overlay-rgb), 0.08)',
-                          color: 'var(--text-muted)',
-                          textTransform: 'uppercase'
-                        }}
-                      >
-                        {t.site}
-                      </span>
-                    )}
+                    {t.site && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{t.site.toUpperCase()}</span>}
                   </button>
                 );
               })}
@@ -541,7 +493,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                     setReportTenantName(undefined);
                     setReportModalOpen(true);
                   }}
-                  title="Export PDF Report"
+                  title="Export PDF report"
                 >
                   <FileText size={16} aria-hidden="true" />
                   <span>Export PDF</span>
@@ -644,128 +596,45 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
             </div>
           )}
 
-          {/* ── KPI Summary Cards ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-            {/* Card 1: Storage Capacity */}
-            <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {isCluster ? 'Cluster Storage Used' : 'Tenant Storage Used'}
-                </span>
-                <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
-                  <HardDrive size={20} aria-hidden="true" />
-                </div>
-              </div>
-              <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                {tenantMetrics?.storage_used_formatted || '0 B'}
-                <span style={{ fontSize: '14px', fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px' }}>
-                  / {tenantMetrics?.hard_quota_formatted || 'Unlimited'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
-                <span>{isCluster ? `${activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length} tenants` : `Free: ${tenantMetrics?.storage_free_formatted || 'Unlimited'}`}</span>
-                <span style={{ fontWeight: 600, color: (tenantMetrics?.used_percent || 0) >= 90 ? 'var(--color-down)' : (tenantMetrics?.used_percent || 0) >= (tenantMetrics?.soft_quota_pct || 85) ? 'var(--color-warning)' : 'var(--color-up)' }}>
-                  {tenantMetrics?.used_percent ?? 0}% used
-                </span>
-              </div>
-              {/* Progress bar */}
-              <div style={{ width: '100%', height: '8px', background: 'var(--border)', borderRadius: '4px', overflow: 'hidden', position: 'relative' }}>
-                <div
-                  style={{
-                    width: `${Math.min(100, tenantMetrics?.used_percent || 0)}%`,
-                    height: '100%',
-                    background: (tenantMetrics?.used_percent || 0) >= 95 ? 'var(--color-down)' : (tenantMetrics?.used_percent || 0) >= (tenantMetrics?.soft_quota_pct || 85) ? 'var(--color-warning)' : 'var(--color-up)',
-                    borderRadius: '4px',
-                    transition: 'width 0.3s ease'
-                  }}
-                />
-              </div>
+          {/* One line of figures. Each fact stands here once. */}
+          <dl className="hcp-facts">
+            <div className="is-main">
+              <dt>{isCluster ? 'Cluster storage' : 'Tenant storage'}</dt>
+              <dd>{tenantMetrics?.storage_used_formatted || '0 B'} <small>of {tenantMetrics?.hard_quota_formatted || 'no limit'}</small></dd>
+              <dd className="hcp-facts-bar" aria-hidden="true"><i style={{
+                width: `${Math.min(100, tenantMetrics?.used_percent || 0)}%`,
+                background: (tenantMetrics?.used_percent || 0) >= 95 ? 'var(--down)' : (tenantMetrics?.used_percent || 0) >= (tenantMetrics?.soft_quota_pct || 85) ? 'var(--warn)' : 'var(--bar)',
+              }} /></dd>
+              <dd className="is-note">{tenantMetrics?.used_percent ?? 0}% used</dd>
             </div>
-
-            {/* Card 2: Quota & Alerting Threshold */}
-            <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  {isCluster ? 'Cluster Tenant Count' : 'Quota Thresholds'}
-                </span>
-                <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
-                  {isCluster ? <Buildings size={20} aria-hidden="true" /> : <Gauge size={20} aria-hidden="true" />}
-                </div>
+            {isCluster ? (
+              <div>
+                <dt>Tenants</dt>
+                <dd>{activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length}</dd>
+                <dd className={overLimit(activeTenant?.metrics?.namespaces_summary) > 0 ? 'is-note tone-warn' : 'is-note'}>
+                  {overLimit(activeTenant?.metrics?.namespaces_summary) > 0
+                    ? `${plural(overLimit(activeTenant?.metrics?.namespaces_summary), 'bucket')} above the soft quota`
+                    : 'All buckets are below the soft quota'}
+                </dd>
               </div>
-              <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                {isCluster ? `${activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length}` : `${tenantMetrics?.soft_quota_pct ?? 85}%`}
-                <span style={{ fontSize: '14px', fontWeight: 500, color: 'var(--text-muted)', marginLeft: '8px' }}>
-                  {isCluster ? 'tenants' : 'soft quota'}
-                </span>
+            ) : (
+              <div>
+                <dt>Soft quota</dt>
+                <dd>{tenantMetrics?.soft_quota_pct ?? 85}%</dd>
+                <dd className="is-note">{tenantMetrics?.storage_free_formatted ? `${tenantMetrics.storage_free_formatted} free` : 'No hard quota'}</dd>
               </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                {overLimit(activeTenant?.metrics?.namespaces_summary) > 0 ? (
-                  <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>
-                    ⚠ {plural(overLimit(activeTenant?.metrics?.namespaces_summary), 'bucket')} above the soft quota
-                  </span>
-                ) : (
-                  <span style={{ color: 'var(--color-up)', fontWeight: 500 }}>
-                    ✓ All buckets are below the soft quota
-                  </span>
-                )}
-              </div>
+            )}
+            <div>
+              <dt>Objects</dt>
+              <dd>{(tenantMetrics?.object_count || 0).toLocaleString()}</dd>
+              <dd className="is-note">{tenantMetrics?.ingested_volume_formatted || '0 B'} ingested</dd>
             </div>
-
-            {/* Card 3: Ingestion & Object Count */}
-            <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Objects
-                </span>
-                <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
-                  <Stack size={20} aria-hidden="true" />
-                </div>
-              </div>
-              <div style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.02em', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)', marginBottom: '4px' }}>
-                {(tenantMetrics?.object_count || 0).toLocaleString()}
-                <span style={{ fontSize: '14px', fontWeight: 400, color: 'var(--text-muted)', marginLeft: '8px' }}>
-                  objects
-                </span>
-              </div>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px' }}>
-                Ingested: <strong style={{ color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>{tenantMetrics?.ingested_volume_formatted || '0 B'}</strong>
-              </div>
+            <div>
+              <dt>Endpoint{activeTenant?.site ? `, ${activeTenant.site.toUpperCase()}` : ''}</dt>
+              <dd className="is-address">{activeTenant?.host}:{activeTenant?.port}</dd>
+              {activeTenant?.last_response_time_ms != null ? <dd className="is-note">Last sync took {formatDuration(activeTenant.last_response_time_ms)}</dd> : null}
             </div>
-
-            {/* Card 4: Connectivity & MAPI Endpoint */}
-            <div style={{ padding: '16px 20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Endpoint
-                </span>
-                <div style={{ color: 'var(--accent-text)', background: 'rgba(var(--accent-rgb), 0.1)', padding: '8px', borderRadius: '8px' }}>
-                  <HardDrives size={20} aria-hidden="true" />
-                </div>
-              </div>
-              <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '4px', wordBreak: 'break-all' }}>
-                {activeTenant?.host}:{activeTenant?.port}
-              </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                  <span>
-                    {isCluster ? (
-                      'All tenants'
-                    ) : (
-                      <>Tenant: <strong>{activeTenant?.tenant_name}</strong></>
-                    )}
-                  </span>
-                  {activeTenant?.last_response_time_ms != null && (
-                    <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
-                      Last sync took {formatDuration(activeTenant.last_response_time_ms)}
-                    </span>
-                  )}
-                  {activeTenant?.site && (
-                    <span style={{ padding: '0px 8px', borderRadius: '4px', background: 'rgba(var(--accent-rgb), 0.15)', color: 'var(--accent-text)', fontWeight: 600, textTransform: 'uppercase' }}>
-                      {activeTenant.site}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
+          </dl>
 
           {/* ── Cluster View Tabs (When in Cluster-Wide Mode) ── */}
           {isCluster && (
@@ -821,25 +690,18 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       <span
                         style={{
                           fontSize: '12px',
-                          padding: '4px 8px',
-                          borderRadius: '8px',
                           fontWeight: 600,
-                          background: selectedSubTenantData.status === 'critical' ? 'rgba(var(--down-rgb), 0.15)' : selectedSubTenantData.status === 'warning' ? 'rgba(var(--warn-rgb), 0.15)' : 'rgba(var(--up-rgb), 0.15)',
                           color: selectedSubTenantData.status === 'critical' ? 'var(--color-down)' : selectedSubTenantData.status === 'warning' ? 'var(--color-warning)' : 'var(--color-up)'
                         }}
                       >
                         {typeof selectedSubTenantData.status === 'string' && selectedSubTenantData.status
-                          ? selectedSubTenantData.status.toUpperCase()
-                          : 'UNKNOWN'}
+                          ? selectedSubTenantData.status.charAt(0).toUpperCase() + selectedSubTenantData.status.slice(1)
+                          : 'Unknown'}
                       </span>
                       {!selectedSubTenantData.namespaces_accessible && (
                         <span
                           style={{
                             fontSize: '12px',
-                            padding: '4px 8px',
-                            borderRadius: '8px',
-                            fontWeight: 600,
-                            background: 'rgba(148, 163, 184, 0.15)',
                             color: 'var(--text-muted)',
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -847,12 +709,12 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           }}
                         >
                           <Lock size={12} aria-hidden="true" />
-                          POLICY RESTRICTED
+                          Buckets hidden by policy
                         </span>
                       )}
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span>Tenant FQDN:</span>
+                      <span>Address</span>
                       {(() => {
                         const tenantHost = deriveTenantHost(selectedSubTenantData.name, activeTenant?.host);
                         if (!isValidDnsLabel(selectedSubTenantData.name) || !tenantHost) {
@@ -860,12 +722,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                             <span
                               style={{
                                 color: 'var(--text-secondary)',
-                                fontFamily: 'monospace',
+                                fontFamily: 'var(--font-mono)',
                                 fontWeight: 600,
-                                background: 'rgba(var(--overlay-rgb), 0.06)',
-                                padding: '4px 8px',
-                                borderRadius: '4px',
-                                border: '1px solid var(--border)',
                               }}
                             >
                               {tenantHost || selectedSubTenantData.name || 'n/a'}
@@ -885,22 +743,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                               alignItems: 'center',
                               gap: '4px',
                               textDecoration: 'none',
-                              fontFamily: 'monospace',
-                              fontWeight: 600,
-                              background: 'rgba(var(--accent-rgb), 0.08)',
-                              padding: '4px 8px',
-                              borderRadius: '4px',
-                              border: '1px solid rgba(var(--accent-rgb), 0.25)',
-                              transition: 'all 0.15s ease',
-                              cursor: 'pointer'
-                            }}
-                            onMouseEnter={e => {
-                              e.currentTarget.style.borderColor = 'var(--accent)';
-                              e.currentTarget.style.background = 'rgba(var(--accent-rgb), 0.16)';
-                            }}
-                            onMouseLeave={e => {
-                              e.currentTarget.style.borderColor = 'rgba(var(--accent-rgb), 0.25)';
-                              e.currentTarget.style.background = 'rgba(var(--accent-rgb), 0.08)';
+                              fontFamily: 'var(--font-mono)',
+                              fontWeight: 600
                             }}
                           >
                             <span>{tenantHost}</span>
@@ -917,13 +761,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                     onClick={() => setSelectedSubTenantFilter('all')}
                     style={{ fontSize: '12px', padding: '8px 12px' }}
                   >
-                    View All Tenants
+                    View all tenants
                   </button>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', background: 'var(--bg-elevated)', padding: '16px', borderRadius: '12px', marginBottom: '16px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '16px' }}>
                   <div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '4px' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>
                       Used / hard quota
                     </div>
                     <div style={{ fontSize: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
@@ -938,8 +782,8 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   </div>
 
                   <div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '4px' }}>
-                      Objects Stored
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>
+                      Objects
                     </div>
                     <div style={{ fontSize: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
                       {Number(selectedSubTenantData.object_count || 0).toLocaleString()}
@@ -950,7 +794,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                   </div>
 
                   <div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '4px' }}>
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, marginBottom: '4px' }}>
                       Free space
                     </div>
                     <div style={{ fontSize: '20px', fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
@@ -995,15 +839,11 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
           )}
 
           {/* ── Main Inventory Table: Tenants View OR Namespaces View ── */}
-          <div style={{ padding: '20px', background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+          <div>
             {isCluster && clusterTab === 'tenants' ? (
                 <>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
-                    <div>
-                      <h2 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)' }}>
-                        Tenants ({rawTenantsList.length})
-                      </h2>
-                    </div>
+                    <h2 className="sr-only">Tenants</h2>
 
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                       {/* Search box */}
@@ -1067,13 +907,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '12px', fontWeight: 600 }}>
                             <th style={{ padding: '8px 12px', cursor: 'pointer' }} onClick={() => toggleSort('name')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span>Tenant Name</span>
+                                <span>Tenant</span>
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
                             <th style={{ padding: '8px 12px', cursor: 'pointer', minWidth: '180px' }} onClick={() => toggleSort('quota')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span>Storage &amp; Quota</span>
+                                <span>Storage and quota</span>
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
@@ -1095,7 +935,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                               <tr
                                 key={t.name}
                                 style={{
-                                  borderBottom: '1px solid var(--border)',
                                   background: isSelected ? 'rgba(var(--accent-rgb), 0.08)' : 'transparent',
                                   transition: 'background 0.15s ease'
                                 }}
@@ -1124,11 +963,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                       <span
                                         style={{
                                           fontSize: '12px',
-                                          padding: '0px 8px',
-                                          borderRadius: '4px',
-                                          background: 'rgba(var(--down-rgb), 0.15)',
-                                          color: 'var(--color-down)',
-                                          fontWeight: 600
+                                          color: 'var(--color-down)'
                                         }}
                                         title={t.error || 'HCP did not answer'}
                                       >
@@ -1139,11 +974,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                       <span
                                         style={{
                                           fontSize: '12px',
-                                          padding: '0px 8px',
-                                          borderRadius: '4px',
-                                          background: 'rgba(var(--warn-rgb), 0.15)',
-                                          color: 'var(--color-warning)',
-                                          fontWeight: 600
+                                          color: 'var(--color-warning)'
                                         }}
                                         title={`${t.warning_namespaces_count || 'A bucket'} above the soft quota`}
                                       >
@@ -1163,7 +994,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         style={{
                                           width: `${Math.min(100, t.used_percent || 0)}%`,
                                           height: '100%',
-                                          background: statusColor,
+                                          background: t.status === 'ok' || !t.status ? 'var(--bar)' : statusColor,
                                           borderRadius: '4px'
                                         }}
                                       />
@@ -1174,36 +1005,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                   {(t?.object_count ?? 0).toLocaleString()}
                                 </td>
                                 <td style={{ padding: '12px' }}>
-                                  {t.namespaces_accessible ? (
-                                    <span
-                                      style={{
-                                        fontSize: '12px',
-                                        padding: '4px 8px',
-                                        borderRadius: '4px',
-                                        background: 'rgba(var(--up-rgb), 0.12)',
-                                        color: 'var(--color-up)',
-                                        fontWeight: 600
-                                      }}
-                                    >
-                                      Yes
-                                    </span>
-                                  ) : (
-                                    <span
-                                      style={{
-                                        fontSize: '12px',
-                                        padding: '4px 8px',
-                                        borderRadius: '4px',
-                                        background: 'rgba(148, 163, 184, 0.12)',
-                                        color: 'var(--text-muted)',
-                                        display: 'inline-flex',
-                                        alignItems: 'center',
-                                        gap: '4px'
-                                      }}
-                                    >
-                                      <Lock size={12} aria-hidden="true" />
-                                       No 
-                                    </span>
-                                  )}
+                                  <span style={{ color: t.namespaces_accessible ? 'var(--text)' : 'var(--text-muted)' }}>{t.namespaces_accessible ? 'Yes' : 'No'}</span>
                                 </td>
                                 <td style={{ padding: '12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
@@ -1277,7 +1079,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                             border: '1px solid var(--border)',
                             color: 'var(--text-primary)'
                           }}
-                          aria-label="Filter by Tenant"
+                          aria-label="Filter by tenant"
                         >
                           <option value="all">All Tenants ({subTenants.length})</option>
                           {subTenants.map((tName: string) => (
@@ -1357,7 +1159,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                     <div style={{ overflowX: 'auto' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
                         <thead>
-                          <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '12px', letterSpacing: '0.05em' }}>
+                          <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: '12px' }}>
                             <th style={{ padding: '8px 12px', cursor: 'pointer' }} onClick={() => toggleSort('name')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                                 <span>Bucket</span>
@@ -1366,7 +1168,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                             </th>
                             <th style={{ padding: '8px 12px', cursor: 'pointer', minWidth: '180px' }} onClick={() => toggleSort('quota')}>
                               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span>Storage &amp; Quota</span>
+                                <span>Storage and quota</span>
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
@@ -1382,7 +1184,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                 <ArrowsDownUp size={12} aria-hidden="true" />
                               </div>
                             </th>
-                            <th style={{ padding: '8px 12px' }}>Service Plan</th>
+                            <th style={{ padding: '8px 12px' }}>Service plan</th>
                             <th style={{ padding: '8px 12px', textAlign: 'right' }}>Actions</th>
                           </tr>
                         </thead>
@@ -1395,7 +1197,6 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                               <React.Fragment key={key}>
                               <tr
                                 style={{
-                                  borderBottom: isOpen ? 'none' : '1px solid var(--border)',
                                   transition: 'background 0.15s ease'
                                 }}
                               >
@@ -1476,7 +1277,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                 </td>
                               </tr>
                               {isOpen && (
-                                <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                                <tr>
                                   <td colSpan={6} style={{ padding: '0 12px 16px 28px' }}><BucketDetails ns={ns} /></td>
                                 </tr>
                               )}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowSquareOut, Check, Copy, FileText, Globe, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react';
+import { ArrowSquareOut, Check, Copy, FileText, PencilSimple, Plus, Trash, X } from '@phosphor-icons/react';
 import IconButton from './IconButton';
 import Dialog from './Dialog';
 import { StatusPageState } from './StatusPageState';
@@ -103,7 +103,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
     <div className="status-pages-view anim-fade-in">
       <div className="status-pages-header">
         <div>
-          <h1>Status Pages</h1>
+          <h1>Status pages</h1>
           <p style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '4px' }}>
             Show the status of your monitors on a public page.
           </p>
@@ -111,7 +111,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
           {role !== 'viewer' && (
             <button type="button" className="primary" onClick={() => openSpModal()}>
-              <Plus size={16} /> New Status Page
+              <Plus size={16} /> New status page
             </button>
           )}
         </div>
@@ -119,9 +119,6 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
 
       {pages.length === 0 ? (
         <div className="empty-state" style={{ height: 'auto', padding: '60px 40px' }}>
-          <div className="empty-state-icon">
-            <Globe size={24} style={{ color: 'var(--text-muted)' }} />
-          </div>
           <h2>No status pages</h2>
           <p>People can open a public status page without an account.</p>
           {role !== 'viewer' && (
@@ -135,10 +132,6 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
           {pages.map(page => (
             <div key={page.id} className="sp-card">
               <div className="sp-card-name">{page.name}</div>
-              <div className="sp-card-slug">
-                <Globe size={12} />
-                /status/{page.slug}
-              </div>
               {page.description && (
                 <div className="sp-card-desc">{page.description}</div>
               )}
@@ -172,10 +165,9 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
 
               <div className="sp-card-footer">
                 <span className="sp-monitor-count">
-                  {page.monitor_ids.length} monitor{page.monitor_ids.length !== 1 ? 's' : ''}
+                  {page.monitor_ids.length} monitor{page.monitor_ids.length !== 1 ? 's' : ''}, {page.is_public ? 'public' : 'private'}
                 </span>
                 <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  {page.is_public && <span className="sp-public-badge">Public</span>}
                   <IconButton
                     icon={<FileText size={16} />}
                     size="sm"
@@ -191,16 +183,16 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
                         variant="accent"
                         size="sm"
                         onClick={() => openSpModal(page)}
-                        title="Edit Status Page"
-                        aria-label="Edit Status Page"
+                        title="Edit status page"
+                        aria-label="Edit status page"
                       />
                       <IconButton
                         icon={<Trash size={16} />}
                         variant="danger"
                         size="sm"
                         onClick={() => handleDeleteStatusPage(page.id)}
-                        title="Delete Status Page"
-                        aria-label="Delete Status Page"
+                        title="Delete status page"
+                        aria-label="Delete status page"
                       />
                     </>
                   )}
@@ -215,8 +207,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
         <Dialog guardInput isOpen={showSpModal} onClose={() => setShowSpModal(false)} aria-labelledby="sp-modal-title" className="modal-content" style={{ width: '540px', padding: '24px', borderRadius: '24px', background: 'var(--bg-secondary)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lg)' }}>
           <div className="modal-header" style={{ marginBottom: '20px' }}>
             <div>
-              <span style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--text-muted)', fontWeight: 700 }}>Status Page Configuration</span>
-              <h3 id="sp-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700, fontFamily: 'var(--font-header)' }}>{editingPage ? 'Edit Status Page' : 'New Status Page'}</h3>
+              <h3 id="sp-modal-title" style={{ margin: 0, fontSize: '20px', fontWeight: 700, fontFamily: 'var(--font-header)' }}>{editingPage ? 'Edit status page' : 'New status page'}</h3>
             </div>
             <IconButton
               icon={<X size={16} />}
@@ -229,7 +220,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
           </div>
 
           <div className="form-group" style={{ marginBottom: '16px' }}>
-            <label htmlFor="sp-page-name" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Page Name *</label>
+            <label htmlFor="sp-page-name" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Page name *</label>
             <input
               id="sp-page-name"
               type="text" placeholder="Example: Production Status"
@@ -272,7 +263,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
 
           <div className="form-group" style={{ marginBottom: '20px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <label htmlFor="sp-monitor-search" style={{ margin: 0, fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Monitors to Display</label>
+              <label htmlFor="sp-monitor-search" style={{ margin: 0, fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)' }}>Monitors to display</label>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <input
                   id="sp-monitor-search"
@@ -302,7 +293,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
                   {monitors
                     .filter(m => (m.name + (m.host || '')).toLowerCase().includes(spSearch.toLowerCase()))
                     .every(m => spForm.monitor_ids.includes(m.id)) && monitors.filter(m => (m.name + (m.host || '')).toLowerCase().includes(spSearch.toLowerCase())).length > 0
-                    ? 'Deselect All' : 'Select All'}
+                    ? 'Deselect all' : 'Select all'}
                 </button>
               </div>
             </div>
@@ -346,9 +337,9 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
 
           {spForm.slug && (
             <div className="form-group">
-              <label htmlFor="sp-url-preview">Public URL Preview</label>
+              <label htmlFor="sp-url-preview">Public address</label>
               <div className="sp-url-row">
-                <input id="sp-url-preview" aria-label="Public URL Preview" readOnly value={`${window.location.origin}/status/${spForm.slug}`} style={{ fontSize: '12px', color: 'var(--text-muted)' }} />
+                <input id="sp-url-preview" aria-label="Public address" readOnly value={`${window.location.origin}/status/${spForm.slug}`} style={{ fontSize: '12px', color: 'var(--text-muted)' }} />
               </div>
             </div>
           )}
@@ -356,7 +347,7 @@ export default function StatusPages({ session, pages, monitors, onChanged, onRel
           <div className="form-actions">
             <button className="secondary" onClick={() => setShowSpModal(false)}>Cancel</button>
             <button onClick={handleSaveStatusPage} disabled={spSaving}>
-              {spSaving ? 'Saving…' : (editingPage ? 'Update Page' : 'Create Page')}
+              {spSaving ? 'Saving…' : (editingPage ? 'Save page' : 'Create page')}
             </button>
           </div>
         </Dialog>

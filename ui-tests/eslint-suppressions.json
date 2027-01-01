@@ -49,12 +49,6 @@
     },
     "snoomp/design-scale": {
       "count": 1
-    },
-    "snoomp/no-emoji": {
-      "count": 2
-    },
-    "snoomp/no-raw-colour": {
-      "count": 2
     }
   },
   "src/components/HcpTenantModal.tsx": {
@@ -63,11 +57,6 @@
     },
     "snoomp/no-emoji": {
       "count": 1
-    }
-  },
-  "src/components/HttpLatencyProfiler.tsx": {
-    "snoomp/no-raw-colour": {
-      "count": 4
     }
   },
   "src/components/IncidentsPage.tsx": {
@@ -111,7 +100,7 @@
   },
   "src/components/MonitorSidebar.tsx": {
     "snoomp/design-scale": {
-      "count": 4
+      "count": 3
     }
   },
   "src/components/NotificationDialog.tsx": {

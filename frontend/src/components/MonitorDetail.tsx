@@ -164,6 +164,9 @@ export default function MonitorDetail({
       <div className="monitor-detail-header">
         <div>
           <div className="detail-title-row" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <h1 style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text)', margin: 0 }}>
+              {sm.name}
+            </h1>
             {(() => {
               const rawStatus = maintenanceNow(sm) ? 'maintenance' : !sm.enabled ? 'off' : (sm.status || 'off').toLowerCase();
               const statusKey = rawStatus === 'up' ? 'up' : rawStatus === 'down' ? 'down' : ['warning', 'warn', 'degraded'].includes(rawStatus) ? 'warn' : rawStatus === 'critical' ? 'critical' : rawStatus === 'maintenance' ? 'maintenance' : 'off';
@@ -176,13 +179,9 @@ export default function MonitorDetail({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '8px',
-                    padding: '4px 8px',
-                    borderRadius: '8px',
-                    background: 'var(--panel2)',
-                    border: '1px solid var(--border)',
-                    fontSize: '12px',
+                    fontSize: '14px',
                     fontWeight: 600,
-                    color: 'var(--text)'
+                    color: statusKey === 'maintenance' || statusKey === 'off' ? 'var(--text)' : dotColor
                   }}
                 >
                   <span
@@ -199,9 +198,6 @@ export default function MonitorDetail({
                 </div>
               );
             })()}
-            <h1 style={{ fontSize: '28px', fontWeight: 600, color: 'var(--text)', margin: 0 }}>
-              {sm.name}
-            </h1>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '8px', flexWrap: 'wrap' }}>
             <div style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--muted)' }}>
@@ -218,13 +214,13 @@ export default function MonitorDetail({
                 <>{sm.host}{sm.port ? `:${sm.port}` : ''}{sm.path || ''}</>
               )}
               {sm.response_time_ms > 0 && (
-                <span style={{ marginLeft: '12px', color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+                <span style={{ marginLeft: '12px', color: 'var(--text)', fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' }}>
                   {sm.response_time_ms.toFixed(1)} ms
                 </span>
               )}
             </div>
             {sm.tags && sm.tags.length > 0 && (
-              <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ display: 'inline-flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
                 {normalizeTags(sm.tags).map((t: string) => (
                   <TagChip key={t} tag={t} isLight={isLight} tagColorsMap={tagColors} />
                 ))}
@@ -378,7 +374,7 @@ export default function MonitorDetail({
         </div>
       </div>
 
-      <div className="monitor-detail-body" style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div className="monitor-detail-body" style={{ padding: '24px 28px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
         {onPages.length ? (
           <p style={{ fontSize: '14px', color: 'var(--muted)' }}>
             On {plural(onPages.length, 'status page')}: {onPages.join(', ')}{' '}
@@ -400,10 +396,10 @@ export default function MonitorDetail({
           const totalChecks = heartbeats.length;
           const summaryText = `${upChecks} of ${totalChecks} up`;
           return (
-            <div className="detail-section" style={{ background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: '12px', padding: '20px' }}>
+            <div className="detail-section">
             <div className="section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h2 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text)', margin: 0 }}>Last 60 checks</h2>
-              <span style={{ fontSize: '12px', color: 'var(--muted)', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums' }}>
+              <h2 style={{ fontSize: 'inherit', fontWeight: 'inherit', margin: 0 }}>Last 60 checks</h2>
+              <span style={{ fontSize: '12px', color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>
                 {summaryText}
               </span>
             </div>
@@ -448,7 +444,7 @@ export default function MonitorDetail({
       {!isHostMetricType && !isDatabaseType && (
         <div className="detail-section">
           <div className="section-title">
-            <h2 style={{ fontSize: 'inherit', margin: 0, fontWeight: 'inherit' }}>Response Latency</h2>
+            <h2 style={{ fontSize: 'inherit', margin: 0, fontWeight: 'inherit' }}>Response time</h2>
           </div>
           {heartbeats.length > 0 ? (
             <div className="chart-section">
@@ -469,7 +465,7 @@ export default function MonitorDetail({
       {sm.error && (
         <div className="detail-section">
           <div className="error-alert">
-            <div className="error-alert-title">Active Error</div>
+            <div className="error-alert-title">Current error</div>
             <div className="error-alert-msg">{sm.error}</div>
           </div>
         </div>
@@ -479,7 +475,7 @@ export default function MonitorDetail({
         <div className="detail-section">
           <div className="push-info-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <div className="push-info-title">Push Monitor Setup</div>
+              <div className="push-info-title">Push monitor setup</div>
               {canManagePushToken && (
                 <button
                   type="button"

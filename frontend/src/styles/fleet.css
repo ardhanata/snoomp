@@ -50,9 +50,9 @@
 .fleet { display: flex; flex-direction: column; gap: 16px; padding: 24px; }
 .fleet-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 32px; padding-bottom: 8px; }
 .fleet-now { flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.fleet-now h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; font-weight: 700; letter-spacing: -0.01em; word-spacing: 0.08em; }
+.fleet-now h1 { display: flex; align-items: center; gap: 12px; font-size: 28px; font-weight: 700; }
 .fleet-now h1 svg { flex: none; width: 28px; height: 28px; }
-.fleet-facts { display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--muted); min-height: 20px; word-spacing: 0.06em; }
+.fleet-facts { display: flex; flex-wrap: wrap; gap: 4px 24px; color: var(--muted); min-height: 20px; }
 .fleet-facts strong { color: var(--text); font-variant-numeric: tabular-nums; }
 .fleet-states { display: flex; gap: 2px; height: 12px; }
 .fleet-states span { min-width: 8px; }
@@ -110,11 +110,6 @@ div.fleet-row { cursor: default; }
 .fleet-row.is-child .fleet-row-name { padding-left: 28px; font-size: 12px; font-weight: 400; }
 .fleet-row.is-child .strip { height: 16px; }
 .fleet-row .fleet-number { padding-right: 8px; }
-.fleet-peaks { padding-bottom: 8px; }
-.fleet-peaks .fleet-row-name { align-self: end; font-size: 12px; font-weight: 400; color: var(--muted); }
-.fleet-peaks .fleet-track { position: relative; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.fleet-peaks svg { display: block; width: 100%; height: 48px; }
-.fleet-peak-max { position: absolute; right: 100%; top: -8px; margin-right: 8px; font-size: 12px; color: var(--muted); }
 .fleet-axis { position: relative; height: 16px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fleet-axis span { position: absolute; white-space: nowrap; }
 .fleet-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--text); opacity: 0.6; pointer-events: none; }
@@ -135,7 +130,6 @@ div.fleet-row { cursor: default; }
   .fleet-row .fleet-track, .fleet-row .fleet-axis { grid-column: 1 / -1; grid-row: 2; }
   .fleet-row-name, .fleet-row .fleet-number { padding-inline: 0; }
   .fleet-row.is-child .fleet-row-name { padding-left: 20px; }
-  .fleet-peak-max { right: 0; top: -20px; margin: 0; }
   .fleet-problem, .fleet-problem.is-past { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 12px; }
   .fleet-problem .fleet-reason { grid-column: 2 / -1; grid-row: 2; }
   .fleet-slow { grid-template-columns: minmax(0, 1fr) 72px 72px; }

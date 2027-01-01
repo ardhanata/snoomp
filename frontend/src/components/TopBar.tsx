@@ -89,7 +89,7 @@ export default function TopBar({ view, hasMonitor, live, onOpen, drawer, theme, 
                   />
                 ) : null}
                 {hasCustomName || !safeLogo ? (
-                  <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text)', letterSpacing: '-0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '160px' }}>
+                  <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '160px' }}>
                     {cleanName}
                   </span>
                 ) : null}
@@ -181,7 +181,7 @@ export default function TopBar({ view, hasMonitor, live, onOpen, drawer, theme, 
             type="button"
             className="nav-avatar"
             onClick={() => setShowProfileMenu(!showProfileMenu)}
-            title="Profile Options"
+            title="Profile options"
             aria-label="User account menu"
             aria-expanded={showProfileMenu}
             aria-haspopup="true"
@@ -220,10 +220,10 @@ export default function TopBar({ view, hasMonitor, live, onOpen, drawer, theme, 
                 onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
               >
                 <ArrowCircleUp size={16} style={{ color: hasUpdate ? 'var(--accent-text)' : 'inherit' }} />
-                <span>Check for Updates</span>
+                <span>Check for updates</span>
                 {hasUpdate && (
-                  <span style={{ marginLeft: 'auto', background: 'var(--accent)', color: 'var(--panel)', fontSize: '12px', fontWeight: 700, padding: '0px 8px', borderRadius: '8px' }}>
-                    NEW
+                  <span style={{ marginLeft: 'auto', color: 'var(--accent-text)', fontSize: '12px', fontWeight: 600 }}>
+                    New
                   </span>
                 )}
               </button>
@@ -234,7 +234,7 @@ export default function TopBar({ view, hasMonitor, live, onOpen, drawer, theme, 
                 onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(var(--down-rgb), 0.1)'}
                 onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
               >
-                Log Out
+                Log out
               </button>
             </div>
           )}
