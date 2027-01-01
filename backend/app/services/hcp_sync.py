@@ -35,6 +35,32 @@ async def _read(hcp: HcpTenant) -> Dict[str, Any]:
     return await hcp_service.query_hcp_tenant_mapi(tenant_name=hcp.tenant_name, **login)
 
 
+def _usage(item: Dict[str, Any]) -> str:
+    return (f"{item.get('storage_used_formatted')} of {item.get('hard_quota_formatted')} used "
+            f"({item.get('used_percent')}%)")
+
+
+def _figures(tenant: Dict[str, Any], bucket: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """What a Discord alert shows of a quota, or None. A bucket alert also says how full its tenant is."""
+    item = bucket or tenant
+    used, limit = item.get("storage_used_bytes"), item.get("hard_quota_bytes")
+    if used is None:
+        return None
+    figures = {
+        "tenant": tenant["name"],
+        "bucket": bucket.get("name") if bucket else None,
+        "used": item.get("storage_used_formatted"),
+        "limit": item.get("hard_quota_formatted") if limit else None,
+        "left": hcp_service.format_bytes(max(0, limit - used)) if limit else None,
+        "percent": item.get("used_percent") if limit else None,
+        "tenant_usage": None,
+    }
+    if bucket and tenant.get("storage_used_formatted"):
+        figures["tenant_usage"] = (
+            _usage(tenant) if tenant.get("hard_quota_bytes") else f"{tenant['storage_used_formatted']} used, no quota")
+    return figures
+
+
 def _quota_states(metrics: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """
     Quota state of every tenant and bucket, by name.
@@ -50,26 +76,29 @@ def _quota_states(metrics: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, 
         name: old for name, old in before.items() if name.split(" / ")[0] in no_buckets
     }
 
-    def add(name: str, item: Dict[str, Any], status: str) -> None:
+    def add(name: str, item: Dict[str, Any], status: str, quota: Optional[Dict[str, Any]]) -> None:
         old = before.get(name, {})
         states[name] = {
             "status": status,
             "was_critical": status == "critical" or bool(old.get("was_critical") and status != "ok"),
-            "detail": f"{item.get('storage_used_formatted')} of {item.get('hard_quota_formatted')} used "
-                      f"({item.get('used_percent')}%)",
+            "detail": _usage(item),
+            "quota": quota,
         }
 
     for tenant in tenants:
         if tenant.get("name") and tenant["name"] not in failed:
-            add(tenant["name"], tenant, tenant.get("quota_status") or "ok")
+            add(tenant["name"], tenant, tenant.get("quota_status") or "ok", _figures(tenant))
+    by_name = {t.get("name"): t for t in tenants}
     fallback = tenants[0].get("name")
     for bucket in metrics.get("namespaces") or []:
-        name = f"{bucket.get('tenant_name') or fallback} / {bucket.get('name')}"
+        owner = bucket.get("tenant_name") or fallback
+        name = f"{owner} / {bucket.get('name')}"
         if bucket.get("error"):
             if name in before:
                 states[name] = before[name]
         else:
-            add(name, bucket, bucket.get("status") or "ok")
+            add(name, bucket, bucket.get("status") or "ok",
+                _figures(by_name.get(owner) or {"name": owner}, bucket))
     return states
 
 
@@ -99,7 +128,7 @@ def announce(
         discord.notify_status_change(
             target_name=change["name"], host=hcp_host, target_type=f"hcp {about}",
             prev_status=change["old"], new_status=change["new"], error=change["detail"],
-            was_critical=change["was_critical"], url=link,
+            was_critical=change["was_critical"], url=link, quota=change.get("quota"),
         )
     # One message for the other channels: a sync can find many changes at once.
     worst = next((s for s in ("critical", "warning") if any(c["new"] == s for c in changes)), "up")
@@ -148,6 +177,7 @@ def _changes(before: Dict[str, Any], after: Dict[str, Any]) -> List[Dict[str, An
             "new": "up" if state["status"] == "ok" else state["status"],
             "was_critical": bool(old.get("was_critical") or state["was_critical"]),
             "detail": state["detail"],
+            "quota": state.get("quota"),
         })
     return changes
 

@@ -287,6 +287,91 @@ def test_embed_roundtrips_through_json():
 
 
 # --------------------------------------------------------------------------
+# HCP storage
+# --------------------------------------------------------------------------
+def quota_alert(status="critical", prev_status="up", **figures):
+    quota = {"tenant": "tenant-a", "bucket": "archive", "used": "582.00 GB", "limit": "600.00 GB",
+             "left": "18.00 GB", "percent": 97.0,
+             "tenant_usage": "4.20 TB of 5.00 TB used (84%)", **figures}
+    return make_alert("HCP tenant-a / archive", status, prev_status=prev_status, host="admin.hcp.example",
+                      target_type="hcp quota", error="582.00 GB of 600.00 GB used (97.0%)", quota=quota)
+
+
+def test_quota_alert_leads_with_the_space():
+    embed = quota_alert().to_embed()
+    assert embed["title"] == "CRITICAL - tenant-a / archive is 97% full"
+    assert embed["description"].split("\n") == [
+        "`███████████████████░`",
+        "**18.00 GB left** of 600.00 GB",
+        "582.00 GB used",
+        "",
+        "**Tenant:** tenant-a, 4.20 TB of 5.00 TB used (84%)",
+        "**Bucket:** archive",
+        "**Status:** Critical, was normal",
+    ]
+    # Discord on a phone gives each field two lines of its own.
+    assert not embed.get("fields")
+
+
+def test_quota_alert_for_a_tenant_has_no_bucket():
+    embed = quota_alert("warning", bucket=None, percent=90.5, tenant_usage=None).to_embed()
+    assert embed["title"] == "WARNING - Tenant tenant-a is 90.5% full"
+    assert "\n**Tenant:** tenant-a\n" in embed["description"]
+    assert "Bucket" not in embed["description"]
+
+
+@pytest.mark.parametrize("percent,filled", [(0.0, 0), (42.5, 8), (99.99, 19), (100.0, 20), (104.2, 20)])
+def test_quota_bar_is_full_only_when_the_quota_is(percent, filled):
+    bar = quota_alert(percent=percent).to_embed()["description"].split("\n")[0]
+    assert bar == f"`{'█' * filled}{'░' * (20 - filled)}`"
+
+
+def test_quota_recovery_shows_the_space_and_the_old_state():
+    embed = quota_alert("up", "critical", percent=42.5, left="345.00 GB", used="255.00 GB").to_embed()
+    assert embed["title"] == "RECOVERED - tenant-a / archive is 42.5% full"
+    assert embed["color"] == 3066993
+    assert "**345.00 GB left**" in embed["description"]
+    assert embed["description"].endswith("**Status:** Normal, was critical")
+
+
+def test_quota_that_was_removed():
+    embed = quota_alert("up", "critical", percent=None, limit=None, left=None).to_embed()
+    assert embed["title"] == "RECOVERED - tenant-a / archive has no quota now"
+    assert embed["description"].startswith("**582.00 GB used**, no quota\n\n")
+
+
+@pytest.mark.parametrize("target_type", ["hcp quota", "hcp access logs"])
+def test_hcp_alert_without_figures_shows_its_text(target_type):
+    """A failed sync, unread access logs, and quota alerts that were queued by an older version."""
+    queued = json.dumps({
+        "target_name": "HCP main sync", "host": "admin.hcp.example", "target_type": target_type,
+        "prev_status": "up", "new_status": "warning", "response_time_ms": None, "error": "No data since 09:00",
+        "duration_s": None, "uptime_30d": None, "was_critical": False, "url": None,
+        "occurred_at": "2026-12-24T09:00:00+00:00",
+    })
+    embed = discord.DiscordAlert.from_json(queued).to_embed()
+    assert embed["title"] == "WARNING - HCP main sync"
+    assert embed["description"] == (
+        "No data since 09:00\n\n**Status:** Warning, was normal")
+    assert "admin.hcp.example" not in json.dumps(embed)
+
+
+def test_hcp_names_are_not_read_as_markdown():
+    description = quota_alert(bucket="a_b_*c*").to_embed()["description"]
+    assert r"**Bucket:** a\_b\_\*c\*" in description
+
+
+def test_quota_figures_survive_the_queue():
+    alert = quota_alert()
+    assert discord.DiscordAlert.from_json(alert.to_json()).to_embed() == alert.to_embed()
+
+
+def test_other_alerts_are_queued_without_quota():
+    """A version that does not know the key would discard the alert."""
+    assert "quota" not in json.loads(make_alert().to_json())
+
+
+# --------------------------------------------------------------------------
 # Message assembly
 # --------------------------------------------------------------------------
 def test_oncall_pinged_once_regardless_of_alert_count(monkeypatch):
