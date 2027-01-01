@@ -148,6 +148,41 @@ def test_damaged_and_unknown_content_is_reported():
     assert (traffic.records, traffic.unreadable, traffic.broken_archives) == (1, 1, 1)
 
 
+def test_diagnostics_record_files_and_sanitize_samples():
+    bad_lines = [
+        f'bad-line-{i} "GET /obj/key?X-Amz-Signature=supersecret{i} extra=leak HTTP/1.1" Authorization: Bearer topsecret{i}\n'
+        for i in range(7)
+    ]
+    traffic = logs.read_package(package(bad_lines, notes__txt=b"ignored"), {})
+    assert traffic.unreadable == 7
+    assert traffic.matched_file_count == 1
+    assert traffic.skipped_file_count >= 1
+    assert any("http_gateway_request/1.log.0" in f for f in traffic.matched_files)
+    assert any("notes.txt" in f for f in traffic.skipped_files)
+    assert len(traffic.unreadable_samples) == logs.MAX_SAMPLES_PER_FILE
+    for _src, sample in traffic.unreadable_samples:
+        assert "supersecret" not in sample
+        assert "leak" not in sample
+        assert "topsecret" not in sample
+        assert "?..." in sample
+
+    # Verify global sample cap across multiple files (max 5 total, max 2 per file)
+    multi = logs.Traffic({})
+    for idx in range(4):
+        for j in range(3):
+            multi.add_line(f"unknown {idx}-{j}?token=secret", source=f"file-{idx}.log")
+    assert len(multi.unreadable_samples) == logs.MAX_UNREADABLE_SAMPLES
+    assert all("secret" not in s for _, s in multi.unreadable_samples)
+
+    # Verify head+tail preservation on long lines, URL userinfo & control-char redaction
+    long_line = "START " + ("x" * 500) + " https://alice:pw@example.internal/p\r\nTAIL_TOKEN_END"
+    sanitized = logs._sanitize_sample(long_line)
+    assert sanitized.startswith("START ")
+    assert sanitized.endswith("TAIL_TOKEN_END")
+    assert "pw@" not in sanitized
+    assert "\r" not in sanitized and "\n" not in sanitized
+
+
 @pytest.fixture
 def hcp_server(monkeypatch):
     server = {"ready": False, "calls": [], "package": package([line()] * 5).getvalue(), "download": 200, "drop": {},

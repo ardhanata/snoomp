@@ -237,18 +237,28 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any], brand: Opti
         ("OK", healthy_count, FILL_UP), ("Warning", warn_count, FILL_WARN), ("Critical", crit_count, FILL_DOWN)])
     story.append(Spacer(1, 17))
 
+    ns_error_count = sum(1 for ns in namespaces if ns.get("error") or (ns.get("status") or "").lower() == "error")
     breaches = [
         ns for ns in namespaces
-        if (ns.get("used_percent") or 0) >= (ns.get("soft_quota_pct") or 85.0)
-        or (ns.get("status") or "").lower() in ("warning", "critical")
+        if not ns.get("error")
+        and (ns.get("status") or "").lower() != "error"
+        and (
+            (ns.get("used_percent") or 0) >= (ns.get("soft_quota_pct") or 85.0)
+            or (ns.get("status") or "").lower() in ("warning", "critical")
+        )
     ]
     breaches.sort(key=lambda x: (x.get("used_percent") or 0), reverse=True)
 
     story += _section("Buckets near or over their quota", str(len(breaches)) if breaches else "")
 
     if not breaches:
+        empty_msg = (
+            f"Every readable bucket is below its soft quota; no data for {ns_error_count} bucket(s)."
+            if ns_error_count
+            else "Every bucket is below its soft quota."
+        )
         story += [
-            Paragraph("Every bucket is below its soft quota.", S_BODY),
+            Paragraph(empty_msg, S_BODY),
             Spacer(1, 17),
         ]
     else:
@@ -370,13 +380,16 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
         Spacer(1, 17),
     ]
 
-    ns_warn = sum(1 for ns in namespaces if (ns.get("status") or "").lower() in ("warning", "warn"))
-    ns_crit = sum(1 for ns in namespaces if (ns.get("status") or "").lower() in ("critical", "down"))
-    ns_ok = max(0, len(namespaces) - (ns_warn + ns_crit))
+    ns_error = sum(1 for ns in namespaces if ns.get("error") or (ns.get("status") or "").lower() == "error")
+    ns_warn = sum(1 for ns in namespaces if not ns.get("error") and (ns.get("status") or "").lower() in ("warning", "warn"))
+    ns_crit = sum(1 for ns in namespaces if not ns.get("error") and (ns.get("status") or "").lower() in ("critical", "down"))
+    ns_ok = max(0, len(namespaces) - (ns_warn + ns_crit + ns_error))
 
     if namespaces:
-        story += _section("Buckets by state") + _states([
-            ("OK", ns_ok, FILL_UP), ("Warning", ns_warn, FILL_WARN), ("Critical", ns_crit, FILL_DOWN)])
+        state_items = [("OK", ns_ok, FILL_UP), ("Warning", ns_warn, FILL_WARN), ("Critical", ns_crit, FILL_DOWN)]
+        if ns_error:
+            state_items.append(("No data", ns_error, FILL))
+        story += _section("Buckets by state") + _states(state_items)
         story.append(Spacer(1, 17))
 
     namespaces = sorted(namespaces, key=lambda ns: ns.get("storage_used_bytes") or 0, reverse=True)
@@ -390,18 +403,19 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
     else:
         ns_rows = []
         for ns in namespaces[:MAX_HCP_TABLE_ROWS]:
-            ns_status = (ns.get("status") or "ok").lower()
+            has_error = bool(ns.get("error")) or (ns.get("status") or "").lower() == "error"
+            ns_status = "error" if has_error else (ns.get("status") or "ok").lower()
             u_pct = float(ns.get("used_percent", 0))
             share = ns.get("tenant_used_percent")
 
             ns_rows.append([
                 _cell(ns.get("name") or "unknown", bold=True, max_chars=MAX_HCP_CELL_CHARS),
-                _cell(ns.get("storage_used_formatted") or "0 B", max_chars=MAX_HCP_CELL_CHARS),
-                _cell(ns.get("hard_quota_formatted") or "Unlimited", max_chars=MAX_HCP_CELL_CHARS),
-                InlineUsageCell(u_pct, width=70, status=ns_status) if ns.get("hard_quota_bytes") else _cell("No quota", colour=MUTED),
-                _cell("No quota", colour=MUTED) if share is None else InlineUsageCell(float(share), width=70),
-                _cell(_format_objects(ns.get("object_count")), max_chars=MAX_HCP_CELL_CHARS),
-                _state_cell(ns_status),
+                _cell("No data", colour=MUTED) if has_error else _cell(ns.get("storage_used_formatted") or "0 B", max_chars=MAX_HCP_CELL_CHARS),
+                _cell("No data", colour=MUTED) if has_error else _cell(ns.get("hard_quota_formatted") or "Unlimited", max_chars=MAX_HCP_CELL_CHARS),
+                _cell("No data", colour=MUTED) if has_error else (InlineUsageCell(u_pct, width=70, status=ns_status) if ns.get("hard_quota_bytes") else _cell("No quota", colour=MUTED)),
+                _cell("No data", colour=MUTED) if has_error else (_cell("No quota", colour=MUTED) if share is None else InlineUsageCell(float(share), width=70)),
+                _cell("—", colour=MUTED) if has_error else _cell(_format_objects(ns.get("object_count")), max_chars=MAX_HCP_CELL_CHARS),
+                _state_cell("No data" if has_error else ns_status),
             ])
         if len(namespaces) > MAX_HCP_TABLE_ROWS:
             ns_rows.append([

@@ -93,7 +93,7 @@ def _quota_states(metrics: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, 
     for bucket in metrics.get("namespaces") or []:
         owner = bucket.get("tenant_name") or fallback
         name = f"{owner} / {bucket.get('name')}"
-        if bucket.get("error"):
+        if bucket.get("error") or (bucket.get("status") or "").lower() == "error":
             if name in before:
                 states[name] = before[name]
         else:

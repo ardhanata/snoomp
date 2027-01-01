@@ -180,6 +180,30 @@ def percentile(counts: Counter, share: float) -> Optional[int]:
     return max(counts)
 
 
+_QUERY_STRING = re.compile(r"\?[^\"\r\n]*?(?=\s+HTTP/|\s*\"|$)")
+_URL_USERINFO = re.compile(r"://[^/@\s]+@")
+_SECRET_KV = re.compile(
+    r"(?i)\b(authorization|cookie|set-cookie)\s*[:=]\s*(?:\"[^\"]*\"|'[^']*'|[^\"\r\n,;]+)"
+    r"|\b(x-auth-token|x-amz-signature|x-amz-security-token|"
+    r"signature|token|secret|password|apikey|api_key)\s*[:=]\s*(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+)
+_CTRL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+MAX_MATCHED_FILES = 30
+MAX_SKIPPED_FILES = 20
+MAX_UNREADABLE_SAMPLES = 5
+MAX_SAMPLES_PER_FILE = 2
+
+
+def _sanitize_sample(line: str) -> str:
+    cleaned = _CTRL_CHARS.sub(" ", line)
+    cleaned = _URL_USERINFO.sub("://***@", cleaned)
+    cleaned = _QUERY_STRING.sub("?...", cleaned)
+    cleaned = _SECRET_KV.sub(lambda m: f"{m.group(1) or m.group(2)}=***", cleaned)
+    if len(cleaned) > 400:
+        return f"{cleaned[:220]}...[{len(cleaned)} chars]...{cleaned[-160:]}"
+    return cleaned
+
+
 # -- the package -----------------------------------------------------------------------------
 class Traffic:
     """Adds up records one by one, so a day of logs does not have to fit in memory."""
@@ -192,21 +216,40 @@ class Traffic:
         self.slowest: list = []
         self.records = self.unreadable = self.broken_archives = 0
         self.uncompressed_bytes = self.archive_entries = 0
+        self.skipped_old_days = self.skipped_internal = self.oversized_lines = 0
+        self.matched_files: list = []
+        self.matched_file_count = 0
+        self.skipped_files: list = []
+        self.skipped_file_count = 0
+        self.unreadable_samples: list = []
+        self._sample_counts: Counter = Counter()
         self.first: Optional[datetime.datetime] = None
         self.last: Optional[datetime.datetime] = None
 
-    def add_line(self, line: str) -> None:
+    def _record_sample(self, source: str, line: str) -> None:
+        if len(self.unreadable_samples) >= MAX_UNREADABLE_SAMPLES:
+            return
+        key = source[:255]
+        if self._sample_counts[key] >= MAX_SAMPLES_PER_FILE:
+            return
+        self._sample_counts[key] += 1
+        self.unreadable_samples.append((key, _sanitize_sample(line)))
+
+    def add_line(self, line: str, source: str = "") -> None:
         if not line or line.startswith("#"):
             return
         record = parse_record(line, self.known)
         if record is None:
             self.unreadable += 1
+            self._record_sample(source, line)
             return
         path = record["path"]
         if path == PROBE_PATH or path == "/mapi" or path.startswith("/mapi/"):
+            self.skipped_internal += 1
             return
         # HCP adds whole files, so the package starts with an incomplete part of earlier days.
         if self.first_day and record["day"] < self.first_day:
+            self.skipped_old_days += 1
             return
         self.records += 1
         when = record["time"]
@@ -303,6 +346,9 @@ def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
                         with inner:
                             _read(f"{name}/{entry.name}", inner, traffic, depth + 1)
         elif "access" in lowered.rsplit("/", 1)[-1] or "request" in lowered:
+            traffic.matched_file_count += 1
+            if len(traffic.matched_files) < MAX_MATCHED_FILES:
+                traffic.matched_files.append(name)
             head = data.read(6)
             data.seek(0)
             opener = next((o for magic, o in _OPENERS if head.startswith(magic)), None)
@@ -316,6 +362,8 @@ def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
                         raise IngestError("The log package exceeds the maximum uncompressed size limit")
                     if len(chunk) > MAX_LINE_BYTES and not chunk.endswith(b"\n"):
                         traffic.unreadable += 1
+                        traffic.oversized_lines += 1
+                        traffic._record_sample(name, f"<oversized line > {MAX_LINE_BYTES}B> " + chunk[:200].decode("utf-8", "replace"))
                         while True:
                             rest = stream.readline(MAX_LINE_BYTES)
                             if not rest:
@@ -326,7 +374,11 @@ def _read(name: str, data: BinaryIO, traffic: Traffic, depth: int = 0) -> None:
                             if rest.endswith(b"\n"):
                                 break
                         continue
-                    traffic.add_line(chunk.decode("utf-8", "replace").strip())
+                    traffic.add_line(chunk.decode("utf-8", "replace").strip(), source=name)
+        else:
+            traffic.skipped_file_count += 1
+            if len(traffic.skipped_files) < MAX_SKIPPED_FILES:
+                traffic.skipped_files.append(name)
     except (tarfile.TarError, zipfile.BadZipFile, lzma.LZMAError, OSError, EOFError) as exc:
         traffic.broken_archives += 1
         logger.warning("HCP log package: %s could not be read: %s", name, exc)
@@ -556,6 +608,26 @@ async def ingest(hcp: HcpTenant, job: HcpLogIngestJob, db: Session) -> None:
         progress("parsing")
         package.seek(0)
         traffic = read_package(package, _known_buckets(hcp), first_day)
+        if traffic.unreadable > 0 or traffic.records == 0:
+            logger.warning(
+                "HCP log parse summary for %s: first_day=%s records=%d unreadable=%d oversized_lines=%d "
+                "skipped_old_days=%d skipped_internal=%d broken_archives=%d matched_file_count=%d "
+                "matched_files=%s skipped_file_count=%d skipped_files=%s",
+                hcp.name,
+                first_day.isoformat(),
+                traffic.records,
+                traffic.unreadable,
+                traffic.oversized_lines,
+                traffic.skipped_old_days,
+                traffic.skipped_internal,
+                traffic.broken_archives,
+                traffic.matched_file_count,
+                traffic.matched_files,
+                traffic.skipped_file_count,
+                traffic.skipped_files,
+            )
+            for source, sample in traffic.unreadable_samples:
+                logger.warning("HCP log unparsed sample [%r]: %r", source, sample)
 
     store(db, hcp.id, traffic)
     db.commit()

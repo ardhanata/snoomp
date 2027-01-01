@@ -30,6 +30,8 @@ const MIME = {
 function startMockDistServer() {
   const now = Date.now();
   const iso = offsetMs => new Date(now + offsetMs).toISOString();
+  const GB = 1024 ** 3;
+  const TB = 1024 ** 4;
   const heartbeats = Array.from({ length: 30 }, (_, i) => ({
     id: `hb-${i}`,
     status: 'up',
@@ -164,6 +166,174 @@ function startMockDistServer() {
       last_error: null,
     },
   ];
+  const hcpTenants = [
+    {
+      id: 'hcp-lab-001',
+      name: 'HCP Cluster Lab',
+      host: 'admin.hcp-lab.example.internal',
+      port: 9090,
+      is_cluster: true,
+      site: 'dc',
+      enabled: true,
+      last_status: 'warning',
+      last_response_time_ms: 4200,
+      last_sync_at: iso(-60_000),
+      last_error: null,
+      metrics: {
+        is_cluster: true,
+        cluster: {
+          total_tenants: 3,
+          total_namespaces: 4,
+          storage_used_bytes: 60 * TB,
+          storage_used_formatted: '60.00 TB',
+          hard_quota_bytes: 120 * TB,
+          hard_quota_formatted: '120.00 TB',
+          used_percent: 50.0,
+          object_count: 124000,
+          ingested_volume_bytes: 58 * TB,
+          ingested_volume_formatted: '58.00 TB',
+          status: 'warning',
+        },
+        tenants: [
+          {
+            name: 'tenant-alpha',
+            quota_status: 'ok',
+            status: 'ok',
+            used_percent: 40,
+            soft_quota_pct: 85,
+            storage_used_bytes: 16 * TB,
+            storage_used_formatted: '16.00 TB',
+            hard_quota_bytes: 40 * TB,
+            hard_quota_formatted: '40.00 TB',
+            storage_free_bytes: 24 * TB,
+            storage_free_formatted: '24.00 TB',
+            object_count: 42000,
+            namespaces_accessible: true,
+            warning_namespaces_count: 0,
+            critical_namespaces_count: 0,
+            error_namespaces_count: 1,
+          },
+          {
+            name: 'tenant-beta',
+            quota_status: 'ok',
+            status: 'warning',
+            used_percent: 55,
+            soft_quota_pct: 85,
+            storage_used_bytes: 22 * TB,
+            storage_used_formatted: '22.00 TB',
+            hard_quota_bytes: 40 * TB,
+            hard_quota_formatted: '40.00 TB',
+            storage_free_bytes: 18 * TB,
+            storage_free_formatted: '18.00 TB',
+            object_count: 35000,
+            namespaces_accessible: true,
+            warning_namespaces_count: 1,
+            critical_namespaces_count: 0,
+            error_namespaces_count: 0,
+          },
+          {
+            name: 'tenant-gamma',
+            quota_status: 'ok',
+            status: 'warning',
+            used_percent: 65,
+            soft_quota_pct: 85,
+            storage_used_bytes: 26 * TB,
+            storage_used_formatted: '26.00 TB',
+            hard_quota_bytes: 40 * TB,
+            hard_quota_formatted: '40.00 TB',
+            storage_free_bytes: 14 * TB,
+            storage_free_formatted: '14.00 TB',
+            object_count: 47000,
+            namespaces_accessible: true,
+            warning_namespaces_count: 1,
+            critical_namespaces_count: 0,
+            error_namespaces_count: 0,
+          },
+        ],
+        namespaces: [
+          {
+            name: 'archive-2026',
+            tenant_name: 'tenant-alpha',
+            status: 'ok',
+            storage_used_bytes: 2 * TB,
+            storage_used_formatted: '2.00 TB',
+            hard_quota_bytes: 10 * TB,
+            hard_quota_formatted: '10.00 TB',
+            used_percent: 20,
+            soft_quota_pct: 85,
+            tenant_quota_bytes: 40 * TB,
+            tenant_quota_formatted: '40.00 TB',
+            tenant_used_percent: 5,
+            object_count: 42000,
+            service_plan: 'Default',
+          },
+          {
+            name: 'logs-2026',
+            tenant_name: 'tenant-alpha',
+            status: 'error',
+            error: 'ConnectTimeout',
+            storage_used_bytes: 0,
+            storage_used_formatted: '0 B',
+            hard_quota_bytes: null,
+            hard_quota_formatted: 'Unknown',
+            used_percent: 0,
+            soft_quota_pct: 85,
+            tenant_quota_bytes: 40 * TB,
+            tenant_quota_formatted: '40.00 TB',
+            tenant_used_percent: null,
+            object_count: 0,
+            service_plan: 'Default',
+          },
+          {
+            name: 'exports-2026',
+            tenant_name: 'tenant-beta',
+            status: 'warning',
+            error: 'ConnectTimeout',
+            storage_used_bytes: 0,
+            storage_used_formatted: '0 B',
+            hard_quota_bytes: null,
+            hard_quota_formatted: 'Unknown',
+            used_percent: 0,
+            soft_quota_pct: 85,
+            tenant_quota_bytes: 40 * TB,
+            tenant_quota_formatted: '40.00 TB',
+            tenant_used_percent: null,
+            object_count: 0,
+            service_plan: 'Default',
+          },
+          {
+            name: 'backups-2026',
+            tenant_name: 'tenant-gamma',
+            status: 'warning',
+            storage_used_bytes: 9 * GB,
+            storage_used_formatted: '9.00 GB',
+            hard_quota_bytes: 10 * GB,
+            hard_quota_formatted: '10.00 GB',
+            used_percent: 90,
+            soft_quota_pct: 85,
+            tenant_quota_bytes: 40 * TB,
+            tenant_quota_formatted: '40.00 TB',
+            tenant_used_percent: 0.02,
+            object_count: 47000,
+            service_plan: 'Default',
+          },
+        ],
+        tenants_summary: {
+          total_count: 3,
+          warning_count: 2,
+          critical_count: 0,
+          healthy_count: 1,
+        },
+        namespaces_summary: {
+          total_count: 4,
+          warning_count: 2,
+          critical_count: 0,
+          error_count: 1,
+          healthy_count: 1,
+        },
+      },
+    },
+  ];
   const settings = {
     sla: { normal: 99.9, warning: 99.0, critical: 95.0 },
     thresholds: { cpu_warn: 80, cpu_crit: 95, mem_warn: 85, mem_crit: 95, disk_warn: 85, disk_crit: 95, latency_warn: 3500, latency_crit: 5000 },
@@ -192,6 +362,7 @@ function startMockDistServer() {
       else if (p === '/api/status-pages/' || p === '/api/status-pages') body = [];
       else if (p === '/api/notifications/' || p === '/api/notifications') body = [];
       else if (p === '/api/report-schedules/' || p === '/api/report-schedules') body = reportSchedules;
+      else if (p === '/api/hcp/tenants') body = hcpTenants;
       else if (p === '/api/version') body = { version: '1.8.0' };
       else if (p === '/api/system/check-updates') body = { current_version: '1.8.0', latest_version: '1.8.0', has_update: false };
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -397,6 +568,77 @@ const ROUTES = [
       if (r.crashed) errs.push('ErrorBoundary rendered');
       if (!r.hasHeading) errs.push('Sign in heading missing');
       if (r.scrollWidth > r.clientWidth) errs.push(`horizontal overflow (${r.scrollWidth} > ${r.clientWidth})`);
+      return errs;
+    },
+  },
+  {
+    name: 'hcp-tenants',
+    url: `http://127.0.0.1:${PORT}/?view=hcp&hcpList=tenants&seed=1`,
+    shot: 'blood-07-hcp-tenants.png',
+    delayMs: 1200,
+    eval: `(() => {
+      const text = document.body.innerText || '';
+      const rows = Array.from(document.querySelectorAll('table tbody tr')).map(tr => tr.innerText.replace(/\\s+/g, ' ').trim());
+      const findRow = name => rows.find(r => r.includes(name)) || '';
+      const chips = Array.from(document.querySelectorAll('[aria-label="Filter tenants by status"] button')).map(b => b.innerText.trim());
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        hasSummary: text.includes('1 bucket above the soft quota, no data for 2 buckets'),
+        hasOldSummary: text.includes('3 buckets above the soft quota'),
+        alphaRow: findRow('tenant-alpha'),
+        betaRow: findRow('tenant-beta'),
+        gammaRow: findRow('tenant-gamma'),
+        chips,
+        crashed: text.includes('This view stopped rendering'),
+      };
+    })()`,
+    assert(r) {
+      const errs = [];
+      if (r.crashed) errs.push('ErrorBoundary rendered');
+      if (r.scrollWidth > r.clientWidth) errs.push(`horizontal overflow (${r.scrollWidth} > ${r.clientWidth})`);
+      if (!r.hasSummary) errs.push('missing summary "1 bucket above the soft quota, no data for 2 buckets"');
+      if (r.hasOldSummary) errs.push('stale summary "3 buckets above the soft quota" still rendered');
+      if (!r.alphaRow.includes('No data for 1 bucket')) errs.push(`tenant-alpha row missing "No data for 1 bucket": ${r.alphaRow}`);
+      if (!r.betaRow.includes('No data for 1 bucket')) errs.push(`tenant-beta row missing "No data for 1 bucket": ${r.betaRow}`);
+      if (!r.gammaRow.includes('1 bucket above the soft quota')) errs.push(`tenant-gamma row missing "1 bucket above the soft quota": ${r.gammaRow}`);
+      if (!r.chips.includes('Warnings (3)')) errs.push(`missing chip "Warnings (3)" (got ${JSON.stringify(r.chips)})`);
+      if (!r.chips.includes('Healthy (0)')) errs.push(`missing chip "Healthy (0)" (got ${JSON.stringify(r.chips)})`);
+      return errs;
+    },
+  },
+  {
+    name: 'hcp-buckets',
+    url: `http://127.0.0.1:${PORT}/?view=hcp&hcpList=namespaces&seed=1`,
+    shot: 'blood-08-hcp-buckets.png',
+    delayMs: 1200,
+    eval: `(() => {
+      const text = document.body.innerText || '';
+      const rows = Array.from(document.querySelectorAll('table tbody tr')).map(tr => tr.innerText.replace(/\\s+/g, ' ').trim());
+      const findRow = name => rows.find(r => r.includes(name)) || '';
+      const chips = Array.from(document.querySelectorAll('[aria-label="Filter by status"] button')).map(b => b.innerText.trim());
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        hasSummary: text.includes('1 bucket above the soft quota, no data for 2 buckets'),
+        chips,
+        logsRow: findRow('logs-2026'),
+        exportsRow: findRow('exports-2026'),
+        backupsRow: findRow('backups-2026'),
+        crashed: text.includes('This view stopped rendering'),
+      };
+    })()`,
+    assert(r) {
+      const errs = [];
+      if (r.crashed) errs.push('ErrorBoundary rendered');
+      if (r.scrollWidth > r.clientWidth) errs.push(`horizontal overflow (${r.scrollWidth} > ${r.clientWidth})`);
+      if (!r.hasSummary) errs.push('missing summary "1 bucket above the soft quota, no data for 2 buckets"');
+      if (!r.chips.includes('All (4)')) errs.push(`missing chip "All (4)" (got ${JSON.stringify(r.chips)})`);
+      if (!r.chips.includes('Warnings (3)')) errs.push(`missing chip "Warnings (3)" (got ${JSON.stringify(r.chips)})`);
+      if (!r.chips.includes('Healthy (1)')) errs.push(`missing chip "Healthy (1)" (got ${JSON.stringify(r.chips)})`);
+      if (!r.logsRow.includes('No data') || r.logsRow.includes('No bucket quota')) errs.push(`logs-2026 row mismatch: ${r.logsRow}`);
+      if (!r.exportsRow.includes('No data') || r.exportsRow.includes('No bucket quota')) errs.push(`exports-2026 row mismatch: ${r.exportsRow}`);
+      if (!r.backupsRow.includes('90%')) errs.push(`backups-2026 row missing "90%": ${r.backupsRow}`);
       return errs;
     },
   },

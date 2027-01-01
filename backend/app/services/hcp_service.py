@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import contextlib
 import hashlib
 import logging
 import re
@@ -67,6 +68,36 @@ async def _get_bounded(
             content=bytes(buf),
             request=resp.request,
         )
+
+
+async def _get_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    headers: Dict[str, str],
+    sem: Optional[asyncio.Semaphore] = None,
+    retries: int = 2,
+    retry_on_status: bool = True,
+) -> httpx.Response:
+    last_exc: Optional[BaseException] = None
+    for attempt in range(retries + 1):
+        try:
+            if sem is not None:
+                async with sem:
+                    resp = await _get_bounded(client, url, headers)
+            else:
+                resp = await _get_bounded(client, url, headers)
+            if retry_on_status and (resp.status_code == 429 or resp.status_code >= 500) and attempt < retries:
+                await asyncio.sleep(0.25 * (attempt + 1))
+                continue
+            return resp
+        except httpx.TransportError as exc:
+            last_exc = exc
+            if attempt < retries:
+                await asyncio.sleep(0.25 * (attempt + 1))
+                continue
+            raise
+    assert last_exc is not None
+    raise last_exc
 
 
 def generate_hcp_auth_header(username: str, password: str) -> str:
@@ -214,7 +245,9 @@ async def query_hcp_tenant_mapi(
     username: str,
     password: str,
     ignore_tls: bool = False,
-    timeout_sec: float = 4.5
+    timeout_sec: float = 4.5,
+    client: Optional[httpx.AsyncClient] = None,
+    request_sem: Optional[asyncio.Semaphore] = None,
 ) -> Dict[str, Any]:
     """
     Connects to HCP Management REST API (MAPI) and extracts:
@@ -232,10 +265,17 @@ async def query_hcp_tenant_mapi(
     }
 
     start_time = time.perf_counter()
-    timeout = httpx.Timeout(timeout_sec, connect=min(2.5, timeout_sec))
+    timeout = httpx.Timeout(timeout_sec, connect=min(5.0, timeout_sec))
+    limits = httpx.Limits(max_connections=12, max_keepalive_connections=12)
+    sem = request_sem or asyncio.Semaphore(8)
 
-    async with httpx.AsyncClient(verify=not ignore_tls, timeout=timeout) as client:
-        tenant_resp = await _get_bounded(client, f"{base_url}?verbose=true", headers)
+    client_ctx = (
+        contextlib.nullcontext(client)
+        if client is not None
+        else httpx.AsyncClient(verify=not ignore_tls, timeout=timeout, limits=limits)
+    )
+    async with client_ctx as active_client:
+        tenant_resp = await _get_with_retry(active_client, f"{base_url}?verbose=true", headers, sem=sem, retry_on_status=False)
         if tenant_resp.status_code in (401, 403):
             raise PermissionError("HCP did not accept the username or password")
         if tenant_resp.status_code == 404:
@@ -244,7 +284,7 @@ async def query_hcp_tenant_mapi(
         raw_tenant_info = tenant_resp.json()
         tenant_info = raw_tenant_info if isinstance(raw_tenant_info, dict) else {}
 
-        stats_resp = await _get_bounded(client, f"{base_url}/statistics", headers)
+        stats_resp = await _get_with_retry(active_client, f"{base_url}/statistics", headers, sem=sem)
         stats_resp.raise_for_status()
         raw_tenant_stats = stats_resp.json()
         tenant_stats = raw_tenant_stats if isinstance(raw_tenant_stats, dict) else {}
@@ -252,7 +292,7 @@ async def query_hcp_tenant_mapi(
         ns_names: List[str] = []
         namespaces_accessible = True
         try:
-            ns_list_resp = await _get_bounded(client, f"{base_url}/namespaces", headers)
+            ns_list_resp = await _get_with_retry(active_client, f"{base_url}/namespaces", headers, sem=sem)
             if ns_list_resp.status_code == 200:
                 ns_raw = ns_list_resp.json()
                 raw_names = ns_raw.get("name", []) if isinstance(ns_raw, dict) else []
@@ -266,76 +306,73 @@ async def query_hcp_tenant_mapi(
             logger.warning(f"Could not list namespaces for tenant {tenant_name}: {e}")
             namespaces_accessible = False
 
-        sem = asyncio.Semaphore(10)
-
         async def fetch_namespace_data(ns_name: str) -> Dict[str, Any]:
-            async with sem:
-                try:
-                    ns_url = f"{base_url}/namespaces/{ns_name}"
-                    prop_task = _get_bounded(client, f"{ns_url}?verbose=true", headers)
-                    stat_task = _get_bounded(client, f"{ns_url}/statistics", headers)
-                    prop_r, stat_r = await asyncio.gather(prop_task, stat_task, return_exceptions=True)
-                    # Without an answer the figures are unknown. Zero would end the alarm of a full bucket.
-                    for reply in (prop_r, stat_r):
-                        if isinstance(reply, BaseException):
-                            raise reply
-                        if reply.status_code >= 500 or reply.status_code == 429:
-                            raise ValueError(f"HCP sent error {reply.status_code}")
+            try:
+                ns_url = f"{base_url}/namespaces/{ns_name}"
+                prop_task = _get_with_retry(active_client, f"{ns_url}?verbose=true", headers, sem=sem)
+                stat_task = _get_with_retry(active_client, f"{ns_url}/statistics", headers, sem=sem)
+                prop_r, stat_r = await asyncio.gather(prop_task, stat_task, return_exceptions=True)
+                # Without an answer the figures are unknown. Zero would end the alarm of a full bucket.
+                for reply in (prop_r, stat_r):
+                    if isinstance(reply, BaseException):
+                        raise reply
+                    if reply.status_code >= 500 or reply.status_code == 429:
+                        raise ValueError(f"HCP sent error {reply.status_code}")
 
-                    raw_props = prop_r.json() if isinstance(prop_r, httpx.Response) and prop_r.is_success else {}
-                    raw_stats = stat_r.json() if isinstance(stat_r, httpx.Response) and stat_r.is_success else {}
-                    props = raw_props if isinstance(raw_props, dict) else {}
-                    stats = raw_stats if isinstance(raw_stats, dict) else {}
+                raw_props = prop_r.json() if isinstance(prop_r, httpx.Response) and prop_r.is_success else {}
+                raw_stats = stat_r.json() if isinstance(stat_r, httpx.Response) and stat_r.is_success else {}
+                props = raw_props if isinstance(raw_props, dict) else {}
+                stats = raw_stats if isinstance(raw_stats, dict) else {}
 
-                    hard_bytes = parse_quota_bytes(props.get("hardQuota"))
-                    soft_pct = float(props.get("softQuota", 85)) if props.get("softQuota") is not None else 85.0
-                    used_bytes = int(stats.get("storageCapacityUsed") or 0)
-                    ingested_bytes = int(stats.get("ingestedVolume") or 0)
-                    object_count = int(stats.get("objectCount") or 0)
-                    custom_meta_count = int(stats.get("customMetadataCount") or 0)
-                    custom_meta_size = int(stats.get("customMetadataSize") or 0)
-                    shred_count = int(stats.get("shredCount") or 0)
-                    shred_size = int(stats.get("shredSize") or 0)
+                hard_bytes = parse_quota_bytes(props.get("hardQuota"))
+                soft_pct = float(props.get("softQuota", 85)) if props.get("softQuota") is not None else 85.0
+                used_bytes = int(stats.get("storageCapacityUsed") or 0)
+                ingested_bytes = int(stats.get("ingestedVolume") or 0)
+                object_count = int(stats.get("objectCount") or 0)
+                custom_meta_count = int(stats.get("customMetadataCount") or 0)
+                custom_meta_size = int(stats.get("customMetadataSize") or 0)
+                shred_count = int(stats.get("shredCount") or 0)
+                shred_size = int(stats.get("shredSize") or 0)
 
-                    status, used_pct = determine_quota_status(used_bytes, hard_bytes, soft_pct)
+                status, used_pct = determine_quota_status(used_bytes, hard_bytes, soft_pct)
 
-                    return {
-                        "name": ns_name,
-                        "hard_quota_raw": _as_str(props.get("hardQuota", "-1"), "-1"),
-                        "hard_quota_bytes": hard_bytes,
-                        "hard_quota_formatted": format_bytes(hard_bytes),
-                        "soft_quota_pct": soft_pct,
-                        "storage_used_bytes": used_bytes,
-                        "storage_used_formatted": format_bytes(used_bytes),
-                        "ingested_volume_bytes": ingested_bytes,
-                        "ingested_volume_formatted": format_bytes(ingested_bytes),
-                        "used_percent": used_pct,
-                        "object_count": object_count,
-                        "custom_metadata_count": custom_meta_count,
-                        "custom_metadata_size": custom_meta_size,
-                        "shred_count": shred_count,
-                        "shred_size": shred_size,
-                        "status": status,
-                        "service_plan": _as_str(props.get("servicePlan", "")),
-                        "hash_scheme": _as_str(props.get("hashScheme", "")),
-                        "indexing_enabled": bool(props.get("indexingEnabled", False)),
-                        "description": "",
-                    }
-                except Exception as e:
-                    logger.warning(f"Failed fetching stats for namespace '{ns_name}': {e}")
-                    return {
-                        "name": ns_name,
-                        "hard_quota_raw": "-1",
-                        "hard_quota_bytes": None,
-                        "hard_quota_formatted": "Unknown",
-                        "soft_quota_pct": 85.0,
-                        "storage_used_bytes": 0,
-                        "storage_used_formatted": "0 B",
-                        "used_percent": 0.0,
-                        "object_count": 0,
-                        "status": "warning",
-                        "error": str(e) or type(e).__name__,
-                    }
+                return {
+                    "name": ns_name,
+                    "hard_quota_raw": _as_str(props.get("hardQuota", "-1"), "-1"),
+                    "hard_quota_bytes": hard_bytes,
+                    "hard_quota_formatted": format_bytes(hard_bytes),
+                    "soft_quota_pct": soft_pct,
+                    "storage_used_bytes": used_bytes,
+                    "storage_used_formatted": format_bytes(used_bytes),
+                    "ingested_volume_bytes": ingested_bytes,
+                    "ingested_volume_formatted": format_bytes(ingested_bytes),
+                    "used_percent": used_pct,
+                    "object_count": object_count,
+                    "custom_metadata_count": custom_meta_count,
+                    "custom_metadata_size": custom_meta_size,
+                    "shred_count": shred_count,
+                    "shred_size": shred_size,
+                    "status": status,
+                    "service_plan": _as_str(props.get("servicePlan", "")),
+                    "hash_scheme": _as_str(props.get("hashScheme", "")),
+                    "indexing_enabled": bool(props.get("indexingEnabled", False)),
+                    "description": "",
+                }
+            except Exception as e:
+                logger.warning(f"Failed fetching stats for namespace '{ns_name}': {e}")
+                return {
+                    "name": ns_name,
+                    "hard_quota_raw": "-1",
+                    "hard_quota_bytes": None,
+                    "hard_quota_formatted": "Unknown",
+                    "soft_quota_pct": 85.0,
+                    "storage_used_bytes": 0,
+                    "storage_used_formatted": "0 B",
+                    "used_percent": 0.0,
+                    "object_count": 0,
+                    "status": "error",
+                    "error": str(e) or type(e).__name__,
+                }
 
         ns_tasks = [fetch_namespace_data(name) for name in ns_names]
         namespaces = await asyncio.gather(*ns_tasks)
@@ -360,9 +397,11 @@ async def query_hcp_tenant_mapi(
     # Free space calculation
     free_bytes = max(0, tenant_hard_bytes - tenant_used_bytes) if tenant_hard_bytes else None
 
-    # Count namespace statuses
-    warn_namespaces = sum(1 for ns in namespaces if ns.get("status") == "warning")
-    crit_namespaces = sum(1 for ns in namespaces if ns.get("status") == "critical")
+    # Count namespace statuses (keep fetch errors separate from quota warnings)
+    error_namespaces = sum(1 for ns in namespaces if ns.get("error") or ns.get("status") == "error")
+    warn_namespaces = sum(1 for ns in namespaces if not ns.get("error") and ns.get("status") == "warning")
+    crit_namespaces = sum(1 for ns in namespaces if not ns.get("error") and ns.get("status") == "critical")
+    healthy_namespaces = max(0, len(namespaces) - (warn_namespaces + crit_namespaces + error_namespaces))
 
     overall_status = "ok"
     if tenant_status == "critical" or crit_namespaces > 0:
@@ -396,13 +435,15 @@ async def query_hcp_tenant_mapi(
             "quota_status": tenant_status,
             "warning_namespaces_count": warn_namespaces,
             "critical_namespaces_count": crit_namespaces,
+            "error_namespaces_count": error_namespaces,
             "namespaces_accessible": namespaces_accessible,
         },
         "namespaces_summary": {
             "total_count": len(namespaces),
             "warning_count": warn_namespaces,
             "critical_count": crit_namespaces,
-            "healthy_count": len(namespaces) - (warn_namespaces + crit_namespaces),
+            "error_count": error_namespaces,
+            "healthy_count": healthy_namespaces,
         },
         "namespaces": sorted(namespaces, key=lambda x: x.get("storage_used_bytes", 0), reverse=True),
     }
@@ -415,6 +456,8 @@ async def list_hcp_tenants(
     password: str,
     ignore_tls: bool = False,
     timeout_sec: float = 5.0,
+    client: Optional[httpx.AsyncClient] = None,
+    request_sem: Optional[asyncio.Semaphore] = None,
 ) -> List[str]:
     """Retrieve all tenant identifiers from an HCP cluster via MAPI."""
     auth_header = generate_hcp_auth_header(username, password)
@@ -423,9 +466,15 @@ async def list_hcp_tenants(
         "Authorization": auth_header,
         "Accept": "application/json",
     }
-    limits = httpx.Limits(max_keepalive_connections=5, max_connections=10)
-    async with httpx.AsyncClient(verify=not ignore_tls, timeout=timeout_sec, limits=limits) as client:
-        resp = await _get_bounded(client, base_url, headers)
+    timeout = httpx.Timeout(timeout_sec, connect=min(5.0, timeout_sec))
+    limits = httpx.Limits(max_keepalive_connections=12, max_connections=12)
+    client_ctx = (
+        contextlib.nullcontext(client)
+        if client is not None
+        else httpx.AsyncClient(verify=not ignore_tls, timeout=timeout, limits=limits)
+    )
+    async with client_ctx as active_client:
+        resp = await _get_with_retry(active_client, base_url, headers, sem=request_sem)
         if resp.status_code in (401, 403):
             raise PermissionError(f"HCP did not accept the username or password (HTTP {resp.status_code}).")
         resp.raise_for_status()
@@ -465,48 +514,54 @@ async def query_hcp_cluster_mapi(
 ) -> Dict[str, Any]:
     """Discover all tenants in the HCP cluster and aggregate storage and quota metrics."""
     start_time = time.perf_counter()
-    tenant_names = _filter_names(
-        await list_hcp_tenants(
-            host=host,
-            port=port,
-            username=username,
-            password=password,
-            ignore_tls=ignore_tls,
-            timeout_sec=timeout_sec,
-        ),
-        MAX_TENANTS,
-    )
+    timeout = httpx.Timeout(timeout_sec, connect=min(5.0, timeout_sec))
+    limits = httpx.Limits(max_connections=12, max_keepalive_connections=12)
+    request_sem = asyncio.Semaphore(10)
 
-    if not tenant_names:
-        elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 1)
-        return {
-            "status": "ok",
-            "response_time_ms": elapsed_ms,
-            "is_cluster": True,
-            "cluster": {
-                "total_tenants": 0,
-                "total_namespaces": 0,
-                "storage_used_bytes": 0,
-                "storage_used_formatted": "0 B",
-                "hard_quota_bytes": None,
-                "hard_quota_formatted": "Unlimited",
-                "used_percent": 0.0,
-                "object_count": 0,
-                "ingested_volume_bytes": 0,
-                "ingested_volume_formatted": "0 B",
+    async with httpx.AsyncClient(verify=not ignore_tls, timeout=timeout, limits=limits) as shared_client:
+        tenant_names = _filter_names(
+            await list_hcp_tenants(
+                host=host,
+                port=port,
+                username=username,
+                password=password,
+                ignore_tls=ignore_tls,
+                timeout_sec=timeout_sec,
+                client=shared_client,
+                request_sem=request_sem,
+            ),
+            MAX_TENANTS,
+        )
+
+        if not tenant_names:
+            elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 1)
+            return {
                 "status": "ok",
-            },
-            "tenants_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "healthy_count": 0},
-            "tenants": [],
-            "namespaces_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "healthy_count": 0},
-            "namespaces": [],
-        }
+                "response_time_ms": elapsed_ms,
+                "is_cluster": True,
+                "cluster": {
+                    "total_tenants": 0,
+                    "total_namespaces": 0,
+                    "storage_used_bytes": 0,
+                    "storage_used_formatted": "0 B",
+                    "hard_quota_bytes": None,
+                    "hard_quota_formatted": "Unlimited",
+                    "used_percent": 0.0,
+                    "object_count": 0,
+                    "ingested_volume_bytes": 0,
+                    "ingested_volume_formatted": "0 B",
+                    "status": "ok",
+                },
+                "tenants_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "healthy_count": 0},
+                "tenants": [],
+                "namespaces_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "error_count": 0, "healthy_count": 0},
+                "namespaces": [],
+            }
 
-    sem = asyncio.Semaphore(4)
+        sem = asyncio.Semaphore(4)
 
-    async def fetch_tenant_safe(t_name: str) -> Dict[str, Any]:
-        async with sem:
-            for attempt in range(2):
+        async def fetch_tenant_safe(t_name: str) -> Dict[str, Any]:
+            async with sem:
                 try:
                     res = await query_hcp_tenant_mapi(
                         host=host,
@@ -516,13 +571,12 @@ async def query_hcp_cluster_mapi(
                         password=password,
                         ignore_tls=ignore_tls,
                         timeout_sec=timeout_sec,
+                        client=shared_client,
+                        request_sem=request_sem,
                     )
                     res["tenant"]["name"] = t_name
                     return res
                 except Exception as e:
-                    if attempt == 0:
-                        await asyncio.sleep(0.4)
-                        continue
                     logger.warning(f"Failed querying tenant '{t_name}': {e}")
                     return {
                         "status": "warning",
@@ -551,11 +605,11 @@ async def query_hcp_cluster_mapi(
                             "error": str(e),
                             "namespaces_accessible": False,
                         },
-                        "namespaces_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "healthy_count": 0},
+                        "namespaces_summary": {"total_count": 0, "warning_count": 0, "critical_count": 0, "error_count": 0, "healthy_count": 0},
                         "namespaces": [],
                     }
 
-    tenant_results = await asyncio.gather(*(fetch_tenant_safe(t) for t in tenant_names))
+        tenant_results = await asyncio.gather(*(fetch_tenant_safe(t) for t in tenant_names))
     elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 1)
 
     total_used_bytes = 0
@@ -572,6 +626,7 @@ async def query_hcp_cluster_mapi(
     ns_total = 0
     ns_warn = 0
     ns_crit = 0
+    ns_error = 0
     ns_ok = 0
 
     tenants_list = []
@@ -603,6 +658,7 @@ async def query_hcp_cluster_mapi(
         ns_total += t_summary.get("total_count", len(t_ns_list))
         ns_warn += t_summary.get("warning_count", 0)
         ns_crit += t_summary.get("critical_count", 0)
+        ns_error += t_summary.get("error_count", 0)
         ns_ok += t_summary.get("healthy_count", 0)
 
         for ns in t_ns_list:
@@ -649,6 +705,7 @@ async def query_hcp_cluster_mapi(
             "total_count": ns_total,
             "warning_count": ns_warn,
             "critical_count": ns_crit,
+            "error_count": ns_error,
             "healthy_count": ns_ok,
         },
         "namespaces": sorted(all_namespaces, key=lambda x: x.get("storage_used_bytes", 0), reverse=True),

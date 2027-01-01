@@ -32,10 +32,10 @@ import { confirmAction } from './ConfirmDialog';
 
 const HcpDataStreamDashboard = React.lazy(() => import('./HcpDataStreamDashboard'));
 
-/** Warning starts at the soft quota, critical at 95%. Both are over the limit. */
+/** Warning starts at the soft quota, critical at 95%. Fetch errors are kept separate. */
 const isOverLimit = (status?: string) => status === 'warning' || status === 'critical';
-const overLimit = (summary?: { warning_count?: number; critical_count?: number }) =>
-  (summary?.warning_count || 0) + (summary?.critical_count || 0);
+const isBucketError = (ns: any) => Boolean(ns?.error) || ns?.status === 'error';
+const isQuotaOverLimit = (ns: any) => !isBucketError(ns) && isOverLimit(ns?.status);
 
 // Two scheduled syncs missed, the same limit as in hcp_sync.py.
 const STALE_AFTER_MS = 75 * 60_000;
@@ -50,7 +50,13 @@ const formatBytes = (bytes: number) => {
 
 /** What HCP reports about one bucket beyond the columns of the table. */
 const BucketDetails = ({ ns }: { ns: any }) => {
-  if (ns.error) return <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-warning)' }}>HCP did not send the data of this bucket: {ns.error}</p>;
+  if (isBucketError(ns)) {
+    return (
+      <p style={{ margin: 0, fontSize: '12px', color: 'var(--color-warning)' }}>
+        {ns.error ? `HCP did not send the data of this bucket: ${ns.error}` : 'HCP did not send the data of this bucket.'}
+      </p>
+    );
+  }
   const used = ns.storage_used_bytes || 0;
   const quota = ns.hard_quota_bytes;
   const softLimit = quota ? quota * (ns.soft_quota_pct ?? 85) / 100 : null;
@@ -274,6 +280,42 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
 
   const rawTenantsList: any[] = activeTenant?.metrics?.tenants || [];
 
+  const bucketCountsByTenant = useMemo(() => {
+    const counts = new Map<string, { quotaWarn: number; quotaCrit: number; errorCount: number }>();
+    for (const ns of rawNamespaces) {
+      const owner = ns.tenant_name || '';
+      const entry = counts.get(owner) || { quotaWarn: 0, quotaCrit: 0, errorCount: 0 };
+      if (isBucketError(ns)) {
+        entry.errorCount += 1;
+      } else if (ns?.status === 'critical') {
+        entry.quotaWarn += 1;
+        entry.quotaCrit += 1;
+      } else if (isQuotaOverLimit(ns)) {
+        entry.quotaWarn += 1;
+      }
+      counts.set(owner, entry);
+    }
+    return counts;
+  }, [rawNamespaces]);
+
+  const getTenantBucketCounts = (t: any) => {
+    const fromBuckets = bucketCountsByTenant.get(t.name);
+    if (fromBuckets) return fromBuckets;
+    const critCount = t.critical_namespaces_count || 0;
+    return {
+      quotaWarn: (t.warning_namespaces_count || 0) + critCount,
+      quotaCrit: critCount,
+      errorCount: t.error_namespaces_count || 0,
+    };
+  };
+
+  const hasTenantWarning = (t: any) => {
+    if (t.fetch_failed) return true;
+    const { quotaWarn, errorCount } = getTenantBucketCounts(t);
+    const quotaStatus = t.quota_status ?? t.status;
+    return isOverLimit(quotaStatus) || quotaWarn > 0 || errorCount > 0;
+  };
+
   const selectedSubTenantData = useMemo(() => {
     if (!isCluster || selectedSubTenantFilter === 'all') return null;
     return rawTenantsList.find(t => t.name === selectedSubTenantFilter) || null;
@@ -285,7 +327,14 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
       .filter(ns => {
         const matchSearch = ns.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
           (ns.tenant_name && ns.tenant_name.toLowerCase().includes(searchTerm.toLowerCase()));
-        const matchStatus = statusFilter === 'all' || (statusFilter === 'warning' ? isOverLimit(ns.status) : ns.status === statusFilter);
+        const hasIssue = isQuotaOverLimit(ns) || isBucketError(ns);
+        const matchStatus = statusFilter === 'all'
+          ? true
+          : statusFilter === 'warning'
+            ? hasIssue
+            : statusFilter === 'ok'
+              ? !hasIssue
+              : ns.status === statusFilter;
         const matchSubTenant = selectedSubTenantFilter === 'all' || ns.tenant_name === selectedSubTenantFilter;
         return matchSearch && matchStatus && matchSubTenant;
       })
@@ -309,10 +358,13 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
   }, [rawNamespaces, searchTerm, statusFilter, selectedSubTenantFilter, sortField, sortAsc]);
 
   // The numbers on the filter buttons follow the selected tenant.
+  const quotaWarnBuckets = rawNamespaces.filter(isQuotaOverLimit).length;
+  const errorBuckets = rawNamespaces.filter(isBucketError).length;
   const scopedNamespaces = selectedSubTenantFilter === 'all'
     ? rawNamespaces
     : rawNamespaces.filter(ns => ns.tenant_name === selectedSubTenantFilter);
-  const scopedOverLimit = scopedNamespaces.filter(ns => isOverLimit(ns.status)).length;
+  const scopedIssues = scopedNamespaces.filter(ns => isQuotaOverLimit(ns) || isBucketError(ns)).length;
+  const tenantsWithWarnings = rawTenantsList.filter(hasTenantWarning).length;
 
   const inspectTenant = (name: string, hasBuckets: boolean) => {
     setUrlParams({ hcpTenant: name, ...(hasBuckets ? { hcpList: 'namespaces' } : {}) });
@@ -324,12 +376,14 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
     return rawTenantsList
       .filter(t => {
         const matchSearch = t.name.toLowerCase().includes(searchTerm.toLowerCase());
-        const isWarning = isOverLimit(t.status) || Boolean(t.warning_namespaces_count && t.warning_namespaces_count > 0);
+        const isWarning = hasTenantWarning(t);
         const matchStatus = statusFilter === 'all'
           ? true
           : statusFilter === 'warning'
             ? isWarning
-            : t.status === statusFilter && !isWarning;
+            : statusFilter === 'ok'
+              ? !isWarning
+              : t.status === statusFilter && !isWarning;
         return matchSearch && matchStatus;
       })
       .sort((a, b) => {
@@ -345,7 +399,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
         }
         return sortAsc ? diff : -diff;
       });
-  }, [rawTenantsList, searchTerm, statusFilter, sortField, sortAsc]);
+  }, [rawTenantsList, bucketCountsByTenant, searchTerm, statusFilter, sortField, sortAsc]);
 
   const toggleSort = (field: 'used' | 'name' | 'quota' | 'share' | 'objects' | 'tenant') => {
     if (sortField === field) {
@@ -612,10 +666,14 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <div>
                 <dt>Tenants</dt>
                 <dd>{activeTenant?.metrics?.cluster?.total_tenants ?? subTenants.length}</dd>
-                <dd className={overLimit(activeTenant?.metrics?.namespaces_summary) > 0 ? 'is-note tone-warn' : 'is-note'}>
-                  {overLimit(activeTenant?.metrics?.namespaces_summary) > 0
-                    ? `${plural(overLimit(activeTenant?.metrics?.namespaces_summary), 'bucket')} above the soft quota`
-                    : 'All buckets are below the soft quota'}
+                <dd className={quotaWarnBuckets > 0 || errorBuckets > 0 ? 'is-note tone-warn' : 'is-note'}>
+                  {quotaWarnBuckets > 0 && errorBuckets > 0
+                    ? `${plural(quotaWarnBuckets, 'bucket')} above the soft quota, no data for ${plural(errorBuckets, 'bucket')}`
+                    : quotaWarnBuckets > 0
+                      ? `${plural(quotaWarnBuckets, 'bucket')} above the soft quota`
+                      : errorBuckets > 0
+                        ? `No data for ${plural(errorBuckets, 'bucket')}`
+                        : 'All buckets are below the soft quota'}
                 </dd>
               </div>
             ) : (
@@ -883,7 +941,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'warning' ? 'all' : 'warning')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-warning)' }}
                         >
-                          Warnings ({overLimit(activeTenant?.metrics?.tenants_summary)})
+                          Warnings ({tenantsWithWarnings})
                         </button>
                         <button
                           type="button"
@@ -891,7 +949,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'ok' ? 'all' : 'ok')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-up)' }}
                         >
-                          Healthy ({activeTenant?.metrics?.tenants_summary?.healthy_count || 0})
+                          Healthy ({Math.max(0, rawTenantsList.length - tenantsWithWarnings)})
                         </button>
                       </div>
                     </div>
@@ -930,7 +988,19 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                         </thead>
                         <tbody>
                           {filteredTenants.map(t => {
-                            const statusColor = t.status === 'critical' ? 'var(--color-down)' : t.status === 'warning' ? 'var(--color-warning)' : 'var(--color-up)';
+                            const { quotaWarn, quotaCrit, errorCount } = getTenantBucketCounts(t);
+                            const isWarning = hasTenantWarning(t);
+                            const quotaStatus = t.quota_status ?? t.status;
+                            const statusColor = t.fetch_failed || quotaStatus === 'critical' || quotaCrit > 0
+                              ? 'var(--color-down)'
+                              : isWarning
+                                ? 'var(--color-warning)'
+                                : 'var(--color-up)';
+                            const barColor = quotaStatus === 'critical'
+                              ? 'var(--color-down)'
+                              : isOverLimit(quotaStatus)
+                                ? 'var(--color-warning)'
+                                : 'var(--bar)';
                             const isSelected = selectedSubTenantFilter === t.name;
                             return (
                               <tr
@@ -941,7 +1011,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                 }}
                               >
                                 <td style={{ padding: '12px' }}>
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                                     <span
                                       style={{
                                         width: '8px',
@@ -971,15 +1041,36 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         No data
                                       </span>
                                     )}
-                                    {!t.fetch_failed && (t.warning_namespaces_count > 0 || (t.status === 'warning' && t.used_percent < (t.soft_quota_pct || 85))) && (
+                                    {!t.fetch_failed && quotaWarn > 0 && (
                                       <span
                                         style={{
                                           fontSize: '12px',
                                           color: 'var(--color-warning)'
                                         }}
-                                        title={`${t.warning_namespaces_count || 'A bucket'} above the soft quota`}
+                                        title={`${plural(quotaWarn, 'bucket')} above the soft quota`}
                                       >
-                                        {t.warning_namespaces_count ? `${plural(t.warning_namespaces_count, 'bucket')} above the soft quota` : 'Bucket quota warning'}
+                                        {plural(quotaWarn, 'bucket')} above the soft quota
+                                      </span>
+                                    )}
+                                    {!t.fetch_failed && errorCount > 0 && (
+                                      <span
+                                        style={{
+                                          fontSize: '12px',
+                                          color: 'var(--color-warning)'
+                                        }}
+                                        title={`HCP did not send data for ${plural(errorCount, 'bucket')}`}
+                                      >
+                                        No data for {plural(errorCount, 'bucket')}
+                                      </span>
+                                    )}
+                                    {!t.fetch_failed && quotaWarn === 0 && errorCount === 0 && isOverLimit(quotaStatus) && (
+                                      <span
+                                        style={{
+                                          fontSize: '12px',
+                                          color: 'var(--color-warning)'
+                                        }}
+                                      >
+                                        Above the soft quota
                                       </span>
                                     )}
                                   </div>
@@ -995,7 +1086,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                         style={{
                                           width: `${Math.min(100, t.used_percent || 0)}%`,
                                           height: '100%',
-                                          background: t.status === 'ok' || !t.status ? 'var(--bar)' : statusColor,
+                                          background: barColor,
                                           borderRadius: '4px'
                                         }}
                                       />
@@ -1125,7 +1216,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'warning' ? 'all' : 'warning')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-warning)' }}
                         >
-                          Warnings ({scopedOverLimit})
+                          Warnings ({scopedIssues})
                         </button>
                         <button
                           type="button"
@@ -1133,7 +1224,7 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                           onClick={() => setStatusFilter(statusFilter === 'ok' ? 'all' : 'ok')}
                           style={{ fontSize: '12px', padding: '4px 12px', color: 'var(--color-up)' }}
                         >
-                          Healthy ({scopedNamespaces.length - scopedOverLimit})
+                          Healthy ({scopedNamespaces.length - scopedIssues})
                         </button>
                       </div>
                     </div>
@@ -1191,7 +1282,14 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                         </thead>
                         <tbody>
                           {filteredNamespaces.map(ns => {
-                            const statusColor = ns.status === 'critical' ? 'var(--color-down)' : ns.status === 'warning' ? 'var(--color-warning)' : 'var(--color-up)';
+                            const hasError = isBucketError(ns);
+                            const statusColor = hasError
+                              ? 'var(--color-warning)'
+                              : ns.status === 'critical'
+                                ? 'var(--color-down)'
+                                : ns.status === 'warning'
+                                  ? 'var(--color-warning)'
+                                  : 'var(--color-up)';
                             const key = `${ns.tenant_name || ''}/${ns.name}`;
                             const isOpen = openBucket === key;
                             return (
@@ -1241,25 +1339,38 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                                   </div>
                                 </td>
                                 <td style={{ padding: '12px' }}>
-                                  <UsageCell
-                                    used={ns.storage_used_formatted}
-                                    limit={ns.hard_quota_formatted}
-                                    percent={ns.hard_quota_bytes ? ns.used_percent ?? 0 : null}
-                                    noLimit="No bucket quota"
-                                    color={statusColor}
-                                  />
+                                  {hasError ? (
+                                    <span
+                                      style={{ fontSize: '12px', color: 'var(--text-muted)' }}
+                                      title={ns.error || 'HCP did not send the data of this bucket'}
+                                    >
+                                      No data
+                                    </span>
+                                  ) : (
+                                    <UsageCell
+                                      used={ns.storage_used_formatted}
+                                      limit={ns.hard_quota_formatted}
+                                      percent={ns.hard_quota_bytes ? ns.used_percent ?? 0 : null}
+                                      noLimit="No bucket quota"
+                                      color={statusColor}
+                                    />
+                                  )}
                                 </td>
                                 <td style={{ padding: '12px' }}>
-                                  <UsageCell
-                                    used={ns.storage_used_formatted}
-                                    limit={ns.tenant_quota_formatted}
-                                    percent={ns.tenant_used_percent ?? null}
-                                    noLimit={ns.tenant_quota_formatted ? 'Tenant has no quota' : 'No data before the next sync'}
-                                    color="var(--logo-sky)"
-                                  />
+                                  {hasError ? (
+                                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No data</span>
+                                  ) : (
+                                    <UsageCell
+                                      used={ns.storage_used_formatted}
+                                      limit={ns.tenant_quota_formatted}
+                                      percent={ns.tenant_used_percent ?? null}
+                                      noLimit={ns.tenant_quota_formatted ? 'Tenant has no quota' : 'No data before the next sync'}
+                                      color="var(--logo-sky)"
+                                    />
+                                  )}
                                 </td>
-                                <td style={{ padding: '12px', fontVariantNumeric: 'tabular-nums', color: 'var(--text-primary)' }}>
-                                  {(ns?.object_count ?? 0).toLocaleString()}
+                                <td style={{ padding: '12px', fontVariantNumeric: 'tabular-nums', color: hasError ? 'var(--text-muted)' : 'var(--text-primary)' }}>
+                                  {hasError ? '—' : (ns?.object_count ?? 0).toLocaleString()}
                                 </td>
                                 <td style={{ padding: '12px', color: 'var(--text-muted)', fontSize: '12px' }}>
                                   {typeof ns.service_plan === 'string' && ns.service_plan ? ns.service_plan : 'Default'}
