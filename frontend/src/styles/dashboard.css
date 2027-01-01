@@ -1032,6 +1032,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important;
   background: var(--accent-dim);
   border: 1px solid rgba(var(--accent-rgb), 0.25);
   color: var(--accent-text);
+  letter-spacing: 0.3px;
 }
 
 /* A section has no border of its own and no box inside it: the title and the space hold it together. */

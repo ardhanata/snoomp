@@ -220,7 +220,7 @@ export default function MonitorDetail({
               )}
             </div>
             {sm.tags && sm.tags.length > 0 && (
-              <div style={{ display: 'inline-flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ display: 'inline-flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                 {normalizeTags(sm.tags).map((t: string) => (
                   <TagChip key={t} tag={t} isLight={isLight} tagColorsMap={tagColors} />
                 ))}

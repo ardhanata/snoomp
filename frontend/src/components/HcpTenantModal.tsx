@@ -538,10 +538,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                 style={{
                   fontSize: '12px',
                   padding: '4px 12px',
-                  background: site === null ? 'var(--panel2)' : 'transparent',
-                  border: site === null ? '1px solid var(--border-hover)' : '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  color: 'var(--text)',
+                  background: site === null ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.04)',
+                  border: site === null ? '1px solid var(--accent)' : '1px solid var(--border)',
+                  borderRadius: '12px',
+                  color: site === null ? 'var(--accent-text)' : 'var(--text-secondary)',
                   cursor: 'pointer',
                   fontWeight: site === null ? '600' : 'normal'
                 }}
@@ -559,10 +559,10 @@ export const HcpTenantModal: React.FC<HcpTenantModalProps> = ({
                     style={{
                       fontSize: '12px',
                       padding: '4px 12px',
-                      background: isActive ? 'var(--panel2)' : 'transparent',
-                      border: isActive ? '1px solid var(--border-hover)' : '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      color: 'var(--text)',
+                      background: isActive ? 'rgba(var(--accent-rgb), 0.2)' : 'rgba(var(--overlay-rgb), 0.04)',
+                      border: isActive ? '1px solid var(--accent)' : '1px solid var(--border)',
+                      borderRadius: '12px',
+                      color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
                       cursor: 'pointer',
                       fontWeight: isActive ? '600' : 'normal'
                     }}

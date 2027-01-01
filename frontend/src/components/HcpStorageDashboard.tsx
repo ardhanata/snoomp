@@ -477,7 +477,20 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
                       }}
                     />
                     <span>{t.name}</span>
-                    {t.site && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>{t.site.toUpperCase()}</span>}
+                    {t.site && (
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          padding: '0px 8px',
+                          borderRadius: '4px',
+                          background: 'rgba(var(--overlay-rgb), 0.08)',
+                          color: 'var(--text-muted)',
+                          textTransform: 'uppercase'
+                        }}
+                      >
+                        {t.site}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -630,7 +643,14 @@ export const HcpStorageDashboard: React.FC<HcpStorageDashboardProps> = ({
               <dd className="is-note">{tenantMetrics?.ingested_volume_formatted || '0 B'} ingested</dd>
             </div>
             <div>
-              <dt>Endpoint{activeTenant?.site ? `, ${activeTenant.site.toUpperCase()}` : ''}</dt>
+              <dt>
+                Endpoint
+                {activeTenant?.site && (
+                  <span style={{ marginLeft: '8px', padding: '0px 8px', borderRadius: '4px', background: 'rgba(var(--accent-rgb), 0.15)', color: 'var(--accent-text)', fontSize: '12px', fontWeight: 600, textTransform: 'uppercase' }}>
+                    {activeTenant.site}
+                  </span>
+                )}
+              </dt>
               <dd className="is-address">{activeTenant?.host}:{activeTenant?.port}</dd>
               {activeTenant?.last_response_time_ms != null ? <dd className="is-note">Last sync took {formatDuration(activeTenant.last_response_time_ms)}</dd> : null}
             </div>
