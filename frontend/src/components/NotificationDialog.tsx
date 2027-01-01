@@ -688,7 +688,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   placeholder='{"Authorization": "Bearer token"}'
                   value={config.webhookAdditionalHeaders || ''}
                   onChange={e => updateConfig('webhookAdditionalHeaders', e.target.value)}
-                  style={{ ...fieldStyle, fontFamily: 'monospace' }}
+                  style={{ ...fieldStyle, fontFamily: 'var(--font-mono)' }}
                 />
               </div>
             </div>
@@ -855,7 +855,7 @@ export const NotificationDialog: React.FC<NotificationDialogProps> = ({
                   placeholder={`Example: twilio://AccountSid:AuthToken@FromPhone/ToPhone\nor pagerduty://apikey@routingkey\n(one per line or comma-separated)`}
                   value={config.appriseURL || ''}
                   onChange={e => updateConfig('appriseURL', e.target.value)}
-                  style={{ ...fieldStyle, fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
+                  style={{ ...fieldStyle, fontFamily: 'var(--font-mono)', fontSize: '12px', resize: 'vertical' }}
                 />
 
                 {/* Validation Feedback Banner */}

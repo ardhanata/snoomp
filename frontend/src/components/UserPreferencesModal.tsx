@@ -1985,7 +1985,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                               </button>
                             </div>
                             <code tabIndex={0} style={{
-                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                              fontFamily: 'var(--font-mono)',
                               fontSize: '12px',
                               color: 'var(--accent-text)',
                               background: 'var(--surface-sunken)',
@@ -2031,7 +2031,7 @@ const PreferencesPage: React.FC<PreferencesPageProps> = ({
                               </button>
                             </div>
                             <code tabIndex={0} style={{
-                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                              fontFamily: 'var(--font-mono)',
                               fontSize: '12px',
                               color: 'var(--accent-text)',
                               background: 'var(--surface-sunken)',

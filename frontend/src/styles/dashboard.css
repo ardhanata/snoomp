@@ -1,5 +1,21 @@
 /* Distances and sizes use multiples of 4px; text scale is 12, 14, 16, 20, 28, 44px. */
 
+@font-face {
+  font-family: 'Cascadia Code';
+  src: url('../assets/fonts/CascadiaCode-Variable.woff2') format('woff2');
+  font-weight: 200 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Cascadia Code';
+  src: url('../assets/fonts/CascadiaCode-Italic-Variable.woff2') format('woff2');
+  font-weight: 200 700;
+  font-style: italic;
+  font-display: swap;
+}
+
 :root,
 [data-theme="dark"] {
   --bg:           #08101d;
@@ -83,7 +99,7 @@
 
   --font-sans:   'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-header: var(--font-sans);
-  --font-mono:   'Noto Sans Mono', monospace;
+  --font-mono:   'Cascadia Code', ui-monospace, monospace;
 
   /* 4 Sizes in the app; 44px for sign-in only */
   --text-xs: 12px;
@@ -237,6 +253,10 @@
 
 code, pre, .font-mono, .uptime-value, .hw-spec-value, .metric-value, .latency-pill, .uptime-badge {
   font-variant-numeric: tabular-nums;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono);
 }
 
 h1, h2, h3, h4 { text-wrap: balance; }

@@ -312,7 +312,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       </button>
                     </div>
                     <code style={{
-                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      fontFamily: 'var(--font-mono)',
                       fontSize: '12px',
                       color: 'var(--accent-text)',
                       background: 'var(--surface-sunken)',
@@ -361,7 +361,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                       </button>
                     </div>
                     <code style={{
-                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      fontFamily: 'var(--font-mono)',
                       fontSize: '12px',
                       color: 'var(--accent-text)',
                       background: 'var(--surface-sunken)',
