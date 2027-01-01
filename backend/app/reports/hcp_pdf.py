@@ -189,13 +189,12 @@ def build_hcp_cluster_report(hcp: Any, cluster_data: Dict[str, Any], brand: Opti
     namespaces = cluster_data.get("namespaces", [])
     status = (cluster_data.get("status") or "ok").lower()
 
-    host_display = f"{getattr(hcp, 'host', 'HCP Cluster')}:{getattr(hcp, 'port', 9090)}"
+    host_display = getattr(hcp, "host", "")
     site_tag = getattr(hcp, "site", None)
 
-    right_meta = [
-        f"Generated {timestamp_str} WIB",
-        f"{escape(_clip_text(host_display, MAX_HCP_CELL_CHARS))}",
-    ]
+    right_meta = [f"Generated {timestamp_str} WIB"]
+    if host_display:
+        right_meta.append(escape(_clip_text(host_display, MAX_HCP_CELL_CHARS)))
     if site_tag:
         right_meta.append(f"Site {escape(_clip_text(site_tag.upper(), MAX_HCP_CELL_CHARS))}")
 
@@ -336,7 +335,7 @@ def build_hcp_tenant_report(hcp: Any, tenant_name: str, tenant_data: Dict[str, A
 
     right_meta = [
         f"Generated {timestamp_str} WIB",
-        f"{escape(_clip_text(tenant_host, MAX_HCP_CELL_CHARS))}:9090",
+        escape(_clip_text(tenant_host, MAX_HCP_CELL_CHARS)),
     ]
     if site_tag:
         right_meta.append(f"Site {escape(_clip_text(site_tag.upper(), MAX_HCP_CELL_CHARS))}")

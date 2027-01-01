@@ -33,6 +33,7 @@ from __future__ import annotations
 import copy
 import datetime
 from io import BytesIO
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
@@ -445,6 +446,7 @@ class _Doc(BaseDocTemplate):
 
     def __init__(self, buf, kind: str, title: str, brand: Optional[dict] = None, **kw):
         self.brand_name = brand_name_of(brand)
+        title = _clip_text(title, 120)
         super().__init__(buf, pagesize=A4,
                          leftMargin=MARGIN_X, rightMargin=MARGIN_X,
                          topMargin=MARGIN_TOP, bottomMargin=MARGIN_BOT,
@@ -502,8 +504,31 @@ def _render(story: List, kind: str, title: str, brand: Optional[dict] = None) ->
 MAX_PARTITION_ROWS = 50
 
 
+# A port after an IPv4 address, an IPv6 address in brackets, a full host name, and a host name of one word.
+# The last one leaves the groups of an IPv6 address alone.
+_ADDRESS_PORT = re.compile(
+    r"((?<![\d.])\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.%\w]+\]|(?<![\w.-])(?:[\w-]+\.)+[^\W\d][\w-]*):\d{1,5}(?!\d)"
+    r"|((?<![\w:.\[-])[^\W\d][\w-]*):\d{1,5}(?!\w|:\w)")
+# "('10.0.0.1', 5432)", "at host, port 5432", "on port 5432", "port 5432 is closed".
+_PORT_IN_TUPLE = re.compile(r"(\(\s*(['\"])[^'\"()]+\2)(?:\s*,\s*\d{1,5})+\s*\)")
+_PORT_ASIDE = re.compile(r"(?:\s*,|\s+(?:on|at))\s+port\s*[=:]?\s*\d{1,5}\b", re.IGNORECASE)
+_PORT_NUMBER = re.compile(r"\b(ports?)\s*[=:]?\s*\d{1,5}\b", re.IGNORECASE)
+
+
+def without_port(text: str) -> str:
+    """Addresses without their port. Reports go to people outside the team, who do not need it."""
+    return _ADDRESS_PORT.sub(lambda m: m[1] or m[2], text)
+
+
+def _without_port_numbers(text: str) -> str:
+    """An error text without any port, also one in words."""
+    text = _PORT_IN_TUPLE.sub(r"\1)", without_port(" ".join(text.split())))
+    return _PORT_NUMBER.sub(r"\1", _PORT_ASIDE.sub("", text))
+
+
 def _clip_text(text: Any, limit: int) -> str:
-    s = "" if text is None else str(text)
+    """Text for a report. All names, addresses and errors come through here, so none shows a port."""
+    s = "" if text is None else without_port(str(text))
     return s if len(s) <= limit else s[:limit - 1] + "..."
 
 
@@ -633,9 +658,9 @@ def _cause(problem: Dict[str, Any]) -> str:
     """The recorded cause, else what Snoomp found."""
     finding = problem.get("finding") or {}
     if problem.get("cause"):
-        return problem["cause"]
+        return _without_port_numbers(str(problem["cause"]))
     likely = f"Probably {finding['cause'].lower()}. " if finding.get("cause") else ""
-    return (likely + finding.get("text", "")) or "—"
+    return _without_port_numbers(likely + finding.get("text", "")) or "—"
 
 
 def _fmt_storage(val_gb: Optional[float], is_size: bool = False) -> str:
@@ -673,9 +698,7 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
     story += _masthead(
         "Availability report",
         getattr(target, "name", "Monitor"),
-        f"{getattr(target, 'host', '')}"
-        f"{':' + str(target.port) if getattr(target, 'port', None) else ''}"
-        f", {str(getattr(target, 'type', '')).upper()}",
+        f"{getattr(target, 'host', '')}, {str(getattr(target, 'type', '')).upper()}",
         [period.capitalize(), f"Generated {_now():%d %b %Y, %H:%M} WIB"],
         brand=brand,
     )
@@ -787,10 +810,9 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
 
     target_name = getattr(target, "name", None) or report.get("target_name") or "Monitor"
     target_host = getattr(target, "host", None) or report.get("target_host") or ""
-    target_port = getattr(target, "port", None)
     target_type = str(getattr(target, "type", None) or report.get("target_type") or "").upper()
 
-    host_label = f"{target_host}{':' + str(target_port) if target_port else ''}, {target_type}"
+    host_label = f"{target_host}, {target_type}"
 
     story: List = []
     story += _masthead(
@@ -807,10 +829,10 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
             Paragraph("Snoomp has no CPU, memory or disk figures for this monitor.", S_BODY),
             Spacer(1, 4),
             Paragraph(
-                escape(
+                escape(_without_port_numbers(str(
                     report.get("message") or
                     "This report needs a monitor of the type SSH, SNMP, push or database."
-                ),
+                ))),
                 S_SMALL,
             ),
         ]
@@ -1050,7 +1072,7 @@ def _hcp_section(hcp: Optional[List[Dict[str, Any]]]) -> List:
     if not problems:
         return story + [Paragraph("No problems with quotas, nodes or data.", S_BODY), Spacer(1, 17)]
     rows = [[
-        _cell(p["name"], bold=True), _state_cell(p["state"]), _cell(p["text"]),
+        _cell(p["name"], bold=True), _state_cell(p["state"]), _cell(_without_port_numbers(p["text"])),
     ] for p in problems[:15]]
     if len(problems) > 15:
         rows.append([_cell(f"and {len(problems) - 15} more"), _cell(""), _cell("")])
