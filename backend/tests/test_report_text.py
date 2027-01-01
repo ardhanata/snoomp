@@ -91,3 +91,69 @@ def test_cluster_report_of_an_endpoint_with_one_tenant(monkeypatch):
     data = {"status": "warning", "tenant": tenant, "namespaces": [{"name": "b", "tenant_name": "alpha"}]}
     assert _is_pdf(hcp_pdf.build_hcp_cluster_report(hcp, data))
     assert (shown["used_str"], shown["hard_str"], shown["used_pct"], shown["tenant_count"]) == ("7 TB", "8 TB", 88.0, 1)
+
+
+@pytest.mark.parametrize("text, shown", [
+    ("10.20.0.11:5432", "10.20.0.11"),
+    ("https://app.example.com:8443/health?a=1:2", "https://app.example.com/health?a=1:2"),
+    ("db-01:5432 refused it", "db-01 refused it"),
+    ("localhost:22: no answer", "localhost: no answer"),
+    ("[2001:db8::1]:5432", "[2001:db8::1]"),
+    ("2001:db8:10:20::5432", "2001:db8:10:20::5432"),
+    ("fe80:1234:5678::1", "fe80:1234:5678::1"),
+    ("01 Jan 2027, 14:50:10", "01 Jan 2027, 14:50:10"),
+    ("2027-01-01T14:50:10Z", "2027-01-01T14:50:10Z"),
+    ("Switch port 12", "Switch port 12"),
+])
+def test_addresses_lose_their_port(text, shown):
+    assert pdf.without_port(text) == shown
+
+
+@pytest.mark.parametrize("cause, shown", [
+    ("Connect call failed ('10.20.0.11', 47321)", "Connect call failed ('10.20.0.11')"),
+    ("[Errno 111] Connect call failed ('::1', 47321, 0, 0)", "[Errno 111] Connect call failed ('::1')"),
+    ('connection to server at "db-01", port 47321 failed: refused', 'connection to server at "db-01" failed: refused'),
+    ("The server is on, but it refused the connection on port 47321: the service does not run, or its port is closed.",
+     "The server is on, but it refused the connection: the service does not run, or its port is closed."),
+    ("TCP port 47321 is closed", "TCP port is closed"),
+    ("HTTP 502 after 30 s", "HTTP 502 after 30 s"),
+])
+def test_causes_lose_any_port(cause, shown):
+    assert pdf._cause({"cause": cause}) == shown
+    assert pdf._cause({"finding": {"text": cause}}) == shown
+
+
+def test_no_report_shows_a_port(monkeypatch):
+    from reportlab.pdfgen.textobject import PDFTextObject
+
+    drawn = []
+    original = PDFTextObject._formatText
+    monkeypatch.setattr(PDFTextObject, "_formatText", lambda self, text: drawn.append(text) or original(self, text))
+
+    port, when = 47321, "2026-12-01T00:00:00Z"
+    address = f"srv.example.com:{port}"
+    error = f"Cannot connect to host {address} ('10.20.0.11', {port}) on port {port}"
+    target = types.SimpleNamespace(name=address, host="srv.example.com", port=port, type="tcp")
+    with_port_in_host = types.SimpleNamespace(name="v6", host=f"[2001:db8::1]:{port}", port=port, type="tcp")
+    monitor = {"name": address, "host": address, "type": "tcp", "status": "down", "enabled": True, "availability": 90,
+               "response_time_ms": 5, "tags": ["payments"]}
+    hcp_row = {"name": "alpha", "tenant_name": "alpha", "status": "critical", "used_percent": 99, "storage_used_bytes": 1}
+    endpoint = types.SimpleNamespace(name=address, host=f"admin.{address}", port=port, site="dc")
+    problems = [{"problems": [{"state": "critical", "name": address, "text": error}]}]
+    outage = {"uptime_pct": 99, "range_hours": 24, "timeline": [], "failures": 2, "outages": [
+        {"started": when, "ended": when, "cause": error}, {"started": when, "ended": None, "finding": {"text": error}}]}
+    spikes = {"has_metrics": True, "range_hours": 24, "spikes": [], "partitions": []}
+    reports = [
+        pdf.build_monitor_report(target, outage), pdf.build_monitor_report(with_port_in_host, outage),
+        pdf.build_utilization_report(target, spikes), pdf.build_utilization_report(target, {"message": error}),
+        pdf.build_fleet_report([monitor], [{"target_name": address, "from_status": "up", "to_status": "down", "started_at": when, "cause": error}],
+                               hcp=problems),
+        pdf.build_executive_report([monitor], {"hcp": problems}, outages={"count": 1, "mean_minutes": 1, "longest": [
+            {"name": address, "started_at": when, "minutes": 1, "open": False, "cause": error}]}),
+        hcp_pdf.build_hcp_cluster_report(endpoint, {"cluster": {}, "tenants": [hcp_row], "namespaces": [hcp_row]}),
+        hcp_pdf.build_hcp_tenant_report(endpoint, "alpha", {"tenant": {}, "namespaces": [hcp_row]}),
+    ]
+    text = " ".join(t.decode("latin-1") if isinstance(t, bytes) else str(t) for t in drawn)
+    assert "srv.example.com" in text and "2001:db8::1" in text
+    assert str(port) not in text
+    assert not any(str(port).encode() in report for report in reports)  # the title of the file

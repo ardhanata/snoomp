@@ -15,7 +15,10 @@ fills are the first thing a printer drops.
 
 Status colour separates by *luminance*, not hue, so a report still parses in
 greyscale and for a reader with a red-green deficiency — for an availability
-document that is not a marginal audience.
+document that is not a marginal audience. A word always stands next to it.
+
+Space and size separate the parts of a page. There are no boxes, no lines
+between rows and no labels in capitals.
 
 The signature element is the uptime ribbon: one continuous band across the
 page where every time bucket is a vertical stripe coloured by availability.
@@ -30,6 +33,7 @@ from __future__ import annotations
 import copy
 import datetime
 from io import BytesIO
+import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
@@ -39,7 +43,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import (
-    BaseDocTemplate, Flowable, Frame, KeepTogether, PageTemplate,
+    BaseDocTemplate, CondPageBreak, Flowable, Frame, PageTemplate,
     Paragraph, Spacer, Table, TableStyle,
 )
 
@@ -52,12 +56,16 @@ WIB = datetime.timedelta(hours=7)
 INK = colors.HexColor("#111418")
 MUTED = colors.HexColor("#57606a")
 RULE = colors.HexColor("#d8dee4")
-ZEBRA = colors.HexColor("#f6f8fa")
 GREEN = colors.HexColor("#1a7f37")
 AMBER = colors.HexColor("#9a6700")
 RED = colors.HexColor("#cf222e")
-OFF = colors.HexColor("#8c959f")
 NODATA = colors.HexColor("#eceff2")
+
+# For bars, stripes and dots: from light to dark as the state gets worse, so they also differ in grey.
+FILL = colors.HexColor("#c9d1d9")
+FILL_UP = colors.HexColor("#7cc495")
+FILL_WARN = colors.HexColor("#c27803")
+FILL_DOWN = colors.HexColor("#a40e26")
 
 FONT = "Helvetica"
 FONT_B = "Helvetica-Bold"
@@ -70,26 +78,25 @@ CONTENT_W = PAGE_W - 2 * MARGIN_X
 
 
 def _style(name: str, size: float, leading: float, colour=INK, font=FONT,
-           space_after: float = 0, align=TA_LEFT, tracking: float = 0) -> ParagraphStyle:
+           space_after: float = 0, align=TA_LEFT) -> ParagraphStyle:
     return ParagraphStyle(
         name, fontName=font, fontSize=size, leading=leading, textColor=colour,
-        spaceAfter=space_after, alignment=align, charSpace=tracking,
+        spaceAfter=space_after, alignment=align,
     )
 
 
-S_TITLE = _style("title", 21, 24, INK, FONT_B)
-S_KICKER = _style("kicker", 7.5, 10, MUTED, FONT_B, tracking=1.1)
+S_TITLE = _style("title", 21, 25, INK, FONT_B)
 S_SUB = _style("sub", 9, 12.5, MUTED)
-S_SECTION = _style("section", 8.5, 11, MUTED, FONT_B, tracking=1.0, space_after=3)
+S_SECTION = _style("section", 11, 14, INK, FONT_B)
 S_BODY = _style("body", 9, 13, INK)
-S_SMALL = _style("small", 7.5, 10, MUTED)
+S_SMALL = _style("small", 8, 11, MUTED)
 S_RIGHT = _style("right", 8, 11, MUTED, align=TA_RIGHT)
 
 
 def status_colour(pct: Optional[float], target: float):
     """Verdict colour for an aggregate figure, judged against the SLA target."""
     if pct is None:
-        return NODATA
+        return MUTED
     if pct >= target:
         return GREEN
     if pct >= target - 1:
@@ -105,15 +112,15 @@ def interval_colour(pct: Optional[float]):
     99.4% is one missed check in sixty — ordinary noise — but against a 99.9%
     target it grades as "at risk", which painted the entire ribbon amber and
     buried the real outages. Fixed bands instead, so a healthy period reads as
-    a continuous green field and an actual outage is the thing that stands out.
+    a continuous light green field and an actual outage is the thing that stands out.
     """
     if pct is None:
         return NODATA
     if pct >= 99.5:
-        return GREEN
+        return FILL_UP
     if pct >= 90.0:
-        return AMBER
-    return RED
+        return FILL_WARN
+    return FILL_DOWN
 
 
 def fmt_duration(total_sec: float) -> str:
@@ -220,7 +227,7 @@ class RibbonAxis(Flowable):
         if not self.buckets:
             return
         c = self.canv
-        c.setFont(FONT, 6.8)
+        c.setFont(FONT, 8)
         c.setFillColor(MUTED)
 
         fmt = "%d %b" if self.span_hours > 48 else "%H:%M"
@@ -257,7 +264,7 @@ class Sparkline(Flowable):
         pts = [(i, v) for i, v in enumerate(self.values) if v is not None]
         if len(pts) < 2:
             c = self.canv
-            c.setFont(FONT, 7.5)
+            c.setFont(FONT, 8)
             c.setFillColor(MUTED)
             c.drawString(0, self.height / 2, "Not enough latency samples in this window.")
             return
@@ -279,7 +286,7 @@ class Sparkline(Flowable):
         c.setFillColor(colors.HexColor("#e8ebee"))
         c.drawPath(path, stroke=0, fill=1)
 
-        c.setStrokeColor(INK)
+        c.setStrokeColor(MUTED)
         c.setLineWidth(0.9)
         line = c.beginPath()
         line.moveTo(X(pts[0][0]), Y(pts[0][1]))
@@ -287,64 +294,59 @@ class Sparkline(Flowable):
             line.lineTo(X(i), Y(v))
         c.drawPath(line, stroke=1, fill=0)
 
-        c.setFont(FONT, 6.8)
-        c.setFillColor(MUTED)
-        c.drawString(0, self.height - 6, f"peak {hi:,.0f} ms")
-
     def wrap(self, *_):
         return self.width, self.height
 
 
 class VerdictBand(Flowable):
     """
-    The hero. One number, its verdict, and the target it is judged against.
+    The hero. One finding, its verdict, and what it is judged against.
 
     A stakeholder who reads nothing else reads this, so it carries the whole
     finding: the figure, whether it passes, and what it was measured over.
     """
 
-    def __init__(self, pct: float, target: float, period: str, width: float):
+    def __init__(self, headline: str, verdict: str, fill, detail: str, width: float):
         super().__init__()
-        self.pct, self.target, self.period, self.width = pct, target, period, width
-        self.height = 26 * mm
+        self.headline, self.verdict, self.fill, self.detail, self.width = headline, verdict, fill, detail, width
+        self.height = 17 * mm
 
     def draw(self):
         c = self.canv
-        meets = self.pct >= self.target
-        near = self.pct >= self.target - 1
-        col = GREEN if meets else (AMBER if near else RED)
-        verdict = "MEETS SLA" if meets else ("AT RISK" if near else "SLA BREACHED")
-
-        c.setFillColor(col)
-        c.rect(0, 0, 1.6 * mm, self.height, stroke=0, fill=1)
-
         c.setFillColor(INK)
-        c.setFont(FONT_B, 34)
-        c.drawString(6 * mm, self.height - 13 * mm, f"{self.pct:.2f}%")
+        c.setFont(FONT_B, 30)
+        c.drawString(0, self.height - 9 * mm, self.headline)
 
-        c.setFont(FONT, 8)
+        x = 0.0
+        if self.verdict:
+            c.setFillColor(self.fill)
+            c.circle(3, 2.9, 3, stroke=0, fill=1)
+            c.setFillColor(INK)
+            c.setFont(FONT_B, 10)
+            c.drawString(10, 0, self.verdict)
+            x = 10 + c.stringWidth(self.verdict, FONT_B, 10) + 10
+        c.setFont(FONT, 9)
         c.setFillColor(MUTED)
-        c.drawString(6 * mm, self.height - 18 * mm, f"availability over {self.period}")
-        c.drawString(6 * mm, self.height - 22.5 * mm, f"measured against a {self.target}% target")
-
-        label_w = c.stringWidth(verdict, FONT_B, 9) + 8 * mm
-        x = self.width - label_w
-        y = self.height - 11 * mm
-        c.setStrokeColor(col)
-        c.setLineWidth(1.1)
-        c.roundRect(x, y, label_w, 7 * mm, 3.5 * mm, stroke=1, fill=0)
-        c.setFillColor(col)
-        c.setFont(FONT_B, 9)
-        c.drawCentredString(x + label_w / 2, y + 2.4 * mm, verdict)
+        c.drawString(x, 0, self.detail)
 
     def wrap(self, *_):
         return self.width, self.height
 
 
+def _availability_verdict(pct: float, target: float, period: str) -> VerdictBand:
+    if pct >= target:
+        verdict, fill = "Meets the SLA", FILL_UP
+    elif pct >= target - 1:
+        verdict, fill = "At risk", FILL_WARN
+    else:
+        verdict, fill = "SLA missed", FILL_DOWN
+    return VerdictBand(f"{pct:.2f}%", verdict, fill, f"Availability, {period}. The target is {target:g}%.", CONTENT_W)
+
+
 class DistBar(Flowable):
     """Proportional band for labelled counts."""
 
-    def __init__(self, segments: Sequence[tuple], width: float, height: float = 6 * mm):
+    def __init__(self, segments: Sequence[tuple], width: float, height: float = 4 * mm):
         super().__init__()
         self.segments = [s for s in segments if s[0] > 0]
         self.width, self.height = width, height
@@ -352,216 +354,87 @@ class DistBar(Flowable):
     def draw(self):
         total = max(1, sum(s[0] for s in self.segments))
         x = 0.0
-        for n, col, _ in self.segments:
+        for n, col in self.segments:
             w = (n / total) * self.width
             self.canv.setFillColor(col)
             self.canv.rect(x, 0, w + 0.3, self.height, stroke=0, fill=1)
             x += w
-        self.canv.setStrokeColor(RULE)
-        self.canv.setLineWidth(0.6)
-        self.canv.rect(0, 0, self.width, self.height, stroke=1, fill=0)
-
-    def wrap(self, *_):
-        return self.width, self.height
-
-
-class UtilizationVerdictBand(Flowable):
-    """
-    The hero band for utilization reports. Displays capacity verdict, peak resource levels,
-    and operational headroom.
-    """
-
-    def __init__(self, verdict: str, verdict_level: str, period: str, width: float,
-                 peak_cpu: Optional[float] = None, peak_mem: Optional[float] = None, peak_disk: Optional[float] = None):
-        super().__init__()
-        self.verdict = verdict.upper()
-        self.verdict_level = verdict_level
-        self.period = period
-        self.width = width
-        self.peak_cpu = peak_cpu
-        self.peak_mem = peak_mem
-        self.peak_disk = peak_disk
-        self.height = 26 * mm
-
-    def draw(self):
-        c = self.canv
-        if self.verdict_level == "optimal":
-            col = GREEN
-            tag = "NORMAL"
-        elif self.verdict_level == "warning":
-            col = AMBER
-            tag = "WARNING"
-        elif self.verdict_level == "critical":
-            col = RED
-            tag = "CRITICAL"
-        elif self.verdict_level == "database":
-            col = OFF
-            tag = "DATABASE"
-        else:
-            col = OFF
-            tag = "NO DATA"
-
-        # Accent bar
-        c.setFillColor(col)
-        c.rect(0, 0, 1.6 * mm, self.height, stroke=0, fill=1)
-
-        c.setFillColor(INK)
-        c.setFont(FONT_B, 22)
-        c.drawString(6 * mm, self.height - 9.5 * mm, self.verdict)
-
-        c.setFont(FONT, 8)
-        c.setFillColor(MUTED)
-        peaks = []
-        if self.peak_cpu is not None:
-            peaks.append(f"CPU peak {self.peak_cpu:.1f}%")
-        if self.peak_mem is not None:
-            peaks.append(f"RAM peak {self.peak_mem:.1f}%")
-        if self.peak_disk is not None:
-            peaks.append(f"Disk peak {self.peak_disk:.1f}%")
-        peaks_str = " · ".join(peaks)
-
-        c.drawString(6 * mm, self.height - 15.5 * mm, f"CPU, memory and disk, {self.period}" if peaks else f"Connections, cache and operations, {self.period}")
-        c.drawString(6 * mm, self.height - 20.5 * mm, peaks_str)
-
-        # Verdict capsule
-        label_w = c.stringWidth(tag, FONT_B, 9) + 8 * mm
-        x = self.width - label_w
-        y = self.height - 11 * mm
-        c.setStrokeColor(col)
-        c.setLineWidth(1.1)
-        c.roundRect(x, y, label_w, 7 * mm, 3.5 * mm, stroke=1, fill=0)
-        c.setFillColor(col)
-        c.setFont(FONT_B, 9)
-        c.drawCentredString(x + label_w / 2, y + 2.4 * mm, tag)
 
     def wrap(self, *_):
         return self.width, self.height
 
 
 class ResourceTrendChart(Flowable):
-    """
-    Resource percentage trend chart with Y-axis scale (0%, 50%, 80%, 100%),
-    peak indicator envelope, and clean non-overlapping headers.
-    """
+    """The average and the peak of each interval, on a fixed scale from 0 to 100%, with the warning limit."""
 
     def __init__(self, avg_values: Sequence[Optional[float]], width: float, label: str,
                  max_values: Optional[Sequence[Optional[float]]] = None,
-                 height: float = 24 * mm, color=INK, fill_hex="#e8edf5",
-                 threshold_pct: Optional[float] = 80.0):
+                 height: float = 24 * mm, threshold_pct: Optional[float] = 80.0):
         super().__init__()
         self.avg_values = list(avg_values)
         self.max_values = list(max_values) if max_values else [None] * len(self.avg_values)
         self.width = width
         self.height = height
         self.label = label
-        self.color = color
-        self.fill_color = colors.HexColor(fill_hex)
         self.threshold_pct = threshold_pct
 
     def draw(self):
         c = self.canv
         pts_avg = [(i, v) for i, v in enumerate(self.avg_values) if v is not None]
+        gutter = 11 * mm
+
+        c.setFont(FONT_B, 9)
+        c.setFillColor(INK)
+        c.drawString(0, self.height - 3 * mm, self.label)
         if len(pts_avg) < 2:
-            c.setFont(FONT, 7.5)
+            c.setFont(FONT, 8)
             c.setFillColor(MUTED)
-            c.drawString(0, self.height / 2, f"Insufficient {self.label} samples in this window.")
+            c.drawString(0, self.height / 2, "Not enough samples in this period.")
             return
 
-        # Layout boundaries
-        header_h = 4.5 * mm
-        plot_top = self.height - header_h
-        plot_h = plot_top - (1.5 * mm)
-        plot_bot = 1.5 * mm
-        gutter_left = 13 * mm
-        plot_w = self.width - gutter_left
-
-        # Header Row (Label on left, Peak & Threshold on right)
-        valid_avgs = [v for _, v in pts_avg]
-        valid_maxs = [v for v in self.max_values if v is not None]
-        overall_peak = max(valid_maxs) if valid_maxs else max(valid_avgs)
-        overall_avg = sum(valid_avgs) / len(valid_avgs) if valid_avgs else 0.0
-
-        c.setFont(FONT_B, 7.5)
-        c.setFillColor(INK)
-        c.drawString(gutter_left, self.height - 3.2 * mm, self.label)
-
-        c.setFont(FONT, 6.8)
-        c.setFillColor(MUTED)
-        stat_summary = f"Average {overall_avg:.1f}% · Peak {overall_peak:.1f}%"
-        if self.threshold_pct is not None:
-            stat_summary += f" · warning limit {self.threshold_pct:.0f}%"
-        c.drawRightString(self.width, self.height - 3.2 * mm, stat_summary)
-
-        # Coordinate transforms
+        plot_bot = 1 * mm
+        plot_h = self.height - 7 * mm
+        plot_w = self.width - gutter
         n = max(1, len(self.avg_values) - 1)
-        def X(i): return gutter_left + (i / n) * plot_w
+
+        def X(i): return (i / n) * plot_w
         def Y(v): return plot_bot + (min(100.0, max(0.0, v)) / 100.0) * plot_h
 
-        # Grid lines and Y-axis scale labels
-        ticks = [
-            (0.0, "0%", RULE),
-            (50.0, "50%", colors.HexColor("#ebeef2")),
-            (100.0, "100%", colors.HexColor("#ebeef2")),
-        ]
-        if self.threshold_pct is not None:
-            ticks.append((self.threshold_pct, f"{self.threshold_pct:.0f}%", colors.HexColor("#f3d2d2")))
+        area = c.beginPath()
+        area.moveTo(X(pts_avg[0][0]), plot_bot)
+        for i, v in pts_avg:
+            area.lineTo(X(i), Y(v))
+        area.lineTo(X(pts_avg[-1][0]), plot_bot)
+        area.close()
+        c.setFillColor(colors.HexColor("#e8ebee"))
+        c.drawPath(area, stroke=0, fill=1)
 
-        for val, label_txt, line_col in ticks:
-            y_pos = Y(val)
-            c.setFont(FONT, 6.0)
-            if val == self.threshold_pct:
-                c.setFillColor(colors.HexColor("#b34747"))
-                c.setStrokeColor(colors.HexColor("#eec4c4"))
-                c.setLineWidth(0.5)
-                c.setDash(2, 2)
-            else:
-                c.setFillColor(MUTED)
-                c.setStrokeColor(line_col)
-                c.setLineWidth(0.4)
-                c.setDash()
-
-            # Axis tick text (right aligned to gutter)
-            c.drawRightString(gutter_left - 2 * mm, y_pos - 1.8, label_txt)
-            c.line(gutter_left, y_pos, self.width, y_pos)
-
+        limit = self.threshold_pct
+        for val in (0.0, 50.0, 100.0, limit):
+            # The limit takes the place of a label that it would cover.
+            if val is None or (val == 100.0 and limit is not None and limit > 84):
+                continue
+            is_limit = val == limit
+            c.setStrokeColor(FILL_WARN if is_limit else RULE)
+            c.setLineWidth(0.8 if is_limit else 0.5)
+            c.setDash(*((3, 2) if is_limit else ()))
+            c.line(0, Y(val), plot_w, Y(val))
+            c.setFont(FONT, 8)
+            c.setFillColor(AMBER if is_limit else MUTED)
+            c.drawRightString(self.width, Y(val) - 2.8, f"{val:.0f}%")
         c.setDash()
 
-        # Plot fill area for average series
-        path = c.beginPath()
-        path.moveTo(X(pts_avg[0][0]), plot_bot)
-        for i, v in pts_avg:
-            path.lineTo(X(i), Y(v))
-        path.lineTo(X(pts_avg[-1][0]), plot_bot)
-        path.close()
-        c.setFillColor(self.fill_color)
-        c.drawPath(path, stroke=0, fill=1)
-
-        # Plot Peak trace line (if max_values present)
-        pts_max = [(i, v) for i, v in enumerate(self.max_values) if v is not None]
-        if len(pts_max) >= 2:
-            c.setStrokeColor(colors.HexColor("#a0abb8"))
-            c.setLineWidth(0.6)
-            c.setDash(1.5, 1.5)
-            peak_line = c.beginPath()
-            peak_line.moveTo(X(pts_max[0][0]), Y(pts_max[0][1]))
-            for i, v in pts_max[1:]:
-                peak_line.lineTo(X(i), Y(v))
-            c.drawPath(peak_line, stroke=1, fill=0)
-            c.setDash()
-
-        # Plot Average utilization line stroke
-        c.setStrokeColor(self.color)
-        c.setLineWidth(1.0)
-        line = c.beginPath()
-        line.moveTo(X(pts_avg[0][0]), Y(pts_avg[0][1]))
-        for i, v in pts_avg[1:]:
-            line.lineTo(X(i), Y(v))
-        c.drawPath(line, stroke=1, fill=0)
-
-        # Outer plot border line (baseline)
-        c.setStrokeColor(RULE)
-        c.setLineWidth(0.5)
-        c.line(gutter_left, plot_bot, self.width, plot_bot)
+        for values, colour, weight in ((self.max_values, colors.HexColor("#9aa5b1"), 0.6), (self.avg_values, INK, 1.0)):
+            points = [(i, v) for i, v in enumerate(values) if v is not None]
+            if len(points) < 2:
+                continue
+            c.setStrokeColor(colour)
+            c.setLineWidth(weight)
+            line = c.beginPath()
+            line.moveTo(X(points[0][0]), Y(points[0][1]))
+            for i, v in points[1:]:
+                line.lineTo(X(i), Y(v))
+            c.drawPath(line, stroke=1, fill=0)
 
     def wrap(self, *_):
         return self.width, self.height
@@ -573,6 +446,7 @@ class _Doc(BaseDocTemplate):
 
     def __init__(self, buf, kind: str, title: str, brand: Optional[dict] = None, **kw):
         self.brand_name = brand_name_of(brand)
+        title = _clip_text(title, 120)
         super().__init__(buf, pagesize=A4,
                          leftMargin=MARGIN_X, rightMargin=MARGIN_X,
                          topMargin=MARGIN_TOP, bottomMargin=MARGIN_BOT,
@@ -587,23 +461,11 @@ class _Doc(BaseDocTemplate):
     def _furniture(self, canv, doc):
         canv.saveState()
         # Running head appears from page 2 — page 1 has the full masthead.
-        if doc.page > 1:
-            canv.setFont(FONT_B, 7)
-            canv.setFillColor(MUTED)
-            canv.drawString(MARGIN_X, PAGE_H - MARGIN_TOP + 6 * mm,
-                            f"{self.brand_name.upper()} · {self.kind.upper()}")
-            canv.setFont(FONT, 7)
-            canv.drawRightString(PAGE_W - MARGIN_X, PAGE_H - MARGIN_TOP + 6 * mm, self.doc_title)
-            canv.setStrokeColor(RULE)
-            canv.setLineWidth(0.6)
-            canv.line(MARGIN_X, PAGE_H - MARGIN_TOP + 4 * mm,
-                      PAGE_W - MARGIN_X, PAGE_H - MARGIN_TOP + 4 * mm)
-
-        canv.setStrokeColor(RULE)
-        canv.setLineWidth(0.6)
-        canv.line(MARGIN_X, MARGIN_BOT - 5 * mm, PAGE_W - MARGIN_X, MARGIN_BOT - 5 * mm)
-        canv.setFont(FONT, 7)
+        canv.setFont(FONT, 8)
         canv.setFillColor(MUTED)
+        if doc.page > 1:
+            canv.drawString(MARGIN_X, PAGE_H - MARGIN_TOP + 5 * mm, self.doc_title)
+            canv.drawRightString(PAGE_W - MARGIN_X, PAGE_H - MARGIN_TOP + 5 * mm, self.kind)
         canv.drawString(MARGIN_X, MARGIN_BOT - 9 * mm, self.brand_name)
         canv.drawRightString(PAGE_W - MARGIN_X, MARGIN_BOT - 9 * mm,
                              f"Page {doc.page} of {getattr(doc, '_total_pages', doc.page)}")
@@ -642,8 +504,31 @@ def _render(story: List, kind: str, title: str, brand: Optional[dict] = None) ->
 MAX_PARTITION_ROWS = 50
 
 
+# A port after an IPv4 address, an IPv6 address in brackets, a full host name, and a host name of one word.
+# The last one leaves the groups of an IPv6 address alone.
+_ADDRESS_PORT = re.compile(
+    r"((?<![\d.])\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:.%\w]+\]|(?<![\w.-])(?:[\w-]+\.)+[^\W\d][\w-]*):\d{1,5}(?!\d)"
+    r"|((?<![\w:.\[-])[^\W\d][\w-]*):\d{1,5}(?!\w|:\w)")
+# "('10.0.0.1', 5432)", "at host, port 5432", "on port 5432", "port 5432 is closed".
+_PORT_IN_TUPLE = re.compile(r"(\(\s*(['\"])[^'\"()]+\2)(?:\s*,\s*\d{1,5})+\s*\)")
+_PORT_ASIDE = re.compile(r"(?:\s*,|\s+(?:on|at))\s+port\s*[=:]?\s*\d{1,5}\b", re.IGNORECASE)
+_PORT_NUMBER = re.compile(r"\b(ports?)\s*[=:]?\s*\d{1,5}\b", re.IGNORECASE)
+
+
+def without_port(text: str) -> str:
+    """Addresses without their port. Reports go to people outside the team, who do not need it."""
+    return _ADDRESS_PORT.sub(lambda m: m[1] or m[2], text)
+
+
+def _without_port_numbers(text: str) -> str:
+    """An error text without any port, also one in words."""
+    text = _PORT_IN_TUPLE.sub(r"\1)", without_port(" ".join(text.split())))
+    return _PORT_NUMBER.sub(r"\1", _PORT_ASIDE.sub("", text))
+
+
 def _clip_text(text: Any, limit: int) -> str:
-    s = "" if text is None else str(text)
+    """Text for a report. All names, addresses and errors come through here, so none shows a port."""
+    s = "" if text is None else without_port(str(text))
     return s if len(s) <= limit else s[:limit - 1] + "..."
 
 
@@ -652,12 +537,12 @@ def _masthead(kind: str, title: str, subtitle: str, right: List[str], brand: Opt
     left = [
         brand_logo_flowable(brand, 80),
         Spacer(1, 12),
-        Paragraph(kind.upper(), S_KICKER),
-        Spacer(1, 2),
         Paragraph(escape(_clip_text(title, 120)), S_TITLE),
+        Spacer(1, 2),
+        Paragraph(escape(kind), S_SUB),
     ]
     if subtitle:
-        left += [Spacer(1, 2), Paragraph(escape(_clip_text(subtitle, 160)), S_SUB)]
+        left.append(Paragraph(escape(_clip_text(subtitle, 160)), S_SUB))
 
     right_flow = [Paragraph(line, S_RIGHT) for line in right]
     t = Table([[left, right_flow]], colWidths=[CONTENT_W * 0.62, CONTENT_W * 0.38])
@@ -668,58 +553,74 @@ def _masthead(kind: str, title: str, subtitle: str, right: List[str], brand: Opt
         ("TOPPADDING", (0, 0), (-1, -1), 0),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
-    return [t, Spacer(1, 6), Rule(CONTENT_W, 1.2, brand_accent_color(brand, INK)), Spacer(1, 10)]
+    return [t, Spacer(1, 6), Rule(CONTENT_W, 1.2, brand_accent_color(brand, INK)), Spacer(1, 14)]
 
 
-def _section(label: str, note: str = "") -> List:
+def _section(label: str, note: str = "", room: float = 24 * mm) -> List:
+    """A heading. It starts a new page if less than `room` is left, so it never stands alone at the bottom."""
     row = Table(
-        [[Paragraph(escape(label.upper()), S_SECTION), Paragraph(escape(note), S_RIGHT)]],
+        [[Paragraph(escape(label), S_SECTION), Paragraph(escape(note), S_RIGHT)]],
         colWidths=[CONTENT_W * 0.6, CONTENT_W * 0.4],
     )
     row.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
         ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
-    return [row, Rule(CONTENT_W, 0.6), Spacer(1, 5)]
+    return [CondPageBreak(room), row, Spacer(1, 5)]
+
+
+def _dot(text: str, fill) -> str:
+    """A word with its colour in front. hexval() gives '0xrrggbb', the markup needs '#rrggbb'."""
+    return f"<font name='ZapfDingbats' size='7' color='#{fill.hexval()[2:]}'>\u25cf</font> {escape(text)}"
 
 
 def _kpis(items: List[tuple]) -> Table:
-    """items: (label, value, sub, colour|None) — laid out in one row."""
+    """items: (label, value, sub, colour of the value|None, dot|None), in one row."""
     cells = []
-    for label, value, sub, col in items:
+    for label, value, sub, col, *dot in items:
+        label = _clip_text(label, 40)
         cells.append([
-            Paragraph(escape(_clip_text(str(label).upper(), 40)), _style("k", 6.6, 9, MUTED, FONT_B, tracking=0.7)),
-            Spacer(1, 3),
-            Paragraph(escape(_clip_text(str(value), 48)), _style("v", 15, 17, col or INK, FONT_B)),
-            Spacer(1, 1.5),
+            Paragraph(_dot(label, dot[0]) if dot and dot[0] else escape(label), _style("k", 8, 11, MUTED)),
+            Spacer(1, 1),
+            Paragraph(escape(_clip_text(str(value), 48)), _style("v", 15, 18, col or INK, FONT_B)),
             Paragraph(escape(_clip_text(str(sub or ""), 80)), S_SMALL),
         ])
-    w = CONTENT_W / len(cells)
-    t = Table([cells], colWidths=[w] * len(cells))
+    w = CONTENT_W / max(4, len(cells))
+    t = Table([cells], colWidths=[w] * len(cells), hAlign="LEFT")
     t.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BOX", (0, 0), (-1, -1), 0.6, RULE),
-        ("INNERGRID", (0, 0), (-1, -1), 0.6, RULE),
-        ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-        ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 10),
+        ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
     ]))
     return t
+
+
+def _states(items: List[tuple]) -> List:
+    """items: (label, count, fill). The counts are also the key of the bar below them."""
+    return [
+        _kpis([(label, fmt_num(count), "", None, fill) for label, count, fill in items]),
+        Spacer(1, 5),
+        DistBar([(count, fill) for _, count, fill in items], CONTENT_W),
+    ]
 
 
 def _table(header: List[str], rows: List[List], widths: List[float],
            aligns: Optional[Dict[int, str]] = None) -> Table:
     aligns = aligns or {}
-    data = [[Paragraph(h.upper(), _style("th", 6.8, 9, INK, FONT_B, tracking=0.6)) for h in header]]
+    data = [[Paragraph(h, _style("th", 8, 11, MUTED)) for h in header]]
     data += rows
+    for row in data:
+        for col, a in aligns.items():
+            # ALIGN does not move the text inside a paragraph.
+            if a == "RIGHT" and isinstance(row[col], Paragraph):
+                row[col].style.alignment = TA_RIGHT
     t = Table(data, colWidths=widths, repeatRows=1, splitInRow=1)
     style = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LINEBELOW", (0, 0), (-1, 0), 1.0, INK),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.5, RULE),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, ZEBRA]),
+        ("LINEBELOW", (0, 0), (-1, 0), 0.6, RULE),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-2, -1), 12), ("RIGHTPADDING", (-1, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
     ]
     for col, a in aligns.items():
         style.append(("ALIGN", (col, 0), (col, -1), a))
@@ -731,16 +632,35 @@ def _cell(text: str, size: float = 8, colour=INK, bold: bool = False, markup: bo
           max_chars: int = 200) -> Paragraph:
     """Table cell. Text is shown literally unless `markup` is set, so names and errors cannot break the report."""
     rendered = text if markup else escape(_clip_text(text, max_chars))
-    return Paragraph(rendered, _style("c", size, size + 3.5, colour, FONT_B if bold else FONT))
+    return Paragraph(rendered, _style("c", size, 11.5, colour, FONT_B if bold else FONT))
+
+
+#: The monitor answers, but a limit is crossed. Not an outage.
+_LIMIT = ("warning", "warn", "degraded", "critical")
+_STATE_WORDS = {"warn": "Warning", "ok": "OK"}
+
+
+def _state_fill(status: str):
+    if status in ("up", "ok", "normal"):
+        return FILL_UP
+    if status in ("warning", "warn", "degraded"):
+        return FILL_WARN
+    return FILL_DOWN if status in ("down", "critical") else FILL
+
+
+def _state_cell(status: Any) -> Paragraph:
+    """A dot in the colour of the state, then the word."""
+    s = str(status or "unknown").lower()
+    return _cell(_dot(_clip_text(_STATE_WORDS.get(s, s.capitalize()), 32), _state_fill(s)), markup=True)
 
 
 def _cause(problem: Dict[str, Any]) -> str:
     """The recorded cause, else what Snoomp found."""
     finding = problem.get("finding") or {}
     if problem.get("cause"):
-        return problem["cause"]
+        return _without_port_numbers(str(problem["cause"]))
     likely = f"Probably {finding['cause'].lower()}. " if finding.get("cause") else ""
-    return (likely + finding.get("text", "")) or "—"
+    return _without_port_numbers(likely + finding.get("text", "")) or "—"
 
 
 def _fmt_storage(val_gb: Optional[float], is_size: bool = False) -> str:
@@ -776,57 +696,55 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
 
     story: List = []
     story += _masthead(
-        "Availability Report",
+        "Availability report",
         getattr(target, "name", "Monitor"),
-        f"{getattr(target, 'host', '')}"
-        f"{':' + str(target.port) if getattr(target, 'port', None) else ''}"
-        f" · {str(getattr(target, 'type', '')).upper()}",
-        [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
+        f"{getattr(target, 'host', '')}, {str(getattr(target, 'type', '')).upper()}",
+        [period.capitalize(), f"Generated {_now():%d %b %Y, %H:%M} WIB"],
         brand=brand,
     )
 
     if uptime is None:
         story += [Paragraph(
             "No qualifying checks in this period: Snoomp did not check this monitor, or it was in planned maintenance.", S_BODY)]
-        return _render(story, "Availability Report", getattr(target, "name", "Monitor"), brand=brand)
+        return _render(story, "Availability report", getattr(target, "name", "Monitor"), brand=brand)
     since = _parse(report.get("data_since"))
     if since:
         period = f"{since:%d %b %Y} to {_now():%d %b %Y}"
 
-    story += [VerdictBand(uptime, sla_target, period, CONTENT_W), Spacer(1, 12)]
+    story += [_availability_verdict(uptime, sla_target, period), Spacer(1, 16)]
 
     story += [_kpis([
         ("Total downtime", fmt_duration(report.get("total_downtime_sec") or 0),
-         f"{report.get('downtime_pct', 0):.2f}% of period", None),
+         f"{report.get('downtime_pct', 0):.2f}% of the period", None),
         ("Outages", fmt_num(report.get("failures")),
          f"{fmt_num(report.get('total_checks'))} checks", RED if report.get("failures") else None),
         ("Mean outage", fmt_duration(report["mttr_min"] * 60) if report.get("mttr_min") is not None else "—",
-         "Mean time to recovery (MTTR)", None),
-        ("Between outages", fmt_num(report.get("mtbf_hours"), " h"), "Mean time (MTBF)", None),
+         "Time to recover (MTTR)", None),
+        ("Between outages", fmt_num(report.get("mtbf_hours"), " h"), "On average (MTBF)", None),
         ("Response", f"{fmt_num(report.get('avg_response_ms'), ' ms')}",
-         f"p95 {fmt_num(report.get('p95_response_ms'), ' ms')}", None),
-    ]), Spacer(1, 14)]
+         f"95% within {fmt_num(report.get('p95_response_ms'), ' ms')}", None),
+    ]), Spacer(1, 17)]
 
     if timeline:
-        story += _section("Availability timeline", f"{len(timeline)} intervals · earliest to latest")
+        story += _section("Availability over time", room=34 * mm)
         story += [
             UptimeRibbon(timeline, CONTENT_W, 13 * mm, sla_target),
-            Spacer(1, 2),
+            Spacer(1, 1),
             RibbonAxis(timeline, CONTENT_W, hours),
             Spacer(1, 4),
             Paragraph(
-                "Each stripe is one interval, coloured by its availability. "
-                "Pale stripes have no qualifying checks: no data, or planned maintenance."
-                + (f" {report['maintenance_checks']} checks in planned maintenance do not count."
+                " &nbsp; ".join(_dot(word, fill) for word, fill in (
+                    ("Up", FILL_UP), ("Some checks failed", FILL_WARN), ("Down", FILL_DOWN), ("No data or maintenance", FILL)))
+                + (f" &nbsp; {report['maintenance_checks']} checks in planned maintenance do not count."
                    if report.get("maintenance_checks") else ""),
                 S_SMALL),
-            Spacer(1, 12),
+            Spacer(1, 17),
         ]
 
         lat = [b.get("avg_latency") for b in timeline]
         if any(v is not None for v in lat):
-            story += _section("Response time", "average per interval")
-            story += [Sparkline(lat, CONTENT_W), Spacer(1, 12)]
+            story += _section("Response time", f"highest {max(v for v in lat if v is not None):,.0f} ms", room=28 * mm)
+            story += [Sparkline(lat, CONTENT_W), Spacer(1, 17)]
 
     total = report.get("failures") or 0
     story += _section("Outages", f"the newest {len(outages)} of {total}" if total > len(outages) else str(total) if total else "")
@@ -844,17 +762,17 @@ def build_monitor_report(target: Any, report: Dict[str, Any], sla_target: float 
                 _cell(start.strftime("%d %b %Y, %H:%M:%S") if start else "—"),
                 _cell(end.strftime("%d %b %Y, %H:%M:%S") if end else "Ongoing", colour=INK if end else RED,
                       bold=not end),
-                _cell(fmt_duration(dur) if dur is not None else "—", bold=True),
-                _cell(_cause(o), 7.5, MUTED),
+                _cell(fmt_duration(dur) if dur is not None else "—"),
+                _cell(_cause(o)),
             ])
         story += [_table(
             ["Started", "Recovered", "Duration", "Cause"],
             rows,
-            [CONTENT_W * 0.19, CONTENT_W * 0.19, CONTENT_W * 0.10, CONTENT_W * 0.52],
+            [CONTENT_W * 0.20, CONTENT_W * 0.20, CONTENT_W * 0.12, CONTENT_W * 0.48],
             {2: "RIGHT"},
         )]
 
-    return _render(story, "Availability Report", getattr(target, "name", "Monitor"), brand=brand)
+    return _render(story, "Availability report", getattr(target, "name", "Monitor"), brand=brand)
 
 
 def build_utilization_report(target: Any, report: Dict[str, Any],
@@ -876,76 +794,74 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
     limits = {**{"cpu_warn": 80.0, "cpu_crit": 95.0, "mem_warn": 85.0, "mem_crit": 95.0, "disk_warn": 85.0, "disk_crit": 95.0},
               **(report.get("limits") or {})}
 
-    def _level(key: str, value: Optional[float]) -> tuple[str, Any]:
+    def _level(key: str, value: Optional[float]) -> str:
         """The same limits as the alerts of this monitor."""
         warn, crit = limits[f"{key}_warn"], limits[f"{key}_crit"]
         if value is None:
-            return "No data", MUTED
+            return "No data"
         if crit is not None and value >= crit:
-            return "Critical", RED
+            return "Critical"
         if warn is not None and value >= warn:
-            return "Warning", AMBER
-        return "Normal", GREEN
+            return "Warning"
+        return "Normal"
 
     def _tile_colour(key: str, value: Optional[float]):
-        name, colour = _level(key, value)
-        return colour if name in ("Critical", "Warning") else None
+        return {"Critical": RED, "Warning": AMBER}.get(_level(key, value))
 
     target_name = getattr(target, "name", None) or report.get("target_name") or "Monitor"
     target_host = getattr(target, "host", None) or report.get("target_host") or ""
-    target_port = getattr(target, "port", None)
     target_type = str(getattr(target, "type", None) or report.get("target_type") or "").upper()
 
-    host_label = f"{target_host}{':' + str(target_port) if target_port else ''} · {target_type}"
+    host_label = f"{target_host}, {target_type}"
 
     story: List = []
     story += _masthead(
-        "Metric Utilization Report",
+        "Utilization report",
         target_name,
         host_label,
-        [f"{period.title()}", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
+        [period.capitalize(), f"Generated {_now():%d %b %Y, %H:%M} WIB"],
         brand=brand,
     )
 
     if not has_metrics:
         story += [
             Spacer(1, 10),
-            Paragraph("Snoomp has not recorded any system resource telemetry for this monitor.", S_BODY),
+            Paragraph("Snoomp has no CPU, memory or disk figures for this monitor.", S_BODY),
             Spacer(1, 4),
             Paragraph(
-                escape(
+                escape(_without_port_numbers(str(
                     report.get("message") or
-                    "Metric utilization reports require telemetry from SSH, SNMP, Push, or Database monitoring probes."
-                ),
+                    "This report needs a monitor of the type SSH, SNMP, push or database."
+                ))),
                 S_SMALL,
             ),
         ]
-        return _render(story, "Metric Utilization Report", target_name, brand=brand)
+        return _render(story, "Utilization report", target_name, brand=brand)
 
     # Verdict Band
     story += [
-        UtilizationVerdictBand(
-            verdict, verdict_level, period, CONTENT_W,
-            peak_cpu=cpu.get("max"), peak_mem=mem.get("max"), peak_disk=disk.get("max"),
+        VerdictBand(
+            verdict, "", None,
+            f"Connections, cache and operations, {period}" if verdict_level == "database" else f"CPU, memory and disk, {period}",
+            CONTENT_W,
         ),
-        Spacer(1, 12),
+        Spacer(1, 16),
     ]
 
-    # Executive KPI Tiles
-    cpu_peak_str = f"peak {cpu.get('max', 0):.1f}%" if cpu else "no data"
-    cpu_col = _tile_colour("cpu", cpu.get("max"))
-    mem_peak_str = f"peak {mem.get('max', 0):.1f}%" if mem else "no data"
-    mem_col = _tile_colour("mem", mem.get("max"))
-    disk_peak_str = f"peak {disk.get('max', 0):.1f}%" if disk else "no data"
-    disk_col = _tile_colour("disk", disk.get("max"))
+    # Key figures
+    def _peak(label: str, key: str, stats: Dict[str, Any]) -> tuple:
+        if not stats:
+            return label, "—", "no data", None
+        return label, f"{stats.get('max', 0):.1f}%", f"average {stats.get('avg', 0):.1f}%", _tile_colour(key, stats.get("max"))
+
     spike_cnt = (report.get("saturation") or {}).get("total_spikes", 0)
 
     kpi_items = [
-        ("Avg CPU", f"{cpu.get('avg', 0):.1f}%" if cpu else "—", cpu_peak_str, cpu_col),
-        ("Avg Memory", f"{mem.get('avg', 0):.1f}%" if mem else "—", mem_peak_str, mem_col),
-        ("Avg Disk", f"{disk.get('avg', 0):.1f}%" if disk else "—", disk_peak_str, disk_col),
-        ("Above a limit", str(spike_cnt), "times", RED if spike_cnt else None),
-        ("Host uptime", str(host_info.get("uptime") or "—"), " · ".join(filter(None, (
+        _peak("Highest CPU", "cpu", cpu),
+        _peak("Highest memory", "mem", mem),
+        _peak("Highest disk", "disk", disk),
+        ("Above a limit", str(spike_cnt), "time" if spike_cnt == 1 else "times", None),
+        ("Host uptime", str(host_info.get("uptime") or "—"), ", ".join(filter(None, (
             f"{host_info['cpu_cores']} cores" if host_info.get("cpu_cores") else "", str(host_info.get("os_type") or "")))) or " ", None),
     ]
     is_database = verdict_level == "database"
@@ -953,13 +869,13 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
         kpi_items = [
             (label, f"{stats['avg']:,.0f}{unit}" if stats else "—", f"peak {stats['max']:,.0f}{unit}" if stats else "no data", None)
             for label, stats, unit in (
-                ("Avg connections", (database or {}).get("connections"), ""), ("Avg cache hit", (database or {}).get("cache_hit_ratio"), "%"),
-                ("Avg operations", (database or {}).get("ops_per_sec"), "/s"))]
-    story += [_kpis(kpi_items), Spacer(1, 14)]
+                ("Average connections", (database or {}).get("connections"), ""), ("Average cache hit", (database or {}).get("cache_hit_ratio"), "%"),
+                ("Average operations", (database or {}).get("ops_per_sec"), "/s"))]
+    story += [_kpis(kpi_items), Spacer(1, 17)]
 
-    # Resource trends sparklines
+    # Resource trends
     if timeline and not is_database:
-        story += _section("Resource trends", f"{len(timeline)} intervals · earliest to latest")
+        story += _section("Over time", "average in black, peak in grey, warning limit dashed", room=40 * mm)
         cpu_series = [b.get("avg_cpu") for b in timeline]
         cpu_peaks = [b.get("max_cpu") for b in timeline]
         mem_series = [b.get("avg_mem") for b in timeline]
@@ -970,120 +886,114 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
         if any(v is not None for v in cpu_series):
             story += [
                 ResourceTrendChart(
-                    cpu_series, CONTENT_W, "CPU Utilization (%)",
-                    max_values=cpu_peaks, height=22 * mm,
-                    color=INK, fill_hex="#e8edf5", threshold_pct=limits["cpu_warn"],
+                    cpu_series, CONTENT_W, "CPU",
+                    max_values=cpu_peaks, height=22 * mm, threshold_pct=limits["cpu_warn"],
                 ),
                 Spacer(1, 6),
             ]
         if any(v is not None for v in mem_series):
             story += [
                 ResourceTrendChart(
-                    mem_series, CONTENT_W, "Memory Utilization (%)",
-                    max_values=mem_peaks, height=22 * mm,
-                    color=colors.HexColor("#2f6f44"), fill_hex="#e9f3ec", threshold_pct=limits["mem_warn"],
+                    mem_series, CONTENT_W, "Memory",
+                    max_values=mem_peaks, height=22 * mm, threshold_pct=limits["mem_warn"],
                 ),
                 Spacer(1, 6),
             ]
         if any(v is not None for v in disk_series):
             story += [
                 ResourceTrendChart(
-                    disk_series, CONTENT_W, "Storage Utilization (%)",
-                    max_values=disk_peaks, height=22 * mm,
-                    color=colors.HexColor("#7a5214"), fill_hex="#f6efe5", threshold_pct=limits["disk_warn"],
+                    disk_series, CONTENT_W, "Disk",
+                    max_values=disk_peaks, height=22 * mm, threshold_pct=limits["disk_warn"],
                 ),
                 Spacer(1, 6),
             ]
 
         story += [
-            RibbonAxis(timeline, CONTENT_W, hours),
-            Spacer(1, 4),
-            Paragraph("Dotted line: peak of each interval. Dashed red line: warning limit.", S_SMALL),
-            Spacer(1, 12),
+            RibbonAxis(timeline, CONTENT_W - 11 * mm, hours),
+            Spacer(1, 17),
         ]
 
     # Metrics statistical breakdown table
     table_rows = []
 
     if cpu:
-        s_text, s_col = _level("cpu", cpu.get("max"))
+        s_text = _level("cpu", cpu.get("max"))
         table_rows.append([
-            _cell("CPU Utilization", bold=True),
+            _cell("CPU", bold=True),
             _cell(f"{cpu.get('current', 0):.1f}%"),
             _cell(f"{cpu.get('avg', 0):.1f}%"),
             _cell(f"{cpu.get('p95', 0):.1f}%"),
-            _cell(f"{cpu.get('max', 0):.1f}%", bold=True, colour=s_col),
-            _cell(s_text, bold=True, colour=s_col),
+            _cell(f"{cpu.get('max', 0):.1f}%", bold=True),
+            _state_cell(s_text),
         ])
 
     if mem:
-        s_text, s_col = _level("mem", mem.get("max"))
+        s_text = _level("mem", mem.get("max"))
         table_rows.append([
-            _cell("Memory (RAM)", bold=True),
+            _cell("Memory", bold=True),
             _cell(f"{mem.get('current', 0):.1f}%"),
             _cell(f"{mem.get('avg', 0):.1f}%"),
             _cell(f"{mem.get('p95', 0):.1f}%"),
-            _cell(f"{mem.get('max', 0):.1f}%", bold=True, colour=s_col),
-            _cell(s_text, bold=True, colour=s_col),
+            _cell(f"{mem.get('max', 0):.1f}%", bold=True),
+            _state_cell(s_text),
         ])
 
     if disk:
-        s_text, s_col = _level("disk", disk.get("max"))
+        s_text = _level("disk", disk.get("max"))
         table_rows.append([
-            _cell("Storage (Max Volume)", bold=True),
+            _cell("Fullest disk", bold=True),
             _cell(f"{disk.get('current', 0):.1f}%"),
             _cell(f"{disk.get('avg', 0):.1f}%"),
             _cell(f"{disk.get('p95', 0):.1f}%"),
-            _cell(f"{disk.get('max', 0):.1f}%", bold=True, colour=s_col),
-            _cell(s_text, bold=True, colour=s_col),
+            _cell(f"{disk.get('max', 0):.1f}%", bold=True),
+            _state_cell(s_text),
         ])
 
     if host_info.get("load_percent") is not None:
         table_rows.append([
-            _cell("Normalized Load Avg", bold=True),
+            _cell("Load per core", bold=True),
             _cell(f"{host_info.get('load_percent', 0):.1f}%"),
             _cell("—"),
             _cell("—"),
-            _cell(f"1m: {host_info.get('load_1min', 0):.2f}"),
-            _cell(f"{host_info['cpu_cores']} cores" if host_info.get("cpu_cores") else "—", colour=MUTED),
+            _cell(f"{host_info.get('load_1min', 0):.2f} in 1 min"),
+            _cell(f"{host_info['cpu_cores']} cores" if host_info.get("cpu_cores") else "—"),
         ])
 
     if database:
         db_conns = database.get("connections")
         if db_conns:
             table_rows.append([
-                _cell("DB Active Connections", bold=True),
+                _cell("Connections", bold=True),
                 _cell(str(int(db_conns.get("current", 0)))),
                 _cell(f"{db_conns.get('avg', 0):.1f}"),
                 _cell(f"{db_conns.get('p95', 0):.1f}"),
                 _cell(str(int(db_conns.get("max", 0))), bold=True),
-                _cell("Active", colour=GREEN),
+                _cell(""),
             ])
         db_cache = database.get("cache_hit_ratio")
         if db_cache:
             c_min = db_cache.get("min", 100)
-            c_col = RED if c_min < 90 else (AMBER if c_min < 95 else GREEN)
             table_rows.append([
-                _cell("Buffer Cache Hit Ratio", bold=True),
+                _cell("Cache hits", bold=True),
                 _cell(f"{db_cache.get('current', 0):.2f}%"),
                 _cell(f"{db_cache.get('avg', 0):.2f}%"),
                 _cell(f"{db_cache.get('p95', 0):.2f}%"),
-                _cell(f"Min: {c_min:.2f}%", colour=c_col),
-                _cell("HEALTHY" if c_min >= 95 else "DEGRADED", colour=c_col),
+                _cell(f"lowest {c_min:.2f}%", bold=True),
+                _state_cell("normal" if c_min >= 95 else "warning" if c_min >= 90 else "critical"),
             ])
 
     if table_rows:
-        story += _section("Metrics breakdown", "statistical summary")
+        story += _section("Figures")
         story += [_table(
-            ["Resource", "Current", "Average", "p95", "Peak (Max)", "Status"],
+            ["Resource", "Now", "Average", "95% below", "Peak", "State"],
             table_rows,
-            [CONTENT_W * 0.28, CONTENT_W * 0.14, CONTENT_W * 0.14, CONTENT_W * 0.14, CONTENT_W * 0.16, CONTENT_W * 0.14],
-            {1: "RIGHT", 2: "RIGHT", 3: "RIGHT", 4: "RIGHT", 5: "RIGHT"},
-        ), Spacer(1, 12)]
+            [CONTENT_W * 0.28, CONTENT_W * 0.14, CONTENT_W * 0.14, CONTENT_W * 0.14, CONTENT_W * 0.17, CONTENT_W * 0.13],
+            {1: "RIGHT", 2: "RIGHT", 3: "RIGHT", 4: "RIGHT"},
+        ), Spacer(1, 17)]
 
     # Storage volumes breakdown
     if partitions:
-        story += _section("Storage partitions", f"{len(partitions)} filesystem mounts")
+        story += _section("Disks")
         p_rows = []
         for p in partitions[:MAX_PARTITION_ROWS]:
             pct = float(p.get("use_pct") or 0.0)
@@ -1092,7 +1002,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
             used_str = _fmt_storage(p.get("used_gb"), is_size=False)
             p_rows.append([
                 _cell(str(p.get("mount") or "/"), bold=True),
-                _cell(str(p.get("fstype") or "local"), 7.5, MUTED),
+                _cell(str(p.get("fstype") or "local")),
                 _cell(sz_str),
                 _cell(used_str),
                 _cell(f"{pct:.1f}%", bold=True, colour=col),
@@ -1103,14 +1013,14 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
                 _cell(""), _cell(""), _cell(""), _cell(""),
             ])
         story += [_table(
-            ["Mount Point", "Type", "Total Size", "Used Space", "Utilization"],
+            ["Mount point", "Type", "Size", "Used", "Full"],
             p_rows,
             [CONTENT_W * 0.30, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.16],
             {2: "RIGHT", 3: "RIGHT", 4: "RIGHT"},
-        ), Spacer(1, 12)]
+        ), Spacer(1, 17)]
 
     if is_database:
-        return _render(story, "Metric Utilization Report", target_name, brand=brand)
+        return _render(story, "Utilization report", target_name, brand=brand)
 
     # Saturation / Spikes Log
     story += _section("Times above a limit", f"the newest {min(15, len(spikes))} of {spike_cnt}" if spike_cnt > 15 else str(spike_cnt) if spike_cnt else "")
@@ -1122,14 +1032,12 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
             ts = _parse(sp.get("timestamp"))
             until = _parse(sp.get("until"))
             ts_str = ts.strftime("%d %b %Y, %H:%M") if ts else "—"
-            sev = str(sp.get("severity", "warning")).capitalize()
-            sev_col = RED if sev == "Critical" else AMBER
             s_rows.append([
                 _cell(ts_str),
                 _cell(str(sp.get("metric")), bold=True),
-                _cell(f"{sp.get('value'):.1f}%", bold=True, colour=sev_col),
-                _cell(f"{sp.get('threshold'):.0f}%", 7.5, MUTED),
-                _cell(sev, bold=True, colour=sev_col),
+                _cell(f"{sp.get('value'):.1f}%", bold=True),
+                _cell(f"{sp.get('threshold'):.0f}%"),
+                _state_cell(sp.get("severity") or "warning"),
                 _cell(fmt_duration((until - ts).total_seconds()) if ts and until and until > ts else "one check"),
             ])
         story += [_table(
@@ -1139,11 +1047,7 @@ def build_utilization_report(target: Any, report: Dict[str, Any],
             {2: "RIGHT", 3: "RIGHT"},
         )]
 
-    return _render(story, "Metric Utilization Report", target_name, brand=brand)
-
-
-#: The monitor answers, but a limit is crossed. Not an outage.
-_LIMIT = ("warning", "warn", "degraded", "critical")
+    return _render(story, "Utilization report", target_name, brand=brand)
 
 
 def _status_counts(mons: List[Dict[str, Any]]) -> Tuple[int, int, int, int]:
@@ -1166,15 +1070,20 @@ def _hcp_section(hcp: Optional[List[Dict[str, Any]]]) -> List:
     problems = [p for endpoint in hcp for p in endpoint["problems"]]
     story = _section("HCP storage", f"{len(problems)} problems" if problems else "")
     if not problems:
-        return story + [Paragraph("No problems with quotas, nodes or data.", S_BODY), Spacer(1, 12)]
+        return story + [Paragraph("No problems with quotas, nodes or data.", S_BODY), Spacer(1, 17)]
     rows = [[
-        _cell(p["name"], bold=True), _cell(p["state"].upper(), 7.5, RED if p["state"] == "critical" else AMBER, bold=True),
-        _cell(p["text"], 7.5, MUTED),
+        _cell(p["name"], bold=True), _state_cell(p["state"]), _cell(_without_port_numbers(p["text"])),
     ] for p in problems[:15]]
     if len(problems) > 15:
         rows.append([_cell(f"and {len(problems) - 15} more"), _cell(""), _cell("")])
     return story + [_table(["Name", "State", "Details"], rows,
-                           [CONTENT_W * 0.38, CONTENT_W * 0.14, CONTENT_W * 0.48]), Spacer(1, 12)]
+                           [CONTENT_W * 0.36, CONTENT_W * 0.14, CONTENT_W * 0.50]), Spacer(1, 17)]
+
+
+def _monitors_now(up: int, warn: int, down: int, off: int) -> List:
+    return _section("Monitors now", room=30 * mm) + _states([
+        ("Up", up, FILL_UP), ("Above a limit", warn, FILL_WARN), ("Down", down, FILL_DOWN),
+        ("Paused or in maintenance", off, FILL)]) + [Spacer(1, 17)]
 
 
 def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str, Any]],
@@ -1188,81 +1097,61 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
     avg_uptime = _mean_availability(enabled)
 
     lats = [m.get("response_time_ms") for m in mons if (m.get("response_time_ms") or 0) > 0]
-    avg_lat = sum(lats) / len(lats) if lats else None
 
     story: List = []
     story += _masthead(
-        "Fleet Report", "System Health", scope,
+        "Fleet report", "System health", scope,
         [f"{len(mons)} monitors", f"Generated {_now():%d %b %Y, %H:%M} WIB"],
         brand=brand,
     )
 
     if avg_uptime is not None:
-        story += [VerdictBand(avg_uptime, sla_target, period, CONTENT_W), Spacer(1, 12)]
-
-    story += [_kpis([
-        ("Monitors", fmt_num(len(mons)), f"{len(enabled)} enabled · {len(mons) - len(enabled)} paused", None),
-        ("Operational", fmt_num(up), f"{(up / len(mons) * 100 if mons else 100):.1f}% of fleet", GREEN),
-        ("Impaired", fmt_num(down + warn),
-         f"{down} down · {warn} above a limit", RED if down else (AMBER if warn else None)),
-        ("Avg response", fmt_num(avg_lat, " ms"), f"{len(lats)} reporting", None),
-    ]), Spacer(1, 14)]
-
-    story += _section("Fleet composition")
-    story += [
-        DistBar([(up, GREEN, "Up"), (warn, AMBER, "Above a limit"),
-                 (down, RED, "Down"), (off, OFF, "Paused or in maintenance")], CONTENT_W),
-        Spacer(1, 3),
-        Paragraph(
-            f"Up {up} · Above a limit {warn} · Down {down} · Paused or in maintenance {off}", S_SMALL),
-        Spacer(1, 12),
-    ]
+        story += [_availability_verdict(avg_uptime, sla_target, period), Spacer(1, 17)]
+    story += _monitors_now(up, warn, down, off)
 
     breaching = sorted(
         [m for m in enabled if m.get("availability") is not None and m["availability"] < sla_target],
         key=lambda m: m.get("availability") or 0,
     )
     if breaching:
-        story += _section("Below SLA target", f"{len(breaching)} of {len(enabled)} enabled monitors")
+        story += _section("Below the SLA target", f"{len(breaching)} of {len(enabled)} monitors")
         rows = [[
             _cell(m.get("name") or "—", bold=True),
-            _cell(m.get("host") or "—", 7.5, MUTED),
+            _cell(m.get("host") or "—", colour=MUTED),
             _cell(f"{(m.get('availability') or 0):.2f}%", bold=True,
                   colour=RED if (m.get("availability") or 0) < sla_target - 1 else AMBER),
-            _cell(f"−{sla_target - (m.get('availability') or 0):.2f}", 7.5, MUTED),
+            _cell(f"{sla_target - (m.get('availability') or 0):.2f}"),
         ] for m in breaching]
-        story += [_table(["Monitor", "Host", "Availability", "Shortfall"], rows,
+        story += [_table(["Monitor", "Host", "Availability", "Points below"], rows,
                          [CONTENT_W * 0.32, CONTENT_W * 0.38, CONTENT_W * 0.15, CONTENT_W * 0.15],
-                         {2: "RIGHT", 3: "RIGHT"}), Spacer(1, 12)]
+                         {2: "RIGHT", 3: "RIGHT"}), Spacer(1, 17)]
 
     def rank(m):
         s = (m.get("status") or "").lower()
         return (0 if s == "down" else 1 if s in _LIMIT
                 else 3 if s == "up" else 2, m.get("availability") or 0)
 
-    story += _section("All monitors", "worst first")
+    story += _section("All monitors", f"average response {fmt_num(sum(lats) / len(lats), ' ms')}" if lats else "")
     rows = []
     for m in sorted(mons, key=rank):
-        s = (m.get("status") or "unknown").lower()
-        col = GREEN if s == "up" else RED if s == "down" else AMBER if s in _LIMIT else OFF
         rows.append([
             _cell(m.get("name") or "—", bold=True),
-            _cell(m.get("host") or "—", 7.5, MUTED),
-            _cell(str(m.get("type") or "").upper(), 7, MUTED),
-            _cell(s.upper(), 7.5, col, bold=True),
+            _cell(m.get("host") or "—", colour=MUTED),
+            _cell(str(m.get("type") or "").upper()),
+            _state_cell(m.get("status")),
             _cell(f"{m['availability']:.2f}%" if m.get("availability") is not None else "—"),
             _cell(f"{m['response_time_ms']:,.0f} ms" if (m.get("response_time_ms") or 0) > 0 else "—"),
         ])
     story += [_table(
-        ["Monitor", "Host", "Type", "Status", "Availability", "Response"], rows,
-        [CONTENT_W * 0.24, CONTENT_W * 0.26, CONTENT_W * 0.09, CONTENT_W * 0.12,
-         CONTENT_W * 0.14, CONTENT_W * 0.15],
+        ["Monitor", "Host", "Type", "State", "Availability", "Response"], rows,
+        [CONTENT_W * 0.24, CONTENT_W * 0.25, CONTENT_W * 0.10, CONTENT_W * 0.14,
+         CONTENT_W * 0.14, CONTENT_W * 0.13],
         {4: "RIGHT", 5: "RIGHT"},
-    ), Spacer(1, 12)]
+    ), Spacer(1, 17)]
 
     story += _hcp_section(hcp)
 
-    story += _section("Recent incidents", f"{len(incidents)} most recent" if incidents else "")
+    story += _section("Recent incidents")
     if not incidents:
         story += [Paragraph("No incidents in this period.", S_BODY)]
     else:
@@ -1270,21 +1159,52 @@ def build_fleet_report(monitors: List[Dict[str, Any]], incidents: List[Dict[str,
         for inc in incidents:
             ts = _parse(inc.get("started_at"))
             to_s = (inc.get("to_status") or "").lower()
-            col = GREEN if to_s == "up" else RED if to_s == "down" else AMBER
             rows.append([
                 _cell(inc.get("target_name") or "—", bold=True),
-                # hexval() returns '0xrrggbb'; the inline markup parser wants
-                # a CSS-style '#rrggbb' and raises on anything else.
-                _cell(f"{escape(_clip_text((inc.get('from_status') or '?').upper(), 32))} → "
-                      f"<font color='#{col.hexval()[2:]}'>{escape(_clip_text((inc.get('to_status') or '?').upper(), 32))}</font>",
-                      7.5, markup=True),
-                _cell(ts.strftime("%d %b %Y, %H:%M:%S") if ts else "—", 7.5, MUTED),
-                _cell(_cause(inc) if to_s != "up" else "—", 7.5, MUTED),
+                _state_cell(inc.get("from_status")),
+                _state_cell(inc.get("to_status")),
+                _cell(ts.strftime("%d %b %Y, %H:%M") if ts else "—"),
+                _cell(_cause(inc) if to_s != "up" else "—"),
             ])
-        story += [_table(["Monitor", "Transition", "When", "Cause"], rows,
-                         [CONTENT_W * 0.22, CONTENT_W * 0.17, CONTENT_W * 0.17, CONTENT_W * 0.44])]
+        story += [_table(["Monitor", "From", "To", "When", "Cause"], rows,
+                         [CONTENT_W * 0.22, CONTENT_W * 0.12, CONTENT_W * 0.12, CONTENT_W * 0.18, CONTENT_W * 0.36])]
 
-    return _render(story, "Fleet Report", "System Health", brand=brand)
+    return _render(story, "Fleet report", "System health", brand=brand)
+
+
+MONTHS_PER_ROW = 12
+
+
+def _months_table(months: List[Dict[str, Any]], sla_target: float) -> Table:
+    """One column for each month: a coloured strip, then its figures."""
+    first = CONTENT_W * 0.18
+    w = (CONTENT_W - first) / max(6, len(months))
+
+    def fill(pct: Optional[float]):
+        if pct is None:
+            return NODATA
+        return FILL_UP if pct >= sla_target else FILL_WARN if pct >= sla_target - 1 else FILL_DOWN
+
+    rows: List[List] = [
+        [_cell("")] + [_cell(b.get("label") or "—", bold=True) for b in months],
+        [""] * (len(months) + 1),
+        [_cell("Availability", colour=MUTED)] + [
+            _cell(f"{b['uptime_pct']:.2f}%" if b.get("uptime_pct") is not None else "No data",
+                  colour=INK if b.get("uptime_pct") is None or b["uptime_pct"] >= sla_target else status_colour(b["uptime_pct"], sla_target),
+                  bold=b.get("uptime_pct") is not None) for b in months],
+        [_cell("Average response", colour=MUTED)] + [
+            _cell(f"{b['avg_response_ms']:,.0f} ms" if b.get("avg_response_ms") else "—") for b in months],
+        [_cell("Checks", colour=MUTED)] + [_cell(f"{(b.get('checks') or 0):,}") for b in months],
+    ]
+    t = Table(rows, colWidths=[first] + [w] * len(months), rowHeights=[None, 4 * mm, None, None, None], hAlign="LEFT")
+    t.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+        *[("BACKGROUND", (i, 1), (i, 1), fill(b.get("uptime_pct"))) for i, b in enumerate(months, 1)],
+        ("LINEAFTER", (1, 1), (-1, 1), 1.5, colors.white),
+    ]))
+    return t
 
 
 def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[Dict[str, Any]],
@@ -1298,7 +1218,7 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
 
     domains: Dict[str, List[Dict[str, Any]]] = {}
     for m in active:
-        domains.setdefault((system_of(m.get("tags")) or "No system").upper(), []).append(m)
+        domains.setdefault(system_of(m.get("tags")) or "No system", []).append(m)
 
     buckets = (sla_trend or {}).get("buckets") or []
     observed = [b for b in buckets if b.get("uptime_pct") is not None]
@@ -1322,7 +1242,7 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
 
     story: List = []
     story += _masthead(
-        "Executive Summary", "Service Availability",
+        "Executive summary", "Service availability",
         f"{len(mons)} monitors across {len(domains)} systems",
         [
             f"{(sla_trend or {}).get('covered_months', 0)} of {(sla_trend or {}).get('months', 6)} months recorded",
@@ -1332,52 +1252,22 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
     )
 
     if current is not None:
-        story += [VerdictBand(current, sla_target, period, CONTENT_W), Spacer(1, 12)]
+        story += [_availability_verdict(current, sla_target, f"{period}, without planned maintenance"), Spacer(1, 16)]
 
     story += [_kpis([
-        ("Period average", f"{period_avg:.2f}%" if period_avg is not None else "—",
-         f"{len(observed)} months with data" if observed else "No recorded history",
-         None if period_avg is None else (GREEN if period_avg >= sla_target else AMBER)),
+        ("Average of the months", f"{period_avg:.2f}%" if period_avg is not None else "—",
+         f"{len(observed)} months with data" if observed else "No history",
+         None if period_avg is None or period_avg >= sla_target else AMBER),
         ("Mean time to recovery", f"{fmt_num(mttr)} min" if mttr is not None else "—",
          mttr_sub, None),
-        ("Impaired now", fmt_num(down + warn), f"{down} down · {warn} above a limit",
-         RED if down else (AMBER if warn else None)),
-        ("Systems", fmt_num(len(domains)), f"{len(mons)} monitors", None),
-    ]), Spacer(1, 14)]
+    ]), Spacer(1, 17)]
 
-    story += _section("Fleet composition")
-    story += [
-        DistBar([(up, GREEN, "Operational"), (warn, AMBER, "Above a limit"),
-                 (down, RED, "Down"), (off, OFF, "Paused or in maintenance")], CONTENT_W),
-        Spacer(1, 3),
-        Paragraph(f"Operational {up} · Above a limit {warn} · Down {down} · Paused or in maintenance {off}", S_SMALL),
-        Spacer(1, 12),
-    ]
+    story += _monitors_now(up, warn, down, off)
 
     if buckets:
-        story += _section("Availability trend", f"{len(buckets)}-month window")
-        ribbon = [{"uptime_pct": b.get("uptime_pct"), "start": None} for b in buckets]
-        story += [UptimeRibbon(ribbon, CONTENT_W, 11 * mm, sla_target), Spacer(1, 3)]
-        labels = Table(
-            [[Paragraph(b.get("label") or "", _style("m", 6.8, 9, MUTED, align=1))
-              for b in buckets]],
-            colWidths=[CONTENT_W / len(buckets)] * len(buckets),
-        )
-        labels.setStyle(TableStyle([
-            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-            ("TOPPADDING", (0, 0), (-1, -1), 1), ("BOTTOMPADDING", (0, 0), (-1, -1), 0),
-        ]))
-        story += [labels, Spacer(1, 4)]
-        rows = [[
-            _cell(b.get("label") or "—", bold=True),
-            _cell(f"{b['uptime_pct']:.3f}%" if b.get("uptime_pct") is not None else "No data",
-                  colour=status_colour(b.get("uptime_pct"), sla_target), bold=True),
-            _cell(f"{(b.get('checks') or 0):,}", 7.5, MUTED),
-            _cell(f"{b['avg_response_ms']:,.0f} ms" if b.get("avg_response_ms") else "—", 7.5, MUTED),
-        ] for b in buckets]
-        story += [_table(["Month", "Availability", "Checks", "Avg response"], rows,
-                         [CONTENT_W * 0.25, CONTENT_W * 0.25, CONTENT_W * 0.25, CONTENT_W * 0.25],
-                         {1: "RIGHT", 2: "RIGHT", 3: "RIGHT"}), Spacer(1, 12)]
+        story += _section("Month by month", room=40 * mm)
+        for at in range(0, len(buckets), MONTHS_PER_ROW):
+            story += [_months_table(buckets[at:at + MONTHS_PER_ROW], sla_target), Spacer(1, 17)]
 
     story += _hcp_section((sla_trend or {}).get("hcp"))
 
@@ -1388,8 +1278,9 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
         rows.append([
             _cell(name, bold=True),
             _cell(str(sum(1 for m in members if (m.get("status") or "").lower() == "down"))),
-            _cell(str(len(members)), colour=MUTED),
-            _cell(f"{pct:.2f}%" if pct is not None else "No data", bold=True, colour=status_colour(pct, sla_target)),
+            _cell(str(len(members))),
+            _cell(f"{pct:.2f}%" if pct is not None else "No data", bold=pct is not None,
+                  colour=INK if pct is not None and pct >= sla_target else status_colour(pct, sla_target)),
         ])
     story += [_table(["System", "Down now", "Monitors", "Availability"], rows,
                      [CONTENT_W * 0.40, CONTENT_W * 0.18, CONTENT_W * 0.18, CONTENT_W * 0.24],
@@ -1397,13 +1288,12 @@ def build_executive_report(monitors: List[Dict[str, Any]], sla_trend: Optional[D
 
     longest = (outages or {}).get("longest") or []
     if longest:
-        heading = _section("Longest outages", f"{len(longest)} of {outages['count']}, {period}")
-        story += [Spacer(1, 12), KeepTogether(heading + [_table(["Monitor", "Began", "Duration", "Cause"], [[
+        story += [Spacer(1, 17)] + _section("Longest outages", f"{len(longest)} of {outages['count']}, {period}", room=30 * mm)
+        story += [_table(["Monitor", "Began", "Duration", "Cause"], [[
             _cell(o["name"], bold=True),
-            _cell(_parse(o["started_at"]).strftime("%d %b %Y, %H:%M"), 7.5, MUTED),
-            _cell(fmt_duration(o["minutes"] * 60) + (" (open)" if o["open"] else "")),
-            _cell(_cause(o), 7.5, MUTED),
-        ] for o in longest], [CONTENT_W * 0.24, CONTENT_W * 0.17, CONTENT_W * 0.15, CONTENT_W * 0.44])])]
-    story += [Spacer(1, 8), Paragraph("Planned maintenance does not count in these figures.", S_SMALL)]
+            _cell(_parse(o["started_at"]).strftime("%d %b %Y, %H:%M")),
+            _cell(fmt_duration(o["minutes"] * 60) + (", still open" if o["open"] else "")),
+            _cell(_cause(o)),
+        ] for o in longest], [CONTENT_W * 0.24, CONTENT_W * 0.19, CONTENT_W * 0.20, CONTENT_W * 0.37])]
 
-    return _render(story, "Executive Summary", "Service Availability", brand=brand)
+    return _render(story, "Executive summary", "Service availability", brand=brand)
