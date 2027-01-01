@@ -575,7 +575,7 @@ def test_build_utilization_report_caps_partitions():
     real_table = pdf._table
 
     def spy_table(header, rows, widths, aligns=None):
-        if header and header[0] == "Mount Point":
+        if header and header[0] == "Mount point":
             captured_rows.append(rows)
         return real_table(header, rows, widths, aligns)
 
@@ -606,7 +606,7 @@ def test_hcp_pdf_caps_table_rows():
     real_table = hcp_pdf._table
 
     def spy_table(header, rows, widths, aligns=None):
-        captured[header[0]] = rows
+        captured[" / ".join(header[:2])] = rows
         return real_table(header, rows, widths, aligns)
 
     extra = 7
@@ -651,10 +651,10 @@ def test_hcp_pdf_caps_table_rows():
     with patch.object(hcp_pdf, "_table", side_effect=spy_table):
         cluster_pdf = hcp_pdf.build_hcp_cluster_report(hcp, cluster_data)
         assert cluster_pdf.startswith(b"%PDF-")
-        assert len(captured["Tenant"]) == hcp_pdf.MAX_HCP_TABLE_ROWS + 1
-        assert f"and {extra} more" in captured["Tenant"][-1][0].text
-        assert len(captured["Tenant Name"]) == hcp_pdf.MAX_HCP_TABLE_ROWS + 1
-        assert f"and {extra} more" in captured["Tenant Name"][-1][0].text
+        assert len(captured["Tenant / Bucket"]) == hcp_pdf.MAX_HCP_TABLE_ROWS + 1
+        assert f"and {extra} more" in captured["Tenant / Bucket"][-1][0].text
+        assert len(captured["Tenant / Used"]) == hcp_pdf.MAX_HCP_TABLE_ROWS + 1
+        assert f"and {extra} more" in captured["Tenant / Used"][-1][0].text
 
         tenant_pdf = hcp_pdf.build_hcp_tenant_report(
             hcp,
@@ -662,8 +662,8 @@ def test_hcp_pdf_caps_table_rows():
             {"status": "warning", "tenant": tenants[0], "namespaces": namespaces},
         )
         assert tenant_pdf.startswith(b"%PDF-")
-        assert len(captured["Namespace / Bucket"]) == hcp_pdf.MAX_HCP_TABLE_ROWS + 1
-        assert f"and {extra} more" in captured["Namespace / Bucket"][-1][0].text
+        assert len(captured["Bucket / Used"]) == hcp_pdf.MAX_HCP_TABLE_ROWS + 1
+        assert f"and {extra} more" in captured["Bucket / Used"][-1][0].text
 
 
 def test_reports_with_pdf_slot_returns_429_when_exhausted(monkeypatch):
