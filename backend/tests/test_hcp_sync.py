@@ -14,10 +14,12 @@ from app.notifications import discord
 from app.services import hcp_sync
 
 NOW = datetime.datetime(2026, 12, 24, 9, 0)
+GB = 1024 ** 3
 
 
 def cluster(bucket="ok", percent=10, quota="ok", **flags):
-    item = {"storage_used_formatted": "9 GB", "hard_quota_formatted": "10 GB", "used_percent": percent}
+    item = {"storage_used_formatted": "9 GB", "hard_quota_formatted": "10 GB", "used_percent": percent,
+            "storage_used_bytes": 9 * GB, "hard_quota_bytes": 10 * GB}
     return {
         "status": "ok", "response_time_ms": 5.0, "is_cluster": True,
         "tenants": [{"name": "ben", "status": bucket, "quota_status": quota, **item, **flags}],
@@ -54,7 +56,7 @@ def env(monkeypatch):
         asyncio.run(hcp_sync.sync(hcp, db, NOW + datetime.timedelta(minutes=minutes)))
         return [(a.target_name, a.new_status, a.channel) for a in alerts]
 
-    run.db, run.messages, run.reply = db, messages, reply
+    run.db, run.messages, run.reply, run.alerts = db, messages, reply, alerts
     return run
 
 
@@ -74,6 +76,26 @@ def test_each_change_is_reported_once(env):
 def test_full_buckets_do_not_raise_an_alarm_for_the_tenant(env):
     assert [a[0] for a in env(cluster("warning", 90, quota="ok"))] == ["HCP ben / 2026"]
     assert env(cluster("warning", 90, quota="warning")) == [("HCP ben", "warning", "warning")]
+
+
+def test_discord_gets_the_figures_of_a_quota(env):
+    figures = {"tenant": "ben", "used": "9 GB", "limit": "10 GB", "left": "1.00 GB", "percent": 97}
+    env(cluster("critical", 97, quota="warning"))
+    assert [a.quota for a in env.alerts] == [
+        {**figures, "bucket": None, "tenant_usage": None},
+        {**figures, "bucket": "2026", "tenant_usage": "9 GB of 10 GB used (97%)"},
+    ]
+
+
+def test_discord_gets_no_percentage_without_a_quota(env):
+    env(cluster("critical", 97))
+    unlimited = cluster()
+    for item in unlimited["tenants"] + unlimited["namespaces"]:
+        item.update(hard_quota_bytes=None, hard_quota_formatted="Unlimited", used_percent=0.0)
+    env(unlimited)
+    assert [a.quota for a in env.alerts] == [{
+        "tenant": "ben", "bucket": "2026", "used": "9 GB", "limit": None, "left": None, "percent": None,
+        "tenant_usage": "9 GB used, no quota"}]
 
 
 @pytest.mark.parametrize("flags", [{"fetch_failed": True}, {"namespaces_accessible": False}])
@@ -99,6 +121,7 @@ def test_failure_keeps_the_figures_and_their_age(env):
     assert hcp.last_sync_at == NOW and hcp.last_error == "TimeoutError" and hcp.last_status == "down"
     assert hcp.metrics_cache["namespaces"][0]["used_percent"] == 90
     assert env(TimeoutError(), 90) == [("HCP djpb sync", "warning", "warning")]
+    assert env.alerts[0].quota is None
     assert env(TimeoutError(), 120) == []
     assert env(cluster("warning", 90), 150) == [("HCP djpb sync", "up", "warning")]
     assert env.db.get(HcpTenant, "a").last_error is None

@@ -76,6 +76,9 @@ MAX_DESCRIPTION = 4096
 MAX_ERROR_CHARS = 500
 MAX_TOTAL_EMBED_CHARS = 5800
 
+#: Cells in the bar of an HCP quota; fits on one line on a phone.
+QUOTA_BAR_CELLS = 20
+
 # Pacing: stay under ~5 requests / 2s per webhook with headroom.
 MAX_REQUESTS_PER_FLUSH = 4
 INTER_REQUEST_DELAY = 0.45
@@ -187,6 +190,9 @@ class DiscordAlert:
     was_critical: bool | None = None
     #: Page in Snoomp that shows the problem.
     url: str | None = None
+    #: HCP quota only: tenant, bucket (None for a quota of the tenant), used, limit, left,
+    #: percent and tenant_usage. limit, left and percent are None without a quota.
+    quota: dict[str, Any] | None = None
     occurred_at: str = field(
         default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
     )
@@ -209,7 +215,8 @@ class DiscordAlert:
         return "critical" if self.severity == SEVERITY_CRITICAL else "warning"
 
     def to_json(self) -> str:
-        return json.dumps(self.__dict__)
+        # An older version discards an alert with a key that it does not know.
+        return json.dumps({k: v for k, v in self.__dict__.items() if k != "quota" or v is not None})
 
     @classmethod
     def from_json(cls, raw: str | bytes) -> "DiscordAlert":
@@ -218,10 +225,11 @@ class DiscordAlert:
         return cls(**json.loads(raw))
 
     def to_embed(self) -> dict[str, Any]:
+        if (self.target_type or "").startswith("hcp "):
+            return self._hcp_embed()
+
         sev = self.severity
         tag = _TITLE_TAG[sev]
-        if self.target_type == "hcp quota" and sev != SEVERITY_RECOVERED:
-            tag = self.new_status.upper()   # a full bucket is not down
 
         fields = [
             {"name": "Host", "value": _clip(self.host or "-", 100), "inline": True},
@@ -265,6 +273,62 @@ class DiscordAlert:
             clean_error = _clip(str(self.error).replace("`", "'"), MAX_ERROR_CHARS)
             embed["description"] = _clip(f"```{clean_error}```", MAX_DESCRIPTION)
         return embed
+
+    def _hcp_embed(self) -> dict[str, Any]:
+        """
+        Storage is not a server that is up or down, so the space comes first. All of it is in the
+        description: on a phone Discord gives each field two lines, which made the card a screen long.
+        """
+        sev = self.severity
+        tag = _TITLE_TAG[sev] if sev == SEVERITY_RECOVERED else self.new_status.upper()
+        title = _clip(self.target_name or "unknown", 200)
+        about: list[str] = []
+
+        if self.quota:
+            q = self.quota
+            name = f"{q['tenant']} / {q['bucket']}" if q["bucket"] else f"Tenant {q['tenant']}"
+            title = _clip(name, 200)
+            if q["percent"] is None:
+                title += " has no quota now"
+                lines = [f"**{q['used']} used**, no quota"]
+            else:
+                title += f" is {q['percent']:g}% full"
+                # Rounded down: only a full quota has a full bar.
+                filled = int(min(q["percent"], 100) * QUOTA_BAR_CELLS / 100)
+                lines = [
+                    f"`{'█' * filled}{'░' * (QUOTA_BAR_CELLS - filled)}`",
+                    f"**{q['left']} left** of {q['limit']}",
+                    f"{q['used']} used",
+                ]
+            usage = f", {q['tenant_usage']}" if q["tenant_usage"] else ""
+            about.append(f"**Tenant:** {_plain(q['tenant'])}{usage}")
+            if q["bucket"]:
+                about.append(f"**Bucket:** {_plain(q['bucket'])}")
+        else:
+            lines = [_plain(self.error, MAX_ERROR_CHARS)] if self.error else []
+
+        about.append(f"**Status:** {_storage_state(self.new_status)}, "
+                     f"was {_storage_state(self.prev_status).lower()}")
+
+        embed: dict[str, Any] = {
+            "title": f"{tag} - {title}",
+            "description": "\n".join([*lines, "", *about] if lines else about),
+            "color": _EMBED_COLOR[sev],
+            "timestamp": self.occurred_at,
+            "footer": {"text": "Snoomp"},
+        }
+        if self.url:
+            embed["url"] = self.url
+        return embed
+
+
+def _plain(text: str, limit: int = 100) -> str:
+    """Clipped, and with the characters that Discord reads as markdown escaped."""
+    return re.sub(r"([\\*_~`|<>\[\]])", r"\\\1", _clip(text, limit))
+
+
+def _storage_state(status: str) -> str:
+    return "Normal" if status == "up" else (status or "unknown").capitalize()
 
 
 def _embed_chars(embed: dict[str, Any]) -> int:
@@ -611,6 +675,7 @@ def notify_status_change(
     duration_s: float | None = None,
     was_critical: bool | None = None,
     url: str | None = None,
+    quota: dict[str, Any] | None = None,
 ) -> bool:
     """Build and queue an alert from a status transition. Never raises."""
     try:
@@ -627,6 +692,7 @@ def notify_status_change(
             duration_s=duration_s,
             was_critical=was_critical,
             url=url,
+            quota=quota,
         ))
     except Exception as exc:
         logger.error("Discord notification failed for %s: %s", target_name, exc)

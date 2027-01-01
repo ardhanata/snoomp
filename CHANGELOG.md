@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - **Pause and Resume** show the new state at once. The page goes back if the server does not accept the change.
+- **HCP alerts on Discord** show the storage first: how full the quota is, the space that is left, and the tenant. An alert for a bucket names the bucket and also shows how full its tenant is. The card is shorter on a phone. Before, it had the layout of a server alert, with "Protocol" and "UP -> CRITICAL".
 - **The project rules are checked by tests and lint, not by prose.** `backend/tests/test_project_rules.py` checks the role on each endpoint, the fields that hold secrets, the change log for bulk updates, the migrations, the purge of growing tables, the periodic jobs, and that `CHANGELOG.md` is updated for code changes. Unused agent audit files (`anti-slop/`, `skills-lock.json`) were removed. `npm run lint` checks sizes, colours, dates, dialogs, chart animation, the clean-up of timers and direct requests. Problems that were already there are counted in `ui-tests/eslint-suppressions.json`, and the count can only go down.
 
 ### Fixed
